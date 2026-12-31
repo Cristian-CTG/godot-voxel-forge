@@ -49,7 +49,7 @@ static func prof(y: float, pts: Array) -> float:
 	for i in range(1, pts.size()): if y <= pts[i].x: return remap(y, pts[i - 1].x, pts[i].x, pts[i - 1].y, pts[i].y)
 	return pts[-1].y
 
-## look: c colour; old rust; kind (see Forge); grain wood along y; use(p) 0..1, how polished by work
+## look: c colour; old rust; kind (see Forge); grain wood along y; use(p) 0..1, how polished by work; chips 0..1, paint lost at the edges; edge, how much lighter they are
 func add(lo: Vector3, hi: Vector3, d: Callable, look: Dictionary) -> void:
 	_parts.append([d, look])
 	_sum = hash([_sum, s, lo, hi, F.probe(lo, hi, d), look.keys(), look.values().filter(func(v: Variant) -> bool: return not v is Callable)]) if F.shelf else 0
@@ -259,8 +259,9 @@ func _paint(c: Vector3i, n: Vector3i, u: int, v: int) -> Array:
 		col = Color(.44, .45, .45)
 		old = .02
 	elif axes > 1:
-		col = col.lightened(.13)
-		if kind == F.PAINT and luck > .74:
+		if kind == F.RUBBER: col = Color(col.r * 1.12, col.g * 1.12, col.b * 1.12)      # towards white it would outline dark cloth
+		else: col = col.lightened(look.get("edge", .13))
+		if kind == F.PAINT and luck > 1.0 - look.get("chips", .26):
 			kind = F.BARE
 			col = Color(.30, .305, .30)
 	var shut := 0.0

@@ -6,7 +6,7 @@ Voxel machines, tools and people made with code, for Godot 4.8. It is also a **s
 
 ![Corner of a workshop: a green generator, rusty pipes, a workbench with tools, lamps and two people, all made with code](docs/demo.jpg)
 
-Everything in the picture is built by GDScript, without a modelling program or image files. The whole room has about 47,500 triangles.
+Everything in the picture is built by GDScript, without a modelling program or image files. The whole room has about 28,000 triangles.
 
 | | |
 |---|---|
@@ -73,7 +73,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 
 ## Limits
 
-- The people stand and walk. They do not hold objects, and the mittens have no fingers.
+- The people stand and walk. They do not hold objects, and their hands are single blocks with a thumb.
 - If a free shape uses a function from another file and only that file changes, delete `voxel_forge/cache/`.
 
 ## Licence

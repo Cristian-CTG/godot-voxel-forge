@@ -9,15 +9,15 @@ void vertex() { dim = vec2(mod(UV2.x, 1024.), UV2.y); kind = floor(UV2.x / 1024.
 void fragment() {
 	vec2 c = floor(UV + .0005), f = abs(fract(UV + .0005) - .5);
 	float fw = max(length(dFdx(UV)), length(dFdy(UV))), near = smoothstep(.62, .2, fw), one = mix(.5, h21(c + 7.), near), old = COLOR.a;
-	float cloud = blur(c * .045 + 3.) * .6 + blur(c * .13 + 17.) * .3 + h21(c + 2.) * .1;
-	float run = up > .5 ? 0. : blur(c * vec2(.42, .022) + 40.) * .75 + blur(c * vec2(.9, .05) + 9.) * .25;
+	float cloud = blur(c * .028 + 3.) * .6 + blur(c * .08 + 17.) * .3 + h21(c + 2.) * .1;
+	float run = up > .5 ? 0. : blur(c * vec2(.26, .014) + 40.) * .75 + blur(c * vec2(.56, .03) + 9.) * .25;
 	vec3 col = COLOR.rgb * (.80 + cloud * .34 + (one - .5) * .10);
 	col *= 1. - smoothstep(.62 - old * .22, .80, run) * .42;
-	float chip = step(.965 - old * .10, blur(c * .21 + 77.) * .8 + h21(floor(c * .5) + 5.) * .28);
+	float chip = step(.965 - old * .10, blur(c * .13 + 77.) * .8 + h21(floor(c * .5) + 5.) * .28);
 	col = mix(col, COLOR.rgb * .52, chip * .8);
-	float rust = smoothstep(.80 - old * .16, .90, blur(c * vec2(.16, .035) + 130.)) * step(up, .5);
+	float rust = smoothstep(.80 - old * .16, .90, blur(c * vec2(.10, .022) + 130.)) * step(up, .5);
 	col = mix(col, vec3(.17, .075, .035), rust * .55);
-	float wet = smoothstep(.66, .80, blur(c * .05 + 60.)) * step(.5, up);
+	float wet = smoothstep(.66, .80, blur(c * .031 + 60.)) * step(.5, up);
 	col *= 1. - wet * .45;
 	col *= 1. - max(smoothstep(.40, .5, f.x), smoothstep(.40, .5, f.y)) * .07 * near;
 	ALBEDO = col; ROUGHNESS = mix(.92, .34, wet); SPECULAR = .4;

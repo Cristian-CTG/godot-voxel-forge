@@ -6,7 +6,7 @@ Máquinas, herramientas y personas de voxels hechas con código, para Godot 4.8.
 
 ![Rincón de un taller: un generador verde, tuberías oxidadas, un banco con herramientas, lámparas y dos personas, todo hecho con código](docs/demo.jpg)
 
-Todo lo de la imagen lo construye GDScript, sin programa de modelado ni archivos de imagen. La sala completa tiene unos 47.500 triángulos.
+Todo lo de la imagen lo construye GDScript, sin programa de modelado ni archivos de imagen. La sala completa tiene unos 28.000 triángulos.
 
 | | |
 |---|---|
@@ -73,7 +73,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 
 ## Límites
 
-- Las personas están de pie y caminan. No sostienen objetos y los guantes no tienen dedos.
+- Las personas están de pie y caminan. No sostienen objetos y sus manos son un bloque con pulgar.
 - Si una forma libre usa una función de otro archivo y solo cambia ese archivo, borra `voxel_forge/cache/`.
 
 ## Licencia

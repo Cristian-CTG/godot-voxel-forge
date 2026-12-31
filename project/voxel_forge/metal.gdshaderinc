@@ -11,7 +11,9 @@ void iron(vec2 uv, vec4 tint, float fw, out vec3 col, out float ru, out float me
 	col = tint.rgb * (.90 + one * .14);
 	lean = vec2(0.);
 	vec2 e = smoothstep(.36, .5, abs(f));
-	if (kind > 1.5 && kind < 2.5) { me = 0.; ru = .72; col *= .93 + one * .14; }
+	if (kind > 1.5 && kind < 2.5) { me = 0.; ru = .72; col *= .90 + one * .16;
+		float stain = smoothstep(.50, .74, blur(c * .17 + 23.) * .8 + h21(c + 3.) * .2) * tint.a;      // cloth and rubber get dirty where metal rusts
+		col = mix(col, col * .45 + vec3(.012, .008, .005), stain * .8); }
 	else {
 		vec2 k = mod(c, 37.), far = dim - 1. - floor(uv - floor(uv / 37.) * 37.);
 		float low = clamp(-up, 0., 1.);
@@ -37,8 +39,8 @@ void iron(vec2 uv, vec4 tint, float fw, out vec3 col, out float ru, out float me
 		col *= mix(1., .62, floor(smoothstep(.1, 1., low) * 4.) / 4.);
 		col *= 1. + max(e.x, e.y) * .5 * near * step(.5, kind) * step(kind, 1.5);
 	}
-	float soft = step(1.5, kind) * step(kind, 2.5);      // cloth, skin and rubber: hardly any edge between voxels
-	col *= 1. - max(e.x, e.y) * mix(.15, .06, soft) * near;
+	float soft = step(1.5, kind) * step(kind, 2.5);      // cloth, skin and rubber: a softer edge between voxels
+	col *= 1. - max(e.x, e.y) * mix(.15, .12, soft) * near;
 	lean = sign(f) * e * .10 * near + (vec2(az, h21(c + 41.)) - .5) * .06 * near;
-	lean *= 1. - soft * .8;
+	lean *= 1. - soft * .4;
 }

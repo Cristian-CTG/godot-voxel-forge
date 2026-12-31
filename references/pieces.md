@@ -25,12 +25,15 @@ Set before drawing: `f.s` is the voxel side, `f.mat` the shader (`metal`, `concr
 
 ## Voxel size
 
+Use one size for the whole scene, people included. Mixing sizes is what most breaks the style.
+
 | What | Side |
 |---|---|
-| Walls and floors | 5 cm |
-| Machines | 2.5 cm |
-| Bolts, cables, small parts | 1.25 cm |
-| Hand tools | 4 to 7 mm |
+| Everything: walls, machines, furniture, people | 2.5 cm |
+| Details: bolts, cables, buttons, cages | 1.25 cm |
+| Hand tools | 6.25 mm |
+
+Another base size works too, if everything keeps it and details use half.
 
 A bar never gets thinner than two voxels: for a thin wire, lower `f.s` first.
 
@@ -38,11 +41,11 @@ A bar never gets thinner than two voxels: for a thin wire, lower `f.s` first.
 
 `carve.gd` asks for the distance from a point to the skin of each part: negative is inside. It has `limb`, `slab`, `rod`, `tube` and `prof` ready. The last part added wins.
 
-The `look` of a part: `c` colour, `old` rust, `kind`, `grain` for wood along y, and `use(p)`, from 0 to 1, for where hands polished it.
+The `look` of a part: `c` colour, `old` rust, `kind`, `grain` for wood along y, `chips` and `edge` for how much paint is lost and how light the edges are, and `use(p)`, from 0 to 1, for where hands polished it.
 
 Give each `add` a tight box (`lo`, `hi`): every cube inside is asked. A box that cuts the shape leaves it cut.
 
-Always pass carved objects through `Bake.cached`. The example hammer has 342 triangles instead of thousands.
+Always pass carved objects through `Bake.cached`. The example hammer has 254 triangles instead of thousands.
 
 ## Mistakes to avoid
 

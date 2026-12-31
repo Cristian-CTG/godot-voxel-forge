@@ -44,7 +44,7 @@ func _ready() -> void:
 	_walker.name = "worker"
 	add_child(_walker)
 	_walker.build(Figure.PEOPLE.worker)
-	_walker.speed = 1.1
+	_walker.speed = .75
 	print("DEMO: built in %d ms" % (Time.get_ticks_msec() - t))
 	add_child(_cam)
 	_cam.fov = 24
@@ -60,7 +60,7 @@ func _put(k: String, state: String, at: Vector3, turn := 0.0) -> Node3D:
 
 func _room() -> void:
 	var f := Forge.new()
-	f.s = .04
+	f.s = .025
 	f.mat = "concrete"
 	# floor with a notch, so the corner reads as a model on a table
 	f.box(Vector3(-.2, -.32, -.2), Vector3(5.0, 0, 3.3), CONCRETE.darkened(.12), .5)
@@ -90,7 +90,7 @@ func _room() -> void:
 	f.box(Vector3(1.75, .0, 1.99), Vector3(2.70, .012, 4.30), Color(.30, .31, .31), .4)
 	# hazard edge
 	f.mat = "metal"
-	f.s = .02
+	f.s = .025
 	for q: Array in [[Vector3(.0, 0, 4.985), Vector3.RIGHT, 3.28], [Vector3(3.285, 0, 4.98), Vector3.FORWARD, 1.68], [Vector3(3.30, 0, 3.285), Vector3.RIGHT, 1.69], [Vector3(4.985, 0, 3.28), Vector3.FORWARD, 3.28]]:
 		var many := roundi(q[2] / .164)
 		var d: Vector3 = q[1]

@@ -1,4 +1,5 @@
 extends RefCounted
+## One cube size for everything, 2.5 cm. Half for details, a quarter only for hand tools: that is what makes it one style.
 ## Example library: the workshop of the demo. Every piece is a function with real measures, in metres, and one or more states.
 ## Wall pieces have the wall at z = 0 and look to +z. The rest stand on y = 0.
 ## A new piece: its function, its row in LIST and its case in make(). Then run check.gd and shoot.gd, and look at the photos.
@@ -54,7 +55,7 @@ static func tools() -> Dictionary:
 	return _tools
 static func bolt(f: Forge, p: Vector3, d: Vector3, r := .014) -> void:
 	var was := f.s
-	f.s = r
+	f.s = .0125
 	f.rod(p - d * .01, p + d * .014, r, Forge.IRON, .45, Forge.BARE)
 	f.s = was
 
@@ -105,7 +106,7 @@ static func generator(n: Node3D, old: float) -> void:
 	f.box(Vector3(.80, .40, z0), Vector3(.90, .50, z0 + .008), Forge.YELLOW, .15, Forge.CLEAN)
 	for x: float in [.38, .94]: for y: float in [.32, .60, 1.13]: bolt(f, Vector3(x, y, z0), Vector3.BACK, .011)
 	# exhaust: silencer in a perforated guard, and an elbow
-	f.s = .02
+	f.s = .025
 	f.rod(Vector3(-.55, 1.23, -.16), Vector3(-.55, 1.27, -.16), .10, Forge.IRON, .5)
 	f.wire([Vector3(-.55, 1.26, -.16), Vector3(-.55, 1.98, -.16), Vector3(-.92, 1.98, -.16)], .12, .052, Forge.STEEL, old + .1)
 	f.rod(Vector3(-.55, 1.32, -.16), Vector3(-.55, 1.70, -.16), .078, Forge.IRON, old + .1)
@@ -193,7 +194,7 @@ static func wheel(f: Forge, c: Vector3, r: float, old: float) -> void:
 ## 200 litre drum: 0.58 m across, 0.88 m tall
 static func drum(n: Node3D, c: Color, old: float) -> void:
 	var f := Forge.new()
-	f.s = .02
+	f.s = .025
 	f.rod(Vector3(0, .012, 0), Vector3(0, .862, 0), .28, c, old + .1, Forge.PAINT, true, old)
 	for y: float in [.0, .84]: f.rod(Vector3(0, y, 0), Vector3(0, y + .034, 0), .30, c.darkened(.2), old + .15, Forge.PAINT, y == 0.0)
 	for y: float in [.28, .57]: f.rod(Vector3(0, y, 0), Vector3(0, y + .03, 0), .30, c, old + .08)
@@ -205,7 +206,7 @@ static func drum(n: Node3D, c: Color, old: float) -> void:
 ## Workbench: 1.7 m wide, 0.65 m deep, 0.88 m tall. The front looks to +z
 static func bench(n: Node3D) -> void:
 	var f := Forge.new()
-	f.s = .02
+	f.s = .025
 	f.mat = "wood"
 	for i in 4: f.box(Vector3(-.87, .82, -.325 + i * .165), Vector3(.87, .88, -.168 + i * .165), WOOD.lightened(.04 * (i % 3)), .5)
 	for x: float in [-.77, .77]: for z: float in [-.25, .25]: f.box(Vector3(x - .045, .0, z - .045), Vector3(x + .045, .816, z + .045), WOOD.darkened(.22), .4)
@@ -246,7 +247,7 @@ static func board(n: Node3D) -> void:
 ## Open crate with scrap, 0.62 m
 static func crate(n: Node3D) -> void:
 	var f := Forge.new()
-	f.s = .02
+	f.s = .025
 	f.mat = "wood"
 	var h := .31
 	for side in 4:
@@ -271,7 +272,7 @@ static func crate(n: Node3D) -> void:
 ## Extractor, 0.95 m square. Its blades are a separate node that turns: "blades"
 static func fan(n: Node3D) -> void:
 	var f := Forge.new()
-	f.s = .02
+	f.s = .025
 	f.box(Vector3(-.40, -.40, .004), Vector3(.40, .40, .012), Color(.012, .013, .014), 0, Forge.RUBBER)
 	f.blob(Vector3(-.46, -.46, .13), Vector3(.46, .46, .17), func(p: Vector3) -> bool: return Vector2(p.x, p.y).length() > .372, func(p: Vector3) -> Vector3: return Vector3(0, 0, 1) if p.z > .16 else -Vector3(p.x, p.y, 0).normalized(), Color(.30, .33, .33), .22)
 	for q: Array in [[Vector3(-.475, -.475, .002), Vector3(-.445, .475, .19)], [Vector3(.445, -.475, .002), Vector3(.475, .475, .19)], [Vector3(-.443, -.474, .003), Vector3(.443, -.446, .188)], [Vector3(-.443, .446, .003), Vector3(.443, .474, .188)]]: f.box(q[0], q[1], Color(.30, .33, .33), .25)
@@ -327,23 +328,23 @@ static func tray(n: Node3D) -> void:
 ## Caged lamp that hangs from the origin
 static func pendant(n: Node3D, on: bool) -> void:
 	var f := Forge.new()
-	f.s = .01
+	f.s = .0125
 	f.rod(Vector3(0, -.02, 0), Vector3(0, .0, 0), .045, Forge.IRON, .4)
 	f.rod(Vector3(0, -.56, 0), Vector3(0, -.02, 0), .010, Forge.IRON, .5)
 	f.rod(Vector3(0, -.60, 0), Vector3(0, -.555, 0), .045, Forge.IRON, .4)
 	f.rod(Vector3(0, -.655, 0), Vector3(0, -.60, 0), .085, Color(.24, .14, .09), .5)
 	f.rod(Vector3(0, -.675, 0), Vector3(0, -.652, 0), .105, Color(.24, .14, .09), .5)
-	f.s = .006
+	f.s = .00625
 	for i in 6:
 		var a := i * TAU / 6
 		var out := Vector3(cos(a), 0, sin(a))
 		f.rod(out * .092 + Vector3(0, -.672, 0), out * .092 + Vector3(0, -.900, 0), .006, Forge.IRON, .4)
-	f.s = .01
+	f.s = .0125
 	for y: float in [-.745, -.825]: _hoop(f, y, .092)
 	f.rod(Vector3(0, -.920, 0), Vector3(0, -.898, 0), .100, Color(.24, .14, .09), .5)
 	f.put(n)
 	var g := Forge.new()
-	g.s = .01
+	g.s = .0125
 	g.mat = "glass"
 	g.rod(Vector3(0, -.885, 0), Vector3(0, -.677, 0), .066)
 	var o := g.put(n)
@@ -379,7 +380,7 @@ static func toolbox(n: Node3D) -> void:
 
 ## Carved, not built from boxes: a hand tool needs small voxels. Handle along y, origin where the hand grips
 static func hammer() -> Carve:
-	var c := Carve.new(.005)
+	var c := Carve.new(.00625)
 	c.add(Vector3(-.03, -.14, -.03), Vector3(.03, .22, .03), func(p: Vector3) -> float:
 		var r := Carve.prof(p.y, [Vector2(-.13, .017), Vector2(-.10, .0155), Vector2(.0, .0165), Vector2(.10, .012), Vector2(.20, .013)])
 		return maxf(Vector2(p.x * 1.18, p.z * .88).length() - r, absf(p.y - .035) - .165), {"c": Color(.52, .34, .18), "kind": Forge.RUBBER, "old": 0.0, "grain": true, "use": func(p: Vector3) -> float: return smoothstep(.08, .0, absf(p.y + .02)) * .8})
@@ -393,7 +394,7 @@ static func hammer() -> Carve:
 	return c
 ## Open-ended wrench, 0.26 m, flat on z
 static func wrench() -> Carve:
-	var c := Carve.new(.004)
+	var c := Carve.new(.00625)
 	var steel := {"c": Color(.44, .46, .47), "kind": Forge.BARE, "old": .10}
 	c.add(Vector3(-.02, -.12, -.008), Vector3(.02, .12, .008), func(p: Vector3) -> float: return Carve.slab(p, Vector3.ZERO, Vector3(Carve.prof(absf(p.y), [Vector2(0, .009), Vector2(.10, .012)]), .11, .0042), .002), steel)
 	for e: float in [-1.0, 1.0]:
@@ -402,7 +403,7 @@ static func wrench() -> Carve:
 	return c
 ## Oil can with a long spout
 static func oilcan() -> Carve:
-	var c := Carve.new(.006)
+	var c := Carve.new(.00625)
 	var red := {"c": Color(.55, .08, .05), "kind": Forge.PAINT, "old": .2}
 	var iron := {"c": Color(.30, .31, .31), "kind": Forge.BARE, "old": .2}
 	c.add(Vector3(-.08, .0, -.08), Vector3(.08, .16, .08), func(p: Vector3) -> float: return Carve.tube(p, Vector2.ZERO, [.0, .012, .09, .125, .145], [.060, .063, .063, .038, .022], [.060, .063, .063, .038, .022]), red)
@@ -411,7 +412,7 @@ static func oilcan() -> Carve:
 	return c
 ## Bench vise, 0.3 m long. The jaws open along z
 static func vise() -> Carve:
-	var c := Carve.new(.008)
+	var c := Carve.new(.00625)
 	var blue := {"c": Color(.13, .24, .32), "kind": Forge.PAINT, "old": .22}
 	var steel := {"c": Color(.42, .44, .45), "kind": Forge.BARE, "old": .08}
 	c.add(Vector3(-.10, .0, -.10), Vector3(.10, .04, .10), func(p: Vector3) -> float: return Carve.rod(p, Vector3.ZERO, Vector3(0, .026, 0), .085), blue)

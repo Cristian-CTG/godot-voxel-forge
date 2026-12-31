@@ -34,7 +34,7 @@ To see the example first: `godot --path <skill>/project`.
 | Shape | Use |
 |---|---|
 | Machines, pipes, furniture, buildings | `forge.gd`: `box`, `rod`, `bend`, `wire`, `sheet`, `blob` |
-| Hand tools and small curved objects | `carve.gd` with 4 to 7 mm voxels, then `bake.gd` |
+| Hand tools and small curved objects | `carve.gd` with 6.25 mm voxels, then `bake.gd` |
 | People | `figure.gd`: one more row in `PEOPLE` |
 
 3. **Write one function per piece**, its row in `LIST` (states, triangle budget, `floor`) and its case in `make()`. Read [references/pieces.md](references/pieces.md) first: it has the functions, the materials and the mistakes to avoid.
@@ -60,6 +60,7 @@ Then run the weight check on the scene:
 
 ## Rules
 
+- One cube size for the whole scene, people included: 2.5 cm, half for details, a quarter only for hand tools. Same wear and palette for all.
 - Never say a piece is done without its photos and `PIECES: OK`.
 - Judge by the printed text, not by the exit code.
 - Do not merge or simplify meshes by hand: the shelf and the baker already join what can be joined without changing the shape.
