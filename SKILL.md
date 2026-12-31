@@ -28,18 +28,19 @@ For anything larger than one simple object, read [references/method.md](referenc
 
 1. Decide the real measures, in metres, and what makes it recognizable. Write them in the brief of the piece. Ask only what you cannot infer.
 2. Write **one function per piece** in a library: `const LIST := {"lamp": {"states": ["on", "off"], "tris": 3000, "floor": true}}` and `static func make(name, state) -> Node3D`. `tris` is its limit and `floor` says that it stands on the ground.
-3. `show(target, piece)`. Read the text first: it gives file and line of each error, and every `FIX` has coordinates circled in the picture.
+3. `show(target, piece)`. Read the text first: it gives file and line of each error, and every `FIX` has coordinates circled in the picture. `DECIDE` lists suspicions with measures: correct each one or know why it is right.
 4. **Look at the picture.** OK means that nothing is broken, not that it looks right. Compare shape first, then colour, then light.
 5. Change the largest difference, one at a time, and call `show` again. `view: "before"` puts both versions side by side.
 6. When it is finished, `show` the library without `piece`: all together reveal which one does not match the style.
 7. `weigh` the scene where they will live.
 
-Useful in `show`: `view: "parts"` labels each part and gives its size and what it touches, `view: "read"` shows outline, greys and how it looks from afar, `mode: "clay"` to judge shape without colour, `focus: [x, y, z, radius]` for a close-up, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
+Useful in `show`: `view: "parts"` labels each part and gives its size and what it touches, `view: "read"` shows outline, greys and how it looks from afar, `mode: "clay"` to judge shape without colour, `focus: "part"` or `[x, y, z, radius]` for a close-up, `light: "night"` for what gives light, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
 
 ## What to make it with
 
 | What | How |
 |---|---|
+| Anything, from a reference picture | `trace` and `compare`. [references/picture.md](references/picture.md) |
 | Voxel machines, furniture, buildings | `forge.gd`. [references/pieces.md](references/pieces.md) |
 | Voxel hand tools | `carve.gd` and `bake.gd`. Same guide |
 | Voxel people | `figure.gd`. [references/characters.md](references/characters.md) |

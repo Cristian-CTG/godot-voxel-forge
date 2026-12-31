@@ -25,7 +25,9 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 
 | Tool | What it gives |
 |---|---|
-| `show` | A picture and a report: errors with file and line, measures, triangles, flickering faces, faces turned inwards, pieces off the ground, separate chunks and what changed since last time |
+| `show` | A picture and a report: errors with file and line, measures, triangles, flickering faces, faces turned inwards, holes, repeated faces, pieces off the ground, parts that hover or touch nothing, and what changed since last time |
+| `trace` | A reference picture read as numbers: proportions by height, symmetry, colours and a grid in metres. See [picture.md](picture.md) |
+| `compare` | A piece against its reference: how much the outline matches and where it differs, in centimetres |
 | `weigh` | What makes a scene slow without being noticed |
 | `guide` | These guides, for agents that cannot read the folder |
 
@@ -40,14 +42,17 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 
 - Saved scripts and shaders are reloaded in place. If a change leaves remains, Godot is restarted without asking.
 - If it does not answer in 90 seconds, usually because of an endless loop, it is restarted too. After 15 minutes without use it closes, and opens again with the next request.
-- On Linux it draws in a virtual screen of KWin or Xvfb, with its own settings folder. Without them, and on other systems, a small window opens. `STUDIO_SCREEN=window` forces the window.
+- On Linux it draws in a virtual screen of KWin or Xvfb, with its own settings folder. Without them, and on other systems, a small window opens. `STUDIO_SCREEN=window` forces the window; `STUDIO_SCREEN=hidden` gives an error instead of opening one.
 - `GODOT` sets the executable, if it is not in the PATH.
+- It writes in `~/.cache/godot-voxel-forge` (`XDG_CACHE_HOME` moves it) and in the temporary folder of the system (`TMPDIR`).
 
 It runs the code of the project it is given, like Godot does. Use it with projects you trust.
 
 ## Limits
 
 - Tested on Linux with KWin and an NVIDIA card. Xvfb, Windows and macOS have not been tested.
+- `FIX` is a certain error. `DECIDE` is a suspicion with measures: it may be right, as in a lantern that hangs. Contact is judged with 3 mm per metre of piece.
+- The front is +Z; `left` is the left side of the piece itself, +X.
 - `focus`, rulers and marks are for looking, not for precise measuring: use the numbers of the report.
 - Flickering is not searched above 60,000 triangles, nor chunks above 30,000.
 - "Separate chunks" is a note, not an error: a gap smaller than 1.4 % of the piece counts as touching.

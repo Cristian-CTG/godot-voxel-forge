@@ -4,14 +4,17 @@ extends SceneTree
 ## 1. Awake shadows: something that never stops moving and casts a shadow makes every light in range redraw its whole surroundings each frame.
 ##    Fix: cast_shadow = off on that part. For a character, which must move, add it to the group "heavy_check_ignore".
 ## 2. Extra faces: neighbours that draw the same and are still separate. Pieces from the forge join themselves when the shelf stores them.
-## 3. With `all`: the heaviest meshes, the densest for their size, and equal ones that do not share a mesh. Only information.
+## 3. Loose meshes: hundreds of tiny ones that never move, each drawn on its own. Join them, or use MultiMesh if they are equal.
+## 4. With `all`: the heaviest meshes, the densest for their size, and equal ones that do not share a mesh. Only information.
 const Tidy := preload("tidy.gd")
 const IGNORE := &"heavy_check_ignore"
 const FRAMES := 60
 const OFTEN := 20                    # of those frames, how many it must move in: one knock does not count
 const WASTE := [300, .25]            # extra faces, and share of the mesh, from which it fails
 var w: Node
+const LOOSE := 200                   # tiny still meshes from which it fails
 var bad := 0
+var _moving := {}
 func _init() -> void: _run.call_deferred()
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -28,6 +31,7 @@ func _run() -> void:
 		return quit(how)
 	for i in 120: await process_frame      # let everything settle
 	await _shadows()
+	_loose()
 	_faces("all" in args)
 	print("WEIGHT: ", "OK" if bad == 0 else "%d to fix" % bad)
 	quit(int(bad > 0))
@@ -54,6 +58,7 @@ func _shadows() -> void:
 			if now != was[o]: moved[o] = moved.get(o, 0) + 1
 			was[o] = now
 	var found := 0
+	_moving = moved
 	for o: Variant in moved:
 		if not is_instance_valid(o) or moved[o] < OFTEN: continue
 		var box: AABB = o.global_transform * o.get_aabb()
@@ -66,6 +71,20 @@ func _shadows() -> void:
 		print("  SHADOW  %s, %.2f m, keeps moving and wakes %d lights: %s" % [w.get_path_to(o), box.size.length(), who.size(), ", ".join(who.slice(0, 4))])
 	bad += found
 	print("  awake shadows: %d" % found)
+func _loose() -> void:
+	var by := {}      # equal mesh and material go together by themselves
+	var looks := {}
+	var tris := 0
+	for o: MeshInstance3D in w.find_children("*", "MeshInstance3D", true, false):
+		if o.mesh == null or not o.is_visible_in_tree() or o.skin or _moving.has(o): continue
+		for i in o.mesh.get_surface_count():
+			by[[o.mesh, i, o.get_active_material(i)]] = o
+			looks[o.get_active_material(i)] = true
+		tris += o.mesh.get_faces().size() / 3
+	var few := tris / maxf(1.0, by.size())
+	if by.size() > LOOSE and few < 150.0:
+		bad += 1
+		print("  LOOSE   %d different meshes of about %d triangles that never move, with %d materials: join the ones of each piece, and share materials of the same colour" % [by.size(), few, looks.size()])
 static func _state(o: GeometryInstance3D) -> Array: return [o.global_transform, true] if o.is_visible_in_tree() else [false]
 
 func _faces(more: bool) -> void:

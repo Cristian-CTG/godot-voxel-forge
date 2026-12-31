@@ -38,6 +38,16 @@ def project_of(path):
     raise Trouble(f"No project.godot in {at} or above it. Give the folder of the Godot project.")
 
 
+def apart():
+    """Its own settings and saves: neither the desktop nor the player's data are touched."""
+    env = dict(os.environ)
+    if sys.platform.startswith("linux"):
+        for key, name in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data")):
+            (HOME / name).mkdir(parents=True, exist_ok=True)
+            env[key] = str(HOME / name)
+    return env
+
+
 class Studio:
     def __init__(self, project):
         self.project = project
@@ -48,11 +58,7 @@ class Studio:
 
     def start(self):
         exe = godot()
-        env = dict(os.environ)
-        if sys.platform.startswith("linux"):      # its own settings and saves: neither the desktop nor the player's data are touched
-            for key, name in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data")):
-                (HOME / name).mkdir(parents=True, exist_ok=True)
-                env[key] = str(HOME / name)
+        env = apart()
         if not (self.project / ".godot").is_dir():
             subprocess.run([exe, "--headless", "--path", str(self.project), "--import"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
         env["STUDIO_KEY"] = key = secrets.token_hex(16)
@@ -86,13 +92,15 @@ class Studio:
             return cmd
         if shutil.which("kwin_wayland") and shutil.which("dbus-run-session"):
             run, bus = self.dir / "run.sh", self.dir / "bus.conf"
-            bus.write_text(BUS)
+            bus.write_text(BUS.replace("/tmp", str(self.dir)))
             words = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [cmd[0], "--display-driver", "wayland", *cmd[1:]])
             run.write_text(f"#!/bin/sh\nexec {words}\n")
             run.chmod(0o700)
-            return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", "320", "--height", "240", "--no-lockscreen", "--socket", f"studio-{os.getpid()}-{self.count}", "--exit-with-session", str(run)]
+            return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", "320", "--height", "240", "--no-lockscreen", "--socket", f"studio-{secrets.token_hex(6)}", "--exit-with-session", str(run)]
         if shutil.which("Xvfb") and shutil.which("xvfb-run"):
             return ["xvfb-run", "-a", cmd[0], "--display-driver", "x11", *cmd[1:]]
+        if os.environ.get("STUDIO_SCREEN") == "hidden":
+            raise Trouble("There is no virtual screen (KWin or Xvfb), and STUDIO_SCREEN=hidden forbids opening a window.")
         return cmd
 
     def read(self):
@@ -155,6 +163,12 @@ class Studio:
 
 SHOW = """See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.
 Any style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {"states": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces."""
+REF = {"reference": {"type": "string", "description": "Path of the picture"},
+       "tall": {"type": "number", "description": "Real height of the figure, in metres. The most useful thing you can give"},
+       "wide": {"type": "number", "description": "Real width, if the height is not known"},
+       "figure": {"type": "integer", "description": "Which one, from the left, if the picture has several"},
+       "crop": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Part of the picture to use: left, top, right, bottom, from 0 to 1"},
+       "limit": {"type": "number", "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"}}
 TOOLS = [
     {"name": "show", "description": SHOW, "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
@@ -162,16 +176,19 @@ TOOLS = [
         "state": {"type": "string"},
         "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "read", "before", "camera"], "description": "sheet: four views. parts: each part with its colour and a letter, plus a table of sizes and contacts. read: outline, greys and seen from afar. before: previous version next to the new one. camera: through the scene's own camera"},
         "mode": {"type": "string", "enum": ["shaded", "wire", "clay"], "description": "clay hides the colours, to judge the shape"},
-        "focus": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Close-up: x, y, z of the point and radius, in metres"},
+        "focus": {"description": "Close-up: name of a part, or [x, y, z, radius] in metres", "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}]},
         "reference": {"type": "string", "description": "Image to put next to the piece"},
         "times": {"type": "array", "items": {"type": "number"}, "maxItems": 9, "description": "Seconds at which to photograph something that moves, e.g. [0, 0.2, 0.4]"},
         "set": {"type": "object", "description": "Properties of the root node to change first, e.g. {\"speed\": 0.75}"},
-        "light": {"type": "string", "enum": ["studio", "own"], "description": "own: only the lights of the scene. It is chosen alone if the scene brings its environment"},
+        "light": {"type": "string", "enum": ["studio", "own", "night"], "description": "night: dark, with ground, to judge what the piece lights up. own: only the lights of the scene. It is chosen alone if the scene brings its environment"},
         "top": {"type": "boolean", "description": "Add the top view to the sheet"},
         "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting"}}}},
+    {"name": "trace", "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {**REF, "project": {"type": "string"}}}},
+    {"name": "compare", "description": "Put a piece against its reference and say, in centimetres and by height, where the outline differs. Use the same view as the picture: front, left (its left side), right, back, top; or fit, which finds the camera of a 3/4 or perspective picture.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
+        "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "view": {"type": "string", "enum": ["front", "back", "left", "right", "top", "fit"]}, **REF, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), pieces (voxel functions, materials, mistakes), characters, styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "pieces", "characters", "styles", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), pieces (voxel functions, materials, mistakes), characters, styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "pieces", "characters", "styles", "optimize"]}}}}]
 
 
 class Server:
@@ -212,13 +229,14 @@ class Server:
             return files[topic].read_text(encoding="utf-8"), None, True
         project = self.project(args)
         if name == "weigh":
-            env = dict(os.environ)
+            env = apart()
             cmd = [godot(), "--headless", "--path", str(project), "--fixed-fps", "60", "-s", str(KIT / "project/voxel_forge/heavy_check.gd"), "--", args["scene"]] + (["all"] if args.get("all") else [])
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name != "show":
+        if name not in ("show", "trace", "compare"):
             raise Trouble(f"Unknown tool: {name}")
+        args["op"] = name
         for k in ("target", "reference"):      # a path inside the project, however it was written
             p = args.get(k)
             if p and not p.startswith("res://"):
@@ -275,12 +293,20 @@ def serve(server):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE], or weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
-    p.add_argument("--view", default="sheet")
+    p.add_argument("--view")
     p.add_argument("--mode", default="shaded")
     p.add_argument("--reference")
-    p.add_argument("--focus", nargs=4, type=float)
+    p.add_argument("--focus", nargs="+", help="name of a part, or X Y Z RADIUS")
+    p.add_argument("--light", choices=("studio", "own", "night"))
+    p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
+    p.add_argument("--top", action="store_true", help="add the top view")
+    p.add_argument("--tall", type=float, help="real height of the reference, in metres")
+    p.add_argument("--wide", type=float, help="real width of the reference")
+    p.add_argument("--figure", type=int, help="which figure of the reference, from the left")
+    p.add_argument("--crop", nargs=4, type=float, help="part of the reference: left top right bottom, 0 to 1")
+    p.add_argument("--limit", type=float, help="how much the background may change between neighbouring pixels (9)")
     p.add_argument("--times", nargs="+", type=float)
     p.add_argument("--out", default="sheet.png")
     a = p.parse_args()
@@ -290,7 +316,11 @@ def main():
         return serve(server)
     names = dict(zip(("target", "piece", "state") if a.what[0] == "show" else ("scene",), a.what[1:]))
     if a.what[0] == "show":
-        names.update({k: v for k, v in (("view", a.view), ("mode", a.mode), ("reference", a.reference), ("focus", a.focus), ("times", a.times)) if v})
+        focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
+        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("light", a.light), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+    elif a.what[0] in ("trace", "compare"):
+        names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("reference", a.reference), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})
     try:
         text, pic, ok = server.call(a.what[0], names)
     except (Trouble, KeyError) as e:

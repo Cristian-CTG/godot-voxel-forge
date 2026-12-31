@@ -196,7 +196,8 @@ static func drum(n: Node3D, c: Color, old: float) -> void:
 	var f := Forge.new()
 	f.s = .025
 	f.rod(Vector3(0, .012, 0), Vector3(0, .862, 0), .28, c, old + .1, Forge.PAINT, true, old)
-	for y: float in [.0, .84]: f.rod(Vector3(0, y, 0), Vector3(0, y + .034, 0), .30, c.darkened(.2), old + .15, Forge.PAINT, y == 0.0)
+	f.rod(Vector3.ZERO, Vector3(0, .034, 0), .30, c.darkened(.2), old + .15)
+	f.blob(Vector3(-.30, .85, -.30), Vector3(.30, .875, .30), func(p: Vector3) -> bool: return absf(Vector2(p.x, p.z).length() - .2875) < .0165, func(_p: Vector3) -> Vector3: return Vector3.ZERO, c.darkened(.2), old + .15)      # the rim is a ring: from above its inner side is seen
 	for y: float in [.28, .57]: f.rod(Vector3(0, y, 0), Vector3(0, y + .03, 0), .30, c, old + .08)
 	f.s = .0125
 	f.rod(Vector3(.15, .855, .08), Vector3(.15, .885, .08), .035, Forge.IRON, .3)
