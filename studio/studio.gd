@@ -43,6 +43,7 @@ var _tiny: Array[SubViewport] = []    # small eyes to look from many sides at on
 var _mesh: TriangleMesh               # the whole piece, to throw rays at it
 var _mesh_faces := PackedVector3Array()
 var _mesh_part := PackedInt32Array()  # part of each triangle
+var _eye: SubViewport                 # looks through the camera of a reference
 var _past := {}                       # what each piece looked like last time
 
 func _init() -> void:
@@ -103,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -231,7 +232,13 @@ func _show(ask: Dictionary) -> Dictionary:
 		ask.focus = [hc.x, hc.y, hc.z, maxf(.02, hb.size.length() * .6)]
 	var one := {"mode": ask.get("mode", "shaded"), "own": own, "marks": marks, "focus": ask.get("focus", []), "box": see.box}
 	var list := []
-	if ask.get("times", []): 
+	if ask.get("clip", ""):
+		var got_it := await _photo_clip(n, ask, one, lines)
+		if got_it.is_empty():
+			n.free()
+			return _fail(lines[-1], ask)
+		list = got_it
+	elif ask.get("times", []):
 		var done := 0.0
 		for s: float in ask.times:
 			for i in roundi(maxf(0.0, s - done) * 60): await process_frame
@@ -246,6 +253,11 @@ func _show(ask: Dictionary) -> Dictionary:
 			list[-1].name = "NOW, " + v
 	elif view == "parts": list = await _photo_parts(n, see, one, lines)
 	elif view == "read": list = await _photo_read(see, one)
+	elif view == "joints":
+		list = await _photo_joints(n, facts, one, lines)
+		if list.is_empty():
+			n.free()
+			return _fail(lines[-1], ask)
 	elif view == "sheet": list = await _photo([["front", one], ["right" if ask.get("side", "") == "right" else "left", one], ["back", one], ["iso", one]] + ([["top", one]] if ask.get("top", false) else []))
 	elif view == "camera":
 		var cams := n.find_children("*", "Camera3D", true, false)
@@ -350,6 +362,33 @@ func _errors(ask: Dictionary) -> Array:
 	return l.slice(0, 8)
 
 # --- measuring ----------------------------------------------------------------------------------------------------------
+## Triangles of a mesh that follows a skeleton, where its bones are now
+static func _worn(o: MeshInstance3D) -> PackedVector3Array:
+	var sk: Skeleton3D = o.get_node(o.skeleton)
+	var to := []
+	for i in o.skin.get_bind_count():
+		var b := o.skin.get_bind_bone(i)
+		if b < 0: b = sk.find_bone(o.skin.get_bind_name(i))
+		to.append(sk.global_transform * sk.get_bone_global_pose(b) * o.skin.get_bind_pose(i))
+	var out := PackedVector3Array()
+	for s in o.mesh.get_surface_count():
+		var ar := o.mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
+		var who: Variant = ar[Mesh.ARRAY_BONES]
+		var much: Variant = ar[Mesh.ARRAY_WEIGHTS]
+		var now := PackedVector3Array()
+		now.resize(v.size())
+		var k: int = who.size() / v.size() if who else 0
+		for i in v.size():
+			if k == 0:
+				now[i] = o.global_transform * v[i]
+				continue
+			var p := Vector3.ZERO
+			for j in k: if much[i * k + j] > 0.0: p += (to[who[i * k + j]] * v[i]) * much[i * k + j]
+			now[i] = p
+		if ar[Mesh.ARRAY_INDEX]: for i: int in ar[Mesh.ARRAY_INDEX]: out.append(now[i])
+		else: out.append_array(now)
+	return out
 func _measure(n: Node3D) -> Dictionary:
 	var out := {"parts": [], "tris": 0, "box": AABB(), "root": n}
 	for o: Node in [n] + n.find_children("*", "GeometryInstance3D", true, false):
@@ -359,7 +398,7 @@ func _measure(n: Node3D) -> Dictionary:
 		elif o is CSGShape3D and o.is_root_shape() and o.is_visible_in_tree(): m = o.bake_static_mesh()
 		if m == null or m.get_surface_count() == 0: continue
 		at = o.global_transform
-		var faces := at * m.get_faces()
+		var faces: PackedVector3Array = _worn(o) if o is MeshInstance3D and o.skin and o.get_node_or_null(o.skeleton) is Skeleton3D else at * m.get_faces()
 		if faces.is_empty(): continue
 		var b := AABB(faces[0], Vector3.ZERO)
 		for v in faces: b = b.expand(v)
@@ -402,16 +441,17 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 			see.bad += 1
 			lines.append("FIX: size: " + "; ".join(off))
 	see.named = _named(see)
-	for w: String in facts.get("parts", []): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
+	for w: String in ([] if see.parts.size() == 1 and see.parts[0][0] is MeshInstance3D and see.parts[0][0].skin else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
 		see.bad += 1
 		lines.append("FIX: the part '%s' is in the brief and not in the piece" % w)
 	if facts.get("mirror", false):
-		var c := (see.box as AABB).get_center().x
+		var ax := 2 if str(facts.mirror) == "z" else 0      # true: left and right are equal. "z": front and back
+		var c := (see.box as AABB).get_center()[ax]
 		for q: Array in see.named:
 			var b: AABB = q[1]
 			var there := b
-			there.position.x = 2.0 * c - b.end.x
-			if absf(b.get_center().x - c) > b.size.x * .02 + .002 and not see.named.any(func(o: Array) -> bool: return _far(o[1], there) < .004):
+			there.position[ax] = 2.0 * c - b.end[ax]
+			if absf(b.get_center()[ax] - c) > b.size[ax] * .02 + .002 and not see.named.any(func(o: Array) -> bool: return _far(o[1], there) < .004):
 				see.bad += 1
 				lines.append("FIX: '%s' has no equal on the other side, and the brief says it is symmetric" % q[0])
 	await _geometry(see, lines, marks)
@@ -888,7 +928,7 @@ func _photo(list: Array) -> Array:
 			c.near = q.camera.near
 			c.far = q.camera.far
 		else:
-			var d: Vector3 = (VIEWS[name] as Vector3).normalized()
+			var d: Vector3 = (q.get("way", VIEWS.get(name, Vector3.BACK)) as Vector3).normalized()
 			var long: float = q.box.size.length() + b.size.length()
 			c.near = maxf(.001, long * .02)
 			c.far = long * 12.0
@@ -929,10 +969,10 @@ func _photo(list: Array) -> Array:
 func _print(list: Array, ask: Dictionary) -> bool:
 	if list.is_empty(): return false
 	var many := list.size()
-	var cols := 1 if many == 1 else 2 if many <= 4 else 3 if many <= 9 else 4 if many <= 16 else 6
+	var cols: int = ask.cols if ask.get("cols", 0) else 1 if many == 1 else 2 if many <= 4 else 3 if many <= 9 else 4 if many <= 16 else 6
 	var rows := ceili(many / float(cols))
-	var wide: int = 1380 if many > 1 else maxi(960, list[0].image.get_width())
-	var cell: Vector2 = Vector2(wide / cols, wide / cols * .75) if many > 1 else Vector2(list[0].image.get_size()) * wide / list[0].image.get_width()
+	var wide: int = 1600 if ask.get("cols", 0) and many > 1 else 1380 if many > 1 else maxi(960, list[0].image.get_width())
+	var cell: Vector2 = Vector2(wide / cols, wide / cols * ask.get("shape", .75)) if many > 1 else Vector2(list[0].image.get_size()) * wide / list[0].image.get_width()
 	_panels = []
 	for i in many:
 		var q: Dictionary = list[i]
@@ -969,6 +1009,7 @@ func _draw_paper() -> void:
 				var p := z[axis] + i * gap
 				if p <= r.position[axis] or p >= r.end[axis]: continue
 				_paper.draw_line(Vector2(p, r.position.y) if axis == 0 else Vector2(r.position.x, p), Vector2(p, r.end.y) if axis == 0 else Vector2(r.end.x, p), Color(.2, .9, 1, .8 if i == 0 else .28), 1.0)
+		if q.has("grid"): _pixels(font, q)
 		if q.get("scale", 0.0) > 0.0: _rulers(font, q)
 		for i in q.get("tones", []).size():
 			_paper.draw_rect(Rect2(r.position + Vector2(10 + i * 34, r.size.y - 40), Vector2(30, 30)), q.tones[i].c)
@@ -1485,3 +1526,496 @@ func _find_eye(f: Dictionary, see: Dictionary, k: Material) -> Array:
 	for q: Array in first: if q[0] > top - .015 and absf(angle_difference(deg_to_rad(q[1]), deg_to_rad(best[1]))) > .6: other = "%.0f degrees to the %s" % [absf(q[1]), "left" if q[1] > 0 else "right"]
 	return [[_way(best[1], best[2]), best[3]], best[1], best[2], other]
 static func _way(yaw: float, up: float) -> Vector3: return Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, deg_to_rad(-up)) * Vector3.BACK
+
+# --- through the camera of a reference ----------------------------------------------------------------------------------
+## Pictures large, with a grid in their own pixels, to place marks. refs: [{path, zone: [x0, y0, x1, y1], marks: {name: [x, y]}, found: {name: [x, y]}, lines: [[x, y, x, y, colour]]}]
+func _look(ask: Dictionary) -> Dictionary:
+	var list := []
+	for q: Dictionary in ask.refs:
+		var im := Image.load_from_file(ProjectSettings.globalize_path(q.path))
+		if im == null: return _fail("The reference could not be read: %s" % q.path, ask)
+		list.append(_zoomed(im, q, 1300 if ask.refs.size() == 1 else 800))
+	_title = "Pixels of each picture: x to the right, y down"
+	if list.size() > 1: ask.cols = 2
+	if not await _print(list, ask): return _fail("The picture could not be saved", ask)
+	return {"ok": true, "image": ask.out, "text": ask.get("say", "")}
+func _zoomed(im: Image, q: Dictionary, wide: int) -> Dictionary:
+	if im.is_compressed(): im.decompress()
+	im.convert(Image.FORMAT_RGB8)
+	var z := Rect2i(Vector2i.ZERO, im.get_size())
+	if q.get("zone", []): z = Rect2i(int(q.zone[0]), int(q.zone[1]), int(q.zone[2] - q.zone[0]), int(q.zone[3] - q.zone[1])).intersection(z)
+	im = im.get_region(z)
+	var k := minf(wide / float(z.size.x), wide * (.95 if wide > 1000 else .75) / z.size.y)
+	im.resize(maxi(1, int(z.size.x * k)), maxi(1, int(z.size.y * k)), Image.INTERPOLATE_CUBIC)
+	return {"name": q.get("name", (q.path as String).get_file()), "image": im, "grid": {"from": Vector2(z.position), "k": k, "marks": q.get("marks", {}), "found": q.get("found", {}), "lines": q.get("lines", [])}}
+func _pixels(font: Font, q: Dictionary) -> void:
+	var r: Rect2 = q.rect
+	var g: Dictionary = q.grid
+	var k: float = g.k * q.zoom
+	var step := 1
+	for w: int in [1, 2, 5, 10, 20, 50, 100, 200, 500]:
+		step = w
+		if w * k >= 34.0: break
+	for ax in 2:
+		var from: float = g.from[ax]
+		for i in range(ceili(from / step), floori((from + r.size[ax] / k) / step) + 1):
+			var p := r.position[ax] + (i * step - from) * k
+			var strong := i % 5 == 0
+			_paper.draw_line(Vector2(p, r.position.y) if ax == 0 else Vector2(r.position.x, p), Vector2(p, r.end.y) if ax == 0 else Vector2(r.end.x, p), Color(.2, .95, 1, .55 if strong else .22), 1.0)
+			if i % 2 and not strong: continue
+			var at := Vector2(p + 2, r.end.y - 5) if ax == 0 else Vector2(r.position.x + 3, p - 2)
+			_paper.draw_string_outline(font, at, str(i * step), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, .85))
+			_paper.draw_string(font, at, str(i * step), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, .95, .4))
+	var to := func(p: Array) -> Vector2: return r.position + (Vector2(p[0], p[1]) - g.from) * k
+	for l: Array in g.lines:
+		var a: Vector2 = to.call([l[0], l[1]])
+		var b: Vector2 = to.call([l[2], l[3]])
+		if r.has_point(a) and r.has_point(b): _paper.draw_line(a, b, Color(l[4]), 2.5, true)
+	for n: String in g.marks:
+		var p: Vector2 = to.call(g.marks[n])
+		if not r.has_point(p): continue
+		_paper.draw_arc(p, 6, 0, TAU, 20, Color.BLACK, 3.5, true)
+		_paper.draw_arc(p, 6, 0, TAU, 20, Color(1, .95, .2), 1.5, true)
+		_paper.draw_string_outline(font, p + Vector2(8, -6), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 5, Color.BLACK)
+		_paper.draw_string(font, p + Vector2(8, -6), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, .95, .2))
+	for n: String in g.found:      # where the solved point falls
+		var p: Vector2 = to.call(g.found[n])
+		if r.has_point(p): for d: Vector2 in [Vector2(5, 5), Vector2(5, -5)]: _paper.draw_line(p - d, p + d, Color(1, .15, .75), 2.0, true)
+
+## The piece seen by that camera, in a picture of size px. how: real, id, normal, albedo
+func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Image:
+	if _eye == null:
+		_eye = SubViewport.new()
+		_eye.world_3d = _world
+		_eye.transparent_bg = true
+		var n := Camera3D.new()
+		_eye.add_child(n)
+		root.add_child(_eye)
+	var c: Camera3D = _eye.get_child(0)
+	_eye.size = px
+	_eye.msaa_3d = Viewport.MSAA_4X if how == "real" else Viewport.MSAA_DISABLED
+	_eye.debug_draw = Viewport.DEBUG_DRAW_UNSHADED if how == "albedo" else Viewport.DEBUG_DRAW_DISABLED
+	c.environment = _env if how == "real" else _tiny_env()
+	var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+	c.global_transform = Transform3D(Basis(v.call(cam.right), v.call(cam.up), v.call(cam.back)).orthonormalized(), v.call(cam.at))
+	if cam.flat:
+		c.projection = Camera3D.PROJECTION_ORTHOGONAL
+		c.size = cam.size
+	else:
+		c.projection = Camera3D.PROJECTION_PERSPECTIVE
+		c.fov = clampf(cam.fov, 1.0, 170.0)
+	var r: float = see.box.size.length()
+	c.near = maxf(.005, cam.far - r * 2.0)
+	c.far = cam.far + r * 4.0
+	var was := {}
+	if how == "id" or how == "normal":
+		var sh := Shader.new()
+		if how == "normal": sh.code = "shader_type spatial; render_mode unshaded, cull_disabled; void fragment() { ALBEDO = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.)).xyz) * .5 + .5; }"
+		else: sh.code = "shader_type spatial; render_mode unshaded, cull_disabled; uniform vec3 c : source_color; void fragment() { ALBEDO = c; }"
+		for i in see.parts.size():
+			var k := ShaderMaterial.new()
+			k.shader = sh
+			if how == "id": k.set_shader_parameter("c", Color8(8 * ((i + 1) % 31 + 1), 8 * ((i + 1) / 31 % 31 + 1), 8 * ((i + 1) / 961 + 1)))
+			was[see.parts[i][0]] = see.parts[i][0].material_override
+			see.parts[i][0].material_override = k
+	_eye.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for i in 2 if how != "real" else 3: await process_frame
+	await RenderingServer.frame_post_draw
+	var im := _eye.get_texture().get_image()
+	_eye.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for o: Object in was: o.material_override = was[o]
+	im.convert(Image.FORMAT_RGBA8)
+	return im
+var _plain: Environment
+func _tiny_env() -> Environment:
+	if _plain == null:
+		_plain = Environment.new()
+		_plain.background_mode = Environment.BG_CLEAR_COLOR
+	return _plain
+static func _which(d: PackedByteArray, i: int) -> int: return -1 if d[i * 4 + 3] < 128 else (roundi(d[i * 4] / 8.0) - 1) + (roundi(d[i * 4 + 1] / 8.0) - 1) * 31 + (roundi(d[i * 4 + 2] / 8.0) - 1) * 961 - 1
+
+## The piece against one or several references, each through its own camera. refs: [{path, cam, zone}]
+func _match(ask: Dictionary) -> Dictionary:
+	_changed()
+	var got := _open(ask)
+	if got[2]: return _fail(got[2], ask)
+	if got[1].size() > 1 and not ask.get("piece", ""): return _fail("Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return q[0])), ask)
+	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1]) if got[1] else got[0]
+	if n == null: return _fail("make() returned nothing", ask)
+	_stage.add_child(n)
+	await process_frame
+	var see := _measure(n)
+	if see.parts.is_empty():
+		n.free()
+		return _fail("There is nothing to see: no mesh was found", ask)
+	_lights.visible = true
+	_grid.visible = false
+	var list := []
+	var lines := []
+	var one: bool = ask.refs.size() == 1
+	for q: Dictionary in ask.refs: await _match_one(q, ask, see, list, lines, one)
+	n.queue_free()
+	await process_frame
+	var err := _errors(ask)
+	ask.cols = 2 if one else 3
+	_title = "%s through the camera of the reference" % ask.get("piece", (ask.target as String).get_file())
+	await _print(list, ask)
+	return {"ok": err.is_empty(), "image": ask.out, "text": "\n".join(err.map(func(t: String) -> String: return "ERROR " + t) + lines)}
+func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, lines: Array, one: bool) -> void:
+	var whole := Image.load_from_file(ProjectSettings.globalize_path(q.path))
+	if whole.is_compressed(): whole.decompress()
+	whole.convert(Image.FORMAT_RGB8)
+	var full := whole.get_size()
+	var file := (q.path as String).get_file()
+	var zone := Rect2i(Vector2i.ZERO, full)
+	if q.get("zone", []): zone = Rect2i(int(q.zone[0]), int(q.zone[1]), int(q.zone[2] - q.zone[0]), int(q.zone[3] - q.zone[1])).intersection(zone)
+	var name_of := func(i: int) -> String: return _called(see.parts[i][0]) if i >= 0 and i < see.parts.size() else ""
+	# numbers, at the size at which the figure is read
+	var f := _figure({"reference": q.path, "limit": ask.get("limit", 9.0), "figure": ask.get("figure", 0)})
+	var bad := {}
+	if f.ok:
+		var w: int = f.w
+		var h: int = f.h
+		var px := Vector2i(w, h)
+		var ids := (await _through(q.cam, px, "id", see)).get_data()
+		var nor := (await _through(q.cam, px, "normal", see)).get_data()
+		var alb := (await _through(q.cam, px, "albedo", see)).get_data()
+		var ref: PackedByteArray = f.image.get_data()
+		var lin := PackedFloat32Array()
+		lin.resize(256)
+		for i in 256: lin[i] = Color(i / 255.0, 0, 0).srgb_to_linear().r
+		var k := w / float(full.x)
+		var z := Rect2i(Vector2i(Vector2(zone.position) * k), Vector2i(Vector2(zone.size) * k).maxi(1)).intersection(Rect2i(Vector2i.ZERO, px))
+		var wt := _light_of(ref, nor, alb, f.mask, lin, w, h)      # the light of the picture, taken from the faces that both show
+		var lit := PackedByteArray()      # the piece under that light
+		lit.resize(w * h * 3)
+		for i in w * h: if alb[i * 4 + 3] > 127:
+			for c in 3: lit[i * 3 + c] = clampi(int(Color(clampf(lin[alb[i * 4 + c]] * maxf(.02, wt[c][0] + wt[c][1] * (nor_of(nor, i, 0, lin)) + wt[c][2] * nor_of(nor, i, 1, lin) + wt[c][3] * nor_of(nor, i, 2, lin)), 0, 1), 0, 0).linear_to_srgb().r * 255.0), 0, 255)
+		var back := Vector3.ZERO      # colour of the background, to know a shadow on it
+		var many := 0
+		for i in range(0, w * h, 7): if not f.mask[i]:
+			back += Vector3(lin[ref[i * 4]], lin[ref[i * 4 + 1]], lin[ref[i * 4 + 2]])
+			many += 1
+		back /= maxi(1, many)
+		var both := 0
+		var any := 0
+		var inside := 0
+		var equal := 0
+		var shade := 0
+		var cell := maxi(5, h / 40)
+		var cells := {}      # cell: {kind: [count, ref sum, mine sum, parts]}
+		var tints := {}      # part: ratios of its colour
+		for y in range(z.position.y, z.end.y, 2): for x in range(z.position.x, z.end.x, 2):
+			var i := y * w + x
+			var r: bool = f.mask[i]
+			var m := alb[i * 4 + 3] > 127
+			if not r and not m: continue
+			var c := Vector3(ref[i * 4], ref[i * 4 + 1], ref[i * 4 + 2]) / 255.0
+			var kind := ""
+			if r != m:      # two pixels of border belong to nobody: blur, compression
+				var close := false
+				for b in range(-2, 3): for a in range(-2, 3):
+					var ax := clampi(x + a, 0, w - 1)
+					var ay := clampi(y + b, 0, h - 1)
+					if (alb[(ay * w + ax) * 4 + 3] > 127) if r else f.mask[ay * w + ax]: close = true
+				if close: continue
+			if r and not m:
+				var t := Vector3(lin[ref[i * 4]], lin[ref[i * 4 + 1]], lin[ref[i * 4 + 2]]) / back.max(Vector3.ONE * .004)
+				var mean := (t.x + t.y + t.z) / 3.0
+				if mean > .2 and mean < .97 and (t - Vector3.ONE * mean).abs()[(t - Vector3.ONE * mean).abs().max_axis_index()] < .09 * mean + .02:
+					shade += 1
+					continue
+				kind = "missing"
+				any += 1
+			elif m and not r:
+				kind = "extra"
+				any += 1
+			else:
+				both += 1
+				any += 1
+				inside += 1
+				var near := 9.0
+				for b in range(-2, 3): for a in range(-2, 3):
+					var j := (clampi(y + b, 0, h - 1) * w + clampi(x + a, 0, w - 1))
+					if alb[j * 4 + 3] > 127: near = minf(near, (c - Vector3(lit[j * 3], lit[j * 3 + 1], lit[j * 3 + 2]) / 255.0).length())
+				if near < .17: equal += 1
+				else: kind = "differs"
+				var p := _which(ids, i)
+				if p >= 0:
+					var l: Array = tints.get_or_add(p, [])
+					l.append([Vector3(lin[ref[i * 4]] / maxf(.004, lin[lit[i * 3]]), lin[ref[i * 4 + 1]] / maxf(.004, lin[lit[i * 3 + 1]]), lin[ref[i * 4 + 2]] / maxf(.004, lin[lit[i * 3 + 2]])), Vector3(lin[alb[i * 4]], lin[alb[i * 4 + 1]], lin[alb[i * 4 + 2]])])
+			if not kind: continue
+			var e: Array = cells.get_or_add(Vector2i(x / cell, y / cell), {}).get_or_add(kind, [0, Vector3.ZERO, Vector3.ZERO, {}])
+			e[0] += 1
+			e[1] += c
+			if m:
+				e[2] += Vector3(lit[i * 3], lit[i * 3 + 1], lit[i * 3 + 2]) / 255.0
+				var p := _which(ids, i)
+				e[3][p] = e[3].get(p, 0) + 1
+			bad[Vector2i(x, y)] = kind
+		lines.append("%s: outline %.0f %%, inside %.0f %% (places that have the colour of the reference, with its light taken into account)%s" % [file, 100.0 * both / maxi(1, any), 100.0 * equal / maxi(1, inside), ". Only that part of the picture" if q.get("zone", []) else ""])
+		if shade > (both + any) * .005: lines.append("  Some of what is missing looks like a shadow on the ground and was not counted")
+		lines.append_array(_zones(cells, cell, 1.0 / k, name_of, float(q.cam.raw[1])))
+		var said := []
+		for p: int in tints:
+			var l: Array = tints[p]
+			if l.size() < 60: continue
+			var ratio := Vector3.ZERO
+			var own := Vector3.ZERO
+			for c in 3:
+				var v := l.map(func(t: Array) -> float: return t[0][c])
+				v.sort()
+				ratio[c] = v[v.size() / 2]
+				var o := l.map(func(t: Array) -> float: return t[1][c])
+				o.sort()
+				own[c] = o[o.size() / 2]
+			var now := Color(own.x, own.y, own.z).linear_to_srgb()
+			var then := Color(clampf(own.x * ratio.x, 0, 1), clampf(own.y * ratio.y, 0, 1), clampf(own.z * ratio.z, 0, 1)).linear_to_srgb()
+			var d := Vector3(now.r - then.r, now.g - then.g, now.b - then.b).length()
+			if d > .09: said.append([d * l.size(), "  '%s': yours Color(%.2f, %.2f, %.2f), the reference would be about Color(%.2f, %.2f, %.2f)" % [name_of.call(p), now.r, now.g, now.b, then.r, then.g, then.b]])
+		said.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		if said:
+			lines.append("  Colour of whole parts, without light. If the part has the wrong shape or several colours, ignore it:")
+			for t: Array in said.slice(0, 6): lines.append("  " + t[1])
+	else: lines.append("%s: %s. The picture is still useful: look at the edges" % [file, f.why])
+	# pictures
+	if f.ok and not q.get("zone", []):      # without the empty background
+		var u := full.x / float(f.w)
+		zone = Rect2i(Vector2i(Vector2(f.box.position) * u), Vector2i(Vector2(f.box.size) * u)).grow(int(f.box.size.y * u * .07)).intersection(zone)
+		q.zone = [zone.position.x, zone.position.y, zone.end.x, zone.end.y]
+	var wide := 800 if one else 533
+	var a := _zoomed(whole.duplicate(), q, wide)
+	var k: float = a.grid.k
+	var big := Vector2i(Vector2(full) * k)
+	if maxi(big.x, big.y) > 4096: big = Vector2i(Vector2(big) * 4096.0 / maxi(big.x, big.y))
+	var t := big.x / float(full.x)
+	var cut := Rect2i(Vector2i(Vector2(zone.position) * t), a.image.get_size() if is_equal_approx(t, k) else Vector2i(Vector2(zone.size) * t))
+	cut = cut.intersection(Rect2i(Vector2i.ZERO, big))
+	var ids := (await _through(q.cam, big, "id", see)).get_region(cut)
+	var nor := (await _through(q.cam, big, "normal", see)).get_region(cut)
+	var real := await _through(q.cam, big, "real", see)
+	var under := Image.create_empty(cut.size.x, cut.size.y, false, Image.FORMAT_RGBA8)
+	under.fill(whole.get_pixel(2, 2))
+	under.blend_rect(real, cut, Vector2i.ZERO)
+	under.convert(Image.FORMAT_RGB8)
+	var over: Image = whole.get_region(zone)
+	over.resize(cut.size.x, cut.size.y, Image.INTERPOLATE_CUBIC)
+	var o := over.get_data()
+	var di := ids.get_data()
+	var dn := nor.get_data()
+	var sw := cut.size.x
+	for i in o.size(): o[i] = 30 + o[i] * 3 / 5
+	for y in cut.size.y - 1: for x in sw - 1:
+		var i := y * sw + x
+		for j: int in [i + 1, i + sw]:
+			if absi(di[i * 4] - di[j * 4]) + absi(di[i * 4 + 1] - di[j * 4 + 1]) + absi(di[i * 4 + 3] - di[j * 4 + 3]) > 3 or absi(dn[i * 4] - dn[j * 4]) + absi(dn[i * 4 + 1] - dn[j * 4 + 1]) + absi(dn[i * 4 + 2] - dn[j * 4 + 2]) > 36:
+				for b: int in [i, i + 1, i + sw]:
+					o[b * 3] = 0
+					o[b * 3 + 1] = 255
+					o[b * 3 + 2] = 210
+				break
+	var g: Dictionary = a.grid.duplicate()
+	g.k = t
+	a.name = "REFERENCE  " + file
+	var edges := {"name": "YOUR EDGES ON THE REFERENCE", "image": Image.create_from_data(sw, cut.size.y, false, Image.FORMAT_RGB8, o), "grid": g}
+	var mine := {"name": "YOURS, same camera", "image": under, "grid": g}
+	if one:
+		var map := Image.create_empty(cut.size.x, cut.size.y, false, Image.FORMAT_RGB8)
+		map.fill(Color(.19, .205, .225))
+		if f.ok:
+			var s: float = cut.size.x / float(zone.size.x) * full.x / f.w
+			var from: Vector2 = Vector2(zone.position) * f.w / full.x
+			for y in range(0, f.h): for x in range(0, f.w): if f.mask[y * f.w + x]:
+				var at := Vector2i((Vector2(x, y) - from) * s)
+				map.fill_rect(Rect2i(at, Vector2i.ONE * ceili(s)), Color(.36, .38, .41))
+			for p: Vector2i in bad: map.fill_rect(Rect2i(Vector2i((Vector2(p) - from) * s), Vector2i.ONE * ceili(s * 2.0)), {"missing": Color(.95, .22, .18), "extra": Color(.20, .55, 1.0), "differs": Color(1.0, .72, .10)}[bad[p]])
+		list.append_array([a, mine, edges, {"name": "RED missing, BLUE too much, YELLOW other colour", "image": map, "grid": g}])
+	else: list.append_array([a, mine, edges])
+	ask.shape = maxf(ask.get("shape", 0.0), clampf(cut.size.y / float(cut.size.x), .4, 1.3))
+static func nor_of(d: PackedByteArray, i: int, c: int, lin: PackedFloat32Array) -> float: return lin[d[i * 4 + c]] * 2.0 - 1.0
+## Per channel: general light and light by direction (x, y, z), so that colour x light looks like the reference. Two rounds, the second without what does not fit
+static func _light_of(ref: PackedByteArray, nor: PackedByteArray, alb: PackedByteArray, mask: PackedByteArray, lin: PackedFloat32Array, w: int, h: int) -> Array:
+	var use := []
+	for y in range(3, h - 3, 3): for x in range(3, w - 3, 3):
+		var i := y * w + x
+		if mask[i] and alb[i * 4 + 3] > 127 and mask[i - 3] and mask[i + 3]: use.append(i)
+	var out := []
+	for c in 3:
+		var wt := [1.0, 0.0, 0.0, 0.0]
+		for turn in 3:
+			var a := []
+			for r in 4: a.append([0.0, 0.0, 0.0, 0.0, 0.0])
+			for r in 4:
+				a[r][r] = 2.0
+				a[r][4] = 2.0 if r == 0 else 0.0
+			for i: int in use:
+				var o := lin[alb[i * 4 + c]]
+				var v := [o, o * nor_of(nor, i, 0, lin), o * nor_of(nor, i, 1, lin), o * nor_of(nor, i, 2, lin)]
+				var t := lin[ref[i * 4 + c]]
+				var much := 1.0
+				if turn:
+					var miss: float = absf(v[0] * wt[0] + v[1] * wt[1] + v[2] * wt[2] + v[3] * wt[3] - t) / (o + .05)
+					much = 1.0 / (1.0 + miss * miss * 25.0)
+				for r in 4:
+					for q in 4: a[r][q] += v[r] * v[q] * much
+					a[r][4] += v[r] * t * much
+			for r in 4:      # Gauss
+				for q in range(r + 1, 4):
+					var m: float = a[q][r] / a[r][r]
+					for z in range(r, 5): a[q][z] -= a[r][z] * m
+			for r: int in [3, 2, 1, 0]:
+				var t: float = a[r][4]
+				for q in range(r + 1, 4): t -= a[r][q] * wt[q]
+				wt[r] = t / a[r][r]
+		out.append(wt)
+	return out
+## Neighbouring cells with the same trouble in the same part, largest first
+static func _zones(cells: Dictionary, cell: int, back: float, name_of: Callable, scale: float) -> Array:
+	var label := {}
+	for c: Vector2i in cells: for kind: String in cells[c]:
+		var e: Array = cells[c][kind]
+		if e[0] < cell * cell / 4 * .3: continue
+		var p := -1
+		for i: int in e[3]: if p < 0 or e[3][i] > e[3][p]: p = i
+		label[c] = [kind, p] if not label.has(c) or e[0] > cells[c][label[c][0]][0] else label[c]
+	var out := []
+	while label:
+		var first: Vector2i = label.keys()[0]
+		var what: Array = label[first]
+		var line := [first]
+		label.erase(first)
+		var box := Rect2i(first, Vector2i.ONE)
+		var many := 0
+		var a := Vector3.ZERO
+		var b := Vector3.ZERO
+		while line:
+			var c: Vector2i = line.pop_back()
+			box = box.merge(Rect2i(c, Vector2i.ONE))
+			var e: Array = cells[c][what[0]]
+			many += e[0]
+			a += e[1]
+			b += e[2]
+			for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN, Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]: if label.get(c + d, []) == what:
+				label.erase(c + d)
+				line.append(c + d)
+		a /= many
+		b /= many
+		var k := cell * back
+		var where := "x %d-%d, y %d-%d (about %.0f x %.0f cm)" % [box.position.x * k, box.end.x * k, box.position.y * k, box.end.y * k, box.size.x * k / scale * 100.0, box.size.y * k / scale * 100.0]
+		var part: String = name_of.call(what[1])
+		out.append([many, "  %s: %s" % [where, "MISSING, something of Color(%.2f, %.2f, %.2f)" % [a.x, a.y, a.z] if what[0] == "missing" else "TOO MUCH, '%s' sticks out" % part if what[0] == "extra" else "'%s' is there with Color(%.2f, %.2f, %.2f) and the reference has Color(%.2f, %.2f, %.2f)" % [part, b.x, b.y, b.z, a.x, a.y, a.z]]])
+	out.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
+	return (["  Largest differences first, in pixels of the reference:"] if out else []) + out.slice(0, 10).map(func(p: Array) -> String: return "  " + p[1])
+
+# --- characters that move -----------------------------------------------------------------------------------------------
+## Moments of an animation, side by side, and whether the feet stay on the ground
+func _photo_clip(n: Node3D, ask: Dictionary, one: Dictionary, lines: Array) -> Array:
+	var players := n.find_children("*", "AnimationPlayer", true, false)
+	var play: AnimationPlayer
+	for p: AnimationPlayer in players: if p.has_animation(ask.clip): play = p
+	if play == null:
+		var all := []
+		for p: AnimationPlayer in players: all.append_array(Array(p.get_animation_list()))
+		lines.append("No animation called '%s'. There are: %s" % [ask.clip, ", ".join(all) if all else "none"])
+		return []
+	var long := play.get_animation(ask.clip).length
+	var out := []
+	var low := []
+	var many := 6
+	play.play(ask.clip)
+	play.speed_scale = 0.0
+	for i in many * 2:
+		play.seek(long * i / (many * 2.0), true)
+		await process_frame
+		var see := _measure(n)
+		low.append(see.box.position.y)
+		if i % 2: continue
+		var shot := await _photo([[ask.view if VIEWS.has(ask.get("view", "")) else "left" if ask.clip == "walk" else "iso", {"mode": one.mode, "own": one.own, "marks": [], "focus": one.focus, "box": one.box.grow(one.box.size.y * .12)}]])
+		out.append({"name": "%.2f s" % (long * i / (many * 2.0)), "image": shot[0].image})
+	lines.append("%s: %.2f s. Its lowest point goes from %.1f to %.1f cm" % [ask.clip, long, low.min() * 100.0, low.max() * 100.0])
+	if low.min() < -.015: lines.append("FIX: it sinks %.1f cm into the ground" % (low.min() * -100.0))
+	if low.min() > .015: lines.append("Note: it is never on the ground")
+	return out
+const BENDS := [["LowerArm", Vector3(-95, 0, 0), "elbow"], ["LowerLeg", Vector3(95, 0, 0), "knee"], ["UpperArm", Vector3(-90, 0, 0), "shoulder, forward"], ["UpperArm", Vector3(0, 0, 80), "shoulder, to the side"], ["UpperLeg", Vector3(-75, 0, 0), "hip"], ["Head", Vector3(25, 35, 0), "neck"]]
+## Bends each joint as far as it will go in a game, and looks for daylight in it
+func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) -> Array:
+	var sks := n.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		lines.append("There is no Skeleton3D: this character has no joints to bend. See guide(joints)")
+		return []
+	for p: AnimationPlayer in n.find_children("*", "AnimationPlayer", true, false): p.stop()
+	var sk: Skeleton3D = sks[0]
+	sk.reset_bone_poses()
+	var out := []
+	var fine := []
+	var limit: Dictionary = facts.get("bend", {})
+	for q: Array in BENDS:
+		var worst := [2.0, "", 0.0]
+		var shown := false
+		for side: String in (["Left", "Right"] if q[0] != "Head" else [""]):
+			var b := sk.find_bone(side + q[0])
+			if b < 0: continue
+			var turn: Vector3 = q[1]
+			if limit.has(q[0]): turn = turn.normalized() * minf(turn.length(), limit[q[0]])
+			if side == "Right": turn.z = -turn.z
+			sk.reset_bone_poses()
+			sk.force_update_all_bone_transforms()
+			var was := _measure(n)
+			var c := (sk.global_transform * sk.get_bone_global_pose(b)).origin
+			var before := _filled(was, c, INF)
+			sk.set_bone_pose_rotation(b, Quaternion.from_euler(turn * PI / 180.0))
+			sk.force_update_all_bone_transforms()
+			await process_frame
+			var now := _measure(n)
+			var after := _filled(now, c, before[1])
+			var kept: float = after[0] / maxf(.01, before[0])
+			if kept < worst[0] or before[0] < .5: worst = [kept if before[0] >= .5 else -1.0, side, after[1]]
+			if not shown:
+				shown = true
+				var size: float = one.box.size.y * (.30 if q[0] in ["LowerArm", "LowerLeg"] else .42)
+				var way := Vector3(1, .12, .28) if turn.z == 0 else Vector3(.25, .15, 1)
+				if q[0] == "Head": way = Vector3(.6, .1, 1)
+				var shot := await _photo([["joint", {"way": way, "mode": one.mode, "own": one.own, "marks": [], "focus": [c.x, c.y, c.z, size], "box": now.box}]])
+				out.append({"name": "%s %.0f" % [q[2], turn.length()], "image": shot[0].image})
+		if not shown: continue
+		if worst[0] < 0.0: lines.append("FIX: the %s%s turns around a place that is empty: put its joint in the middle of the volume, or fill it" % [q[2], " (%s)" % worst[1] if worst[1] else ""])
+		elif worst[0] < .85: lines.append("FIX: the %s opens when it bends%s: %.0f %% of the joint is left empty. End both parts in a disc around the joint, or take one inside the other" % [q[2], " (%s)" % worst[1] if worst[1] else "", (1.0 - worst[0]) * 100.0])
+		else: fine.append(q[2])
+	sk.reset_bone_poses()
+	if fine: lines.append("Closed when bending: %s" % ", ".join(fine))
+	lines.append("LOOK for what is not measured: a part that goes through another, a limb that gets thin, a corner that sticks out")
+	return out
+## [share of a small ball around the joint that is inside the body, its radius]. With INF the radius is found: what fits in the limb
+func _filled(see: Dictionary, c: Vector3, r: float) -> Array:
+	var all := PackedVector3Array()
+	for p: Array in see.parts: all.append_array(p[1])
+	var m := TriangleMesh.new()
+	m.create_from_faces(all)
+	if r == INF:
+		var near := []
+		for i in 24:
+			var d := _spread(i, 24)
+			for far in range(1, 40):
+				if not _within(m, all, c + d * far * see.box.size.y * .004):
+					near.append(far * see.box.size.y * .004)
+					break
+		near.sort()
+		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else 0.0) * .95
+	var full := 0
+	for i in 60: if _within(m, all, c + _spread(i, 60) * r * (.55 if i % 3 == 0 else .95)): full += 1
+	return [full / 60.0, r]
+static func _spread(i: int, n: int) -> Vector3:
+	var y := 1.0 - 2.0 * (i + .5) / n
+	var a := i * 2.399963
+	return Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+## Inside some closed part: going out crosses more faces from behind than from the front
+static func _within(m: TriangleMesh, f: PackedVector3Array, p: Vector3) -> bool:
+	var d := Vector3(.123, .981, .147).normalized()
+	var sum := 0
+	for i in 60:
+		var hit := m.intersect_ray(p, d)
+		if hit.is_empty(): break
+		var k: int = hit.face_index * 3
+		sum += 1 if (f[k + 2] - f[k]).cross(f[k + 1] - f[k]).dot(d) > 0.0 else -1
+		p = hit.position + d * .00005
+	return sum > 0

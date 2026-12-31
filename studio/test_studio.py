@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Checks the studio through the same door an agent uses. Needs Godot:   python3 studio/test_studio.py"""
-import json, struct, subprocess, sys, tempfile, unittest, zlib
+import json, math, struct, subprocess, sys, tempfile, unittest, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import cameras
 DEP = "extends RefCounted\nstatic func tall() -> float: return 1.0\n"
 LIB = """extends RefCounted
 const Dep := preload("res://dep.gd")
@@ -164,6 +166,66 @@ class Studio(unittest.TestCase):
         text, bad = self.call_tool("compare", target="lib.gd", piece="post", reference=ref, tall=2.0)
         self.assertIn("Reference 0.6", text)
         self.assertIn("Far", text)
+
+    def test_camera_from_marks(self):
+        """A box marked in two pictures taken from known places: cameras, hidden corners and margins."""
+        box = {f"{a}{b}{c}": [(-.15, .15)[a], b * 1.0, (-.15, .15)[c]] for a in (0, 1) for b in (0, 1) for c in (0, 1)}
+        ref, pics = self.picture(), []
+        for i, (yaw, up) in enumerate(((-30, 20), (50, 25))):
+            m = cameras.looking(yaw, up)
+            cam = (m, 200.0, -.5 * m[0][1], -.5 * m[1][1], .25)
+            path = self.dir / f"view{i}.png"
+            path.write_bytes(Path(ref).read_bytes() + bytes([i]))
+            px = {n: [q + s / 2 for q, s in zip(cameras.look_pixel(cam, p), (320, 400))] for n, p in box.items()}
+            axes = {ax: [[*px[a], *px[b]] for a, b in pairs] for ax, pairs in (("x", (("001", "101"), ("011", "111"))), ("y", (("001", "011"), ("101", "111"))), ("z", (("100", "101"), ("110", "111"))))}
+            pics.append({"reference": f"view{i}.png", "points": px, "axes": axes})
+        known = {n: box[n] for n in ("000", "110", "101")}
+        text, bad = self.call_tool("camera", pictures=pics, known=known, fresh=True)
+        self.assertFalse(bad, text)
+        self.assertIn("view0.png: camera 30 degrees to the right of the thing, 20 from above", text)
+        self.assertIn("view1.png: camera 50 degrees to the left of the thing, 25 from above", text)
+        self.assertRegex(text, r"011: -0\.1[45]\d, \+(1\.00|0\.99)\d, \+0\.1[45]\d")
+        self.assertNotIn("NOT RELIABLE", text)
+        # a wrong mark is named, and the earlier ones are remembered
+        text, _ = self.call_tool("camera", pictures=[{"reference": "view0.png", "points": {"011": [40, 300]}}])
+        self.assertRegex(text, r"LOOK AGAIN: '011' in .*view0.png")
+        self.assertIn("view0.png: camera 30 degrees to the right of the thing, 20 from above", text)
+        # one picture alone does not know the depth of a loose point
+        text, _ = self.call_tool("camera", pictures=[{"reference": "view0.png", "points": {**pics[0]["points"], "loose": [170, 120]}}], known=known, fresh=True)
+        self.assertRegex(text, r"loose: .*\?")
+        self.assertIn("NOT RELIABLE", text)      # without edges it says so
+        text, bad = self.call_tool("compare", target="lib.gd", piece="post", references=["view0.png"])
+        self.assertIn("inside", text)
+        text, bad = self.call_tool("look", pictures=["view0.png", "view1.png"], zone=[100, 50, 220, 200])
+        self.assertFalse(bad, text)
+
+    def test_wrong_words_are_explained(self):
+        text, _, bad = self.show(piece="post", view="fit")
+        self.assertTrue(bad)
+        self.assertIn("view of show can be", text)
+
+    def test_joints(self):
+        """The robot of the demo closes at every joint; without its discs, or with a joint out of place, it is told."""
+        kit = HERE.parent / "project"
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        (self.dir / "voxel_forge/rig.gd").write_text((kit / "voxel_forge/rig.gd").read_text())
+        good = (kit / "demo/robot.gd").read_text()
+        (self.dir / "robot.gd").write_text(good)
+        text, _, bad = self.show(target="robot.gd", piece="robot", state="parts", view="joints")
+        self.assertFalse(bad, text)
+        self.assertNotIn("FIX", text)
+        self.assertIn("Closed when bending: elbow, knee", text)
+        text, _, bad = self.show(target="robot.gd", piece="robot", state="game", clip="walk")
+        self.assertFalse(bad, text)
+        self.assertIn("1 meshes", text)
+        self.assertIn("robot game: OK", text)      # joined, its parts have no names, and that is fine
+        self.assertNotIn("sinks", text)
+        text, _, bad = self.show(target="robot.gd", piece="robot", state="parts", clip="fly")
+        self.assertTrue(bad)
+        self.assertIn("walk", text)
+        (self.dir / "robot.gd").write_text(good.replace('"LowerArm": ["UpperArm", Vector3(.185, .415, 0)]', '"LowerArm": ["UpperArm", Vector3(.185, .415, -.12)]'))
+        text, _, _ = self.show(target="robot.gd", piece="robot", state="parts", view="joints")
+        self.assertRegex(text, r"FIX: the elbow")
 
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()

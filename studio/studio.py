@@ -6,10 +6,12 @@ By hand:                              python3 studio.py show TARGET [PIECE] [STA
 
 Only needs Python 3.9 and Godot 4.8. On Linux it draws inside a virtual screen if KWin or Xvfb are installed; otherwise a small window opens.
 """
-import atexit, base64, json, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import atexit, base64, hashlib, json, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import cameras
 KIT = HERE.parent
 HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "godot-voxel-forge"
 WAIT = 90          # seconds before a request is given up and Godot is restarted
@@ -163,6 +165,7 @@ class Studio:
 
 SHOW = """See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.
 Any style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {"states": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces."""
+ZONE = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Only this part, larger: left, top, right, bottom, in pixels of the picture"}
 REF = {"reference": {"type": "string", "description": "Path of the picture"},
        "tall": {"type": "number", "description": "Real height of the figure, in metres. The most useful thing you can give"},
        "wide": {"type": "number", "description": "Real width, if the height is not known"},
@@ -174,21 +177,148 @@ TOOLS = [
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
         "piece": {"type": "string", "description": "Piece of a library. Empty: all of them"},
         "state": {"type": "string"},
-        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "read", "before", "camera"], "description": "sheet: four views. parts: each part with its colour and a letter, plus a table of sizes and contacts. read: outline, greys and seen from afar. before: previous version next to the new one. camera: through the scene's own camera"},
+        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "read", "joints", "before", "camera"], "description": "sheet: four views. parts: each part with its colour and a letter, plus a table of sizes and contacts. read: outline, greys and seen from afar. joints: a character with Skeleton3D, each joint bent, and which ones open. before: previous version next to the new one. camera: through the scene's own camera"},
         "mode": {"type": "string", "enum": ["shaded", "wire", "clay"], "description": "clay hides the colours, to judge the shape"},
         "focus": {"description": "Close-up: name of a part, or [x, y, z, radius] in metres", "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}]},
         "reference": {"type": "string", "description": "Image to put next to the piece"},
         "times": {"type": "array", "items": {"type": "number"}, "maxItems": 9, "description": "Seconds at which to photograph something that moves, e.g. [0, 0.2, 0.4]"},
+        "clip": {"type": "string", "description": "Name of an animation of the character: six moments of it, and whether the feet sink"},
         "set": {"type": "object", "description": "Properties of the root node to change first, e.g. {\"speed\": 0.75}"},
         "light": {"type": "string", "enum": ["studio", "own", "night"], "description": "night: dark, with ground, to judge what the piece lights up. own: only the lights of the scene. It is chosen alone if the scene brings its environment"},
         "top": {"type": "boolean", "description": "Add the top view to the sheet"},
         "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting"}}}},
     {"name": "trace", "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {**REF, "project": {"type": "string"}}}},
-    {"name": "compare", "description": "Put a piece against its reference and say, in centimetres and by height, where the outline differs. Use the same view as the picture: front, left (its left side), right, back, top; or fit, which finds the camera of a 3/4 or perspective picture.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
+    {"name": "look", "description": "See one or up to four reference pictures large, with a grid in their own pixels. Use it with zone to look closely at one area at a time and to read the pixel of a corner before giving it to camera. Look at small zones: details are missed in the whole picture.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
+        "pictures": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}, "zone": ZONE, "project": {"type": "string"}}}},
+    {"name": "camera", "description": "Find from where each reference picture was taken, and where in space the points marked on it are. Needed for 3/4 or perspective pictures and for several angles of the same thing. Give for each picture: points {name: [x, y]} in its pixels, with the SAME name for the same corner in every picture; and axes, straight edges known to run along x (to the left of the thing), y (up) or z (to its front), each as [x1, y1, x2, y2] from its smaller to its larger coordinate, 2 or 3 per axis. For a flat drawing give view instead of axes. known fixes the scale: at least two points with real metres. It answers with each camera, each point as x, y, z with its margin, and the marks that do not fit. Marks are kept: call again with only what is new or corrected (null removes a point). Afterwards compare uses these cameras.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
+        "pictures": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "required": ["reference"], "properties": {
+            "reference": {"type": "string"}, "points": {"type": "object", "description": "{\"hat corner\": [231, 143]}"},
+            "axes": {"type": "object", "description": "{\"x\": [[x1, y1, x2, y2]], \"y\": [...], \"z\": [...]}"},
+            "view": {"type": "string", "enum": ["front", "left", "right", "back", "top", "free"], "description": "Only for flat drawings seen straight"}}}},
+        "known": {"type": "object", "description": "{name: [x, y, z]} in metres, null for what is not known. A point in the middle of a symmetric thing has x = 0: [0, null, null]"},
+        "mirror": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}, "description": "Pairs that are the same on both sides: [[\"ear L\", \"ear R\"]]. With a single picture this is what gives the depth"},
+        "fresh": {"type": "boolean", "description": "Forget the earlier marks of these pictures"}, "project": {"type": "string"}}}},
+    {"name": "compare", "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "references": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Several pictures with their camera found"}, "zone": ZONE,
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "view": {"type": "string", "enum": ["front", "back", "left", "right", "top", "fit"]}, **REF, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), pieces (voxel functions, materials, mistakes), characters, styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "pieces", "characters", "styles", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "pieces", "characters", "joints", "styles", "optimize"]}}}}]
+
+
+def find(path, project):
+    p = Path(str(path).replace("res://", "", 1) if str(path).startswith("res://") else path).expanduser()
+    for q in ([p] if p.is_absolute() else [project / p, Path.cwd() / p]):
+        if q.is_file():
+            return q.resolve()
+    raise Trouble(f"No such picture: {path}")
+
+
+def size_of(path):
+    """Width and height, from the header."""
+    d = path.read_bytes()
+    if d[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(d[16:20], "big"), int.from_bytes(d[20:24], "big")
+    if d[:2] == b"\xff\xd8":
+        i = 2
+        while i < len(d) - 9:
+            if d[i] != 0xFF:
+                i += 1
+            elif 0xC0 <= d[i + 1] <= 0xCF and d[i + 1] not in (0xC4, 0xC8, 0xCC):
+                return int.from_bytes(d[i + 7:i + 9], "big"), int.from_bytes(d[i + 5:i + 7], "big")
+            else:
+                i += 2 if d[i + 1] in (0xFF, 0x01) or 0xD0 <= d[i + 1] <= 0xD9 else 2 + int.from_bytes(d[i + 2:i + 4], "big")
+    raise Trouble(f"{path.name}: convert it to PNG or JPG")
+
+
+def drawer(path):
+    return HOME / "cameras" / (hashlib.sha1(path.read_bytes()).hexdigest()[:20] + ".json")
+
+
+def remember(path):
+    """What was marked on this picture, wherever the file is now."""
+    try:
+        return json.loads(drawer(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def marks_of(path):
+    k = remember(path)
+    return {"marks": k.get("points", {}), "found": k.get("found", {}), "lines": k.get("lines", [])}
+
+
+def solve(args, project):
+    """The camera tool: joins the new marks with the earlier ones, solves and explains."""
+    pics, known, pairs, linked = [], {}, [], []
+    given = {find(p["reference"], project): p for p in args["pictures"]}
+    if not args.get("fresh"):      # the pictures solved together with these come along
+        for p in list(given):
+            linked += [Path(q) for q in remember(p).get("with", []) if Path(q).is_file()]
+    for path in [*given, *(q for q in dict.fromkeys(linked) if q not in given)]:
+        new = given.get(path, {})
+        old = {} if args.get("fresh") else remember(path)
+        points = {k: v for k, v in {**old.get("points", {}), **new.get("points", {})}.items() if v}
+        axes = {**old.get("axes", {}), **new.get("axes", {})}
+        for k, v in axes.items():
+            if k not in "xyz" or any(len(q) != 4 for q in v):
+                raise Trouble('axes is {"x": [[x1, y1, x2, y2], ...], "y": [...], "z": [...]}')
+        known.update(old.get("known", {}))
+        pairs += [q for q in old.get("mirror", []) if q not in pairs]
+        pics.append({"path": path, "size": size_of(path), "points": points, "axes": axes, "view": new.get("view", old.get("view"))})
+    known = {k: v for k, v in {**known, **(args.get("known") or {})}.items() if v}
+    pairs += [list(q) for q in args.get("mirror") or [] if list(q) not in pairs]
+    pairs = [q for q in pairs if any(n in p["points"] for p in pics for n in q)]
+    names = {n for p in pics for n in p["points"]}
+    whole = [k for k, v in known.items() if k in names and None not in v]
+    if len(whole) < 2 and not sum(sum(q is not None for q in v) for k, v in known.items() if k in names) >= 4:
+        raise Trouble("known needs at least two marked points with real metres, for example the middle of the feet [0, 0, 0] and the top of the head [0, 1.4, 0]")
+    for p in pics:
+        if len(p["points"]) * 2 + sum(len(v) for v in p["axes"].values()) + 3 * (p["view"] in cameras.FLAT) < 7:
+            raise Trouble(f"{p['path'].name}: too few marks. Give 6 points, or 2 points and 2 edges of each axis, or view if it is flat")
+    s = cameras.Set(pics, known, pairs).run()
+    lines, refs = [], []
+    for i, p in enumerate(pics):
+        yaw, up = cameras.angles(s.cams[i])
+        cam = cameras.save(s.cams[i], p["size"])
+        lines.append(f"{p['path'].name}: camera {abs(yaw):.0f} degrees to the {'left' if yaw > 0 else 'right'} of the thing, {up:.0f} from above, " + ("flat" if cam["flat"] else f"lens of {cam['fov']:.0f} degrees") + f" (within {min(99, s.turned[i]):.1f} degrees)")
+        if s.turned[i] > 6:
+            lines.append("  NOT FIXED: give more edges of each axis, or more points")
+        if i in s.other:
+            lines.append(f"  CAREFUL: from {abs(s.other[i][0]):.0f} degrees to the {'left' if s.other[i][0] > 0 else 'right'} and {s.other[i][1]:.0f} from above it would fit almost as well. An edge of each axis, or one more point, decides it")
+        w, h = p["size"]
+        at = lambda q: [round(a + b / 2, 1) for a, b in zip(cameras.look_pixel(s.cams[i], q), (w, h))]
+        found = {n: at(s.points[n][0]) for n in p["points"] if n in s.points}
+        zero, long = at([0, 0, 0]), s.big * .35
+        cross = [[*zero, *at(q), c] for q, c in (([long, 0, 0], "#ff5050"), ([0, long, 0], "#60ff60"), ([0, 0, long], "#5090ff"))]
+        keep = {"points": p["points"], "axes": p["axes"], "view": p["view"], "known": known, "mirror": pairs, "with": [str(q["path"]) for q in pics if q is not p], "cam": cam, "found": found, "lines": cross}
+        d = drawer(p["path"])
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(json.dumps(keep), encoding="utf-8")
+        refs.append({"path": str(p["path"]), "marks": p["points"], "found": found, "lines": cross})
+    lines.append(f"The marks fit within {s.typical:.1f} pixels" + (". Almost nothing checks them: a wrong mark would not show" if s.spare < 3 else ""))
+    if s.weak():
+        lines.append("  NOT RELIABLE: no edges are marked, and another camera may fit these points just as well, even with small margins. Mark in 'axes' two edges of the thing for each of x, y and z, and repeat")
+    if s.wrong:
+        i, n, there = s.wrong
+        also = [q["path"].name for j, q in enumerate(pics) if j != i and n in q["points"]]
+        lines.append(f"  LOOK AGAIN: '{n}' in {' or '.join([pics[i]['path'].name, *(also if len(also) == 1 else [])])} was left out: without it the rest agrees" + (f", and it should be near [{there[0]:.0f}, {there[1]:.0f}]" if there and len(also) != 1 else "") + ". A wrong mark, or not the same corner in both")
+    worst = [e for e in s.errors if e[0] > max(5.0, 3 * s.typical)][:6]
+    for e, i, n in worst:
+        lines.append(f"  LOOK AGAIN: '{n}' in {pics[i]['path'].name} is {e:.0f} pixels from where the rest puts it: a wrong mark, another corner, or pictures that do not agree")
+    loose = []
+    lines.append("Points in metres, x to the left of the thing, y up, z to its front:")
+    for n, (q, m) in s.points.items():
+        if n not in names:
+            continue
+        far = [a for a, v in zip("xyz", m) if v > max(.02, s.big * .08)]
+        if far:
+            loose.append(n)
+        lines.append(f"  {n}: " + ", ".join(f"{v:+.3f}" if a not in far else "?" for a, v in zip("xyz", q)) + ("  (given)" if max(m) == 0 else f"  (within {max(v for a, v in zip('xyz', m) if a not in far) * 100:.1f} cm)" if len(far) < 3 else ""))
+    if loose:
+        lines.append(f"With ? this is not enough to know: {', '.join(loose[:8])}. Mark them in another picture, give their twin in mirror, x = 0 if they are in the middle, or one coordinate you know")
+    lines.append("In the picture: yellow, your marks; pink, where they fall once solved; red, green and blue lines, x, y and z from the origin. If the lines do not follow the thing, a mark is wrong")
+    return {"refs": refs[:4], "say": "\n".join(lines) + "\n"}
 
 
 class Server:
@@ -234,14 +364,39 @@ class Server:
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name not in ("show", "trace", "compare"):
+        if name not in ("show", "trace", "compare", "look", "camera"):
             raise Trouble(f"Unknown tool: {name}")
+        for key, rule in next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"].items():
+            if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
+                raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
+        if name == "look":
+            args = {"refs": [{"path": str(find(p, project)), "zone": args.get("zone"), **marks_of(find(p, project))} for p in args["pictures"]]}
+        elif name == "camera":
+            args = solve(args, project)
+        elif name == "compare":
+            paths = [find(p, project) for p in args.pop("references", None) or [args.get("reference")] if p]
+            if not paths:
+                raise Trouble("Give reference or references")
+            args["reference"] = str(paths[0])
+            zone = args.pop("zone", None)
+            if not args.get("view"):
+                kept = [remember(p) for p in paths]
+                if any("cam" in k for k in kept):
+                    if not all("cam" in k for k in kept):
+                        raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use camera on it, or leave it out")
+                    args["refs"] = [{"path": str(p), "cam": k["cam"], "zone": zone} for p, k in zip(paths, kept)]
+                    name = "match"
+                elif len(paths) > 1 or zone:
+                    raise Trouble("Use camera on the pictures first: without it there is only the outline of one picture, from a view")
+        say = args.pop("say", "")
+        if name == "camera":
+            name = "look"
         args["op"] = name
         for k in ("target", "reference"):      # a path inside the project, however it was written
             p = args.get(k)
             if p and not p.startswith("res://"):
                 full = Path(p).expanduser()
-                full = full if full.is_absolute() else project / p
+                full = full if full.is_absolute() else project / p if (project / p).exists() or k == "target" else Path.cwd() / p
                 args[k] = "res://" + full.resolve().relative_to(project).as_posix() if full.resolve().is_relative_to(project) else str(full.resolve())
         with self.lock:
             if project not in self.studios:
@@ -249,7 +404,7 @@ class Server:
             s = self.studios[project]
             t = time.time()
             got = s.ask({k: v for k, v in args.items() if v is not None})
-            text = got["text"] + f"\n({time.time() - t:.1f} s)"
+            text = say + got["text"] + f"\n({time.time() - t:.1f} s)"
             pic = Path(got["image"]).read_bytes() if got.get("image") and Path(got["image"]).is_file() else None
         return text, pic, got["ok"]
 
@@ -293,13 +448,15 @@ def serve(server):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--view")
     p.add_argument("--mode", default="shaded")
-    p.add_argument("--reference")
+    p.add_argument("--reference", action="append", help="for compare it can be given several times")
+    p.add_argument("--zone", nargs=4, type=float, help="part of the picture, in its pixels: left top right bottom")
     p.add_argument("--focus", nargs="+", help="name of a part, or X Y Z RADIUS")
     p.add_argument("--light", choices=("studio", "own", "night"))
+    p.add_argument("--clip", help="moments of this animation")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
     p.add_argument("--top", action="store_true", help="add the top view")
     p.add_argument("--tall", type=float, help="real height of the reference, in metres")
@@ -317,10 +474,14 @@ def main():
     names = dict(zip(("target", "piece", "state") if a.what[0] == "show" else ("scene",), a.what[1:]))
     if a.what[0] == "show":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
-        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("light", a.light), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("light", a.light), ("clip", a.clip), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+    elif a.what[0] == "look":
+        names = {"pictures": a.what[1:], "zone": a.zone}
+    elif a.what[0] == "camera":
+        names = json.loads(Path(a.what[1]).read_text(encoding="utf-8"))
     elif a.what[0] in ("trace", "compare"):
         names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
-        names.update({k: v for k, v in (("reference", a.reference), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})
     try:
         text, pic, ok = server.call(a.what[0], names)
     except (Trouble, KeyError) as e:

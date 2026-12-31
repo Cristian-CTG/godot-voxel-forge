@@ -26,6 +26,20 @@ Three lists. They become the brief (`parts`, `must`):
 - The cyan grid is in metres: use it to place what is inside the outline (a drawer, a window), which the numbers do not say.
 - Colours carry the light of the picture. Take the most lit tone of each material and compare it afterwards in the studio.
 
+## Several angles
+
+Do not compare them by eye, one by one. Solve them together with `camera`:
+
+1. `look` at each picture, enlarged and with its grid of pixels, to read the corners.
+2. Give the same name to the same corner in every picture where it is seen.
+3. **Always mark edges in `axes`**: two for each of x, y and z. In our tests with invented cameras, marking edges gave no wrong camera in 48 cases; without edges, 6 of 48 were wrong.
+4. In `known`, one real measure: two or three corners whose place you decide.
+5. For a drawing seen flat, say `view`: `front`, `left`, `back`, `right` or `top`.
+6. Read the answer. `NOT RELIABLE` means more edges are needed. `LOOK AGAIN` names the mark that disagrees. A large margin means that no picture shows that number: decide it and write it down as supposed.
+7. `compare` with `references`: the model is seen through each of those cameras, with what is missing, what is left over and the colour of each part.
+
+Pictures of the same thing made by an AI often do not agree with each other. Then the front one rules, and the others only tell what there is behind.
+
 ## 4. Build and compare
 
 1. Large shapes with the numbers of `trace`. `compare` with the same view as the picture.
