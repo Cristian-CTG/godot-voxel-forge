@@ -15,7 +15,7 @@ Metres, +y up. `project/demo/pieces.gd` has a full example of each case.
 | `blob(lo, hi, inside, normal, ...)` | Any shape, voxel by voxel |
 | `frame(point, along, wall)` | Works against a wall: x across, y outwards, z along |
 
-Set before drawing: `f.s` is the voxel side, `f.mat` the shader (`metal`, `concrete`, `wood`, `tread`, `glass`, `holes`) and `f.at` a transform for what follows.
+Set before drawing: `f.part = "lid"` names what follows, so the reports can talk about it; `f.cut = Plane(Vector3.UP, .004)` trims whatever goes below that height; `f.s` is the voxel side, `f.mat` the shader (`metal`, `concrete`, `wood`, `tread`, `glass`, `holes`) and `f.at` a transform for what follows.
 
 **Kinds:** `PAINT` painted metal that chips; `BARE` polished metal; `RUBBER` matte, for rubber, cloth, wood and concrete; `CLEAN` painted, without dirt.
 
@@ -51,7 +51,7 @@ Always pass carved objects through `Bake.cached(name, files, function)`. It carv
 
 ## Mistakes to avoid
 
-- **Flickering:** two faces on the same plane. Separate them by 2 mm or bury one well inside the other. `show` gives the position and circles it.
+- **Flickering:** two faces on the same plane. Leave 4 mm between them or bury one well inside the other: each box grows between 0.7 and 2.8 mm on its own, so 2 mm is not enough. `show` gives the position, circles it and names both shapes with their line of code.
 - **Parts that float:** something round against something flat needs to go a little into it.
 - **Everything equally dirty:** looks like camouflage. On `PAINT`, above .25 large bare patches appear; for something old but cared for, stay near .12 and lower `chips`. Dirt goes where there is a cause.
 - **A piece without function:** think how it opens, what holds it and where its cable goes. Those details sell it more than triangles.

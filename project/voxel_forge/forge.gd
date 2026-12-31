@@ -17,6 +17,15 @@ var at := Transform3D()              # where the next shapes land
 var s := .025                        # voxel side, in metres
 var mat := "metal"                   # shader file used for the next shapes: metal, concrete, wood, tread, glass or holes
 var cut := Plane()                   # if it has a normal, whatever goes below height d is trimmed flat
+var part := ""                       # name of the part being drawn: f.part = "lid". Reports use it, the mesh does not change
+## While it is a list, every shape leaves here what it is: [part, shape, box, line of code]. The studio turns it on
+static var notes: Variant = null
+func _note(what: String, box: AABB) -> void:
+	var line := 0
+	for q: Dictionary in get_stack(): if not (q.source as String).begins_with("res://voxel_forge/"):
+		line = q.line
+		break
+	notes.append([part, what, at * box, line])
 var _by := {}:
 	get:
 		if not _busy:
@@ -107,7 +116,8 @@ func box(a: Vector3, b: Vector3, c := STEEL, old := .25, kind := PAINT) -> void:
 		_k = (_k + 7) % 29
 		return
 	_k = (_k + 7) % 29
-	var g := .0007 * (1 + _k % 4)
+	if notes != null: _note("box", AABB(a.min(b), (b - a).abs()))
+	var g := .0007 * (1 + _k % 4)      # each box grows a little, by its own amount, so that touching boxes do not share a plane
 	var lo := a.min(b) - Vector3.ONE * g
 	var t := (b - a).abs() + Vector3.ONE * g * 2.0
 	var l := _tone(c, old)
@@ -172,6 +182,10 @@ func rod(a: Vector3, b: Vector3, r: float, c := STEEL, old := .25, kind := PAINT
 		_k = (_k + 7) % 29
 		return
 	_k = (_k + 7) % 29
+	if notes != null:
+		var fat := (Vector3.ONE - (d * d)).maxf(0.0)
+		fat = Vector3(sqrt(fat.x), sqrt(fat.y), sqrt(fat.z)) * r
+		_note("rod", AABB(a.min(b) - fat, (b - a).abs() + fat * 2.0))
 	var x: Vector3 = across(d)[0]
 	var y: Vector3 = across(d)[1]
 	var n := _wide(r)
@@ -194,7 +208,7 @@ func rod(a: Vector3, b: Vector3, r: float, c := STEEL, old := .25, kind := PAINT
 		for c4: Array in shape[1]:
 			_quad(c4.map(func(q: Vector2) -> Vector3: return o + (x * (q.x - h) + y * (q.y - h)) * s), d * (1.0 if e else -1.0), [l, l, l, l], c4.map(func(q: Vector2) -> Vector2: return q + Vector2(_k * 37, 32)), Vector2(900 + 1024.0 * kind, 900))
 
-## Any shape, voxel by voxel. inside(p) and normal(p) in metres. `only`: outside that box nothing is asked, which makes thin shapes cheap
+## Any shape, voxel by voxel. inside(p) and normal(p) in metres; a normal of Vector3.ZERO leaves flat faces. `only`: outside that box nothing is asked, which makes thin shapes cheap
 func blob(lo: Vector3, hi: Vector3, inside: Callable, normal: Callable, c := STEEL, old := .25, kind := PAINT, only := AABB()) -> void:
 	if shelf and not _busy and not _raw:
 		_shaped()
@@ -202,6 +216,7 @@ func blob(lo: Vector3, hi: Vector3, inside: Callable, normal: Callable, c := STE
 		_k = (_k + 7) % 29
 		return
 	_k = (_k + 7) % 29
+	if notes != null: _note("blob", AABB(lo, hi - lo))
 	var n := Vector3i(((hi - lo) / s).round())
 	var i0 := Vector3i.ZERO
 	var i1 := n

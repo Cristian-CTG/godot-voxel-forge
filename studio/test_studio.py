@@ -113,8 +113,31 @@ class Studio(unittest.TestCase):
         self.assertTrue(bad)
         self.assertIn("post (a)", text)
 
+    def test_measures_what_the_eye_misses(self):
+        two = """o.name = "leg 1"
+	var q := o.duplicate()
+	q.name = "leg 2"
+	n.add_child(q)
+	q.position.x = {x}
+	q.scale.y = {y}
+	q.position.y = {y} * .5"""
+        self.write(two.format(x=.3, y=.95))
+        self.assertIn("almost equal", self.show(piece="post")[0])
+        self.write(two.format(x=.35, y=1.0))
+        self.assertIn("not joined to the rest: 5.0 cm", self.show(piece="post")[0])
+        self.write(two.format(x=.3, y=1.0))
+        self.assertNotIn("DECIDE", self.show(piece="post")[0])
+
+    def test_brief(self):
+        lib = LIB.replace('"tris": 100,', '"tris": 100, "size": [0.3, 1.2, 0.3], "parts": ["lid"], "must": ["Is it a post?"],')
+        self.write(lib=lib)
+        text, _, _ = self.show(piece="post")
+        self.assertIn("tall 1.000 m, wanted 1.200", text)
+        self.assertIn("the part 'lid' is in the brief", text)
+        self.assertIn("1. Is it a post?", text)
+
     def test_views(self):
-        for a in ({"mode": "wire"}, {"mode": "clay"}, {"focus": [0, .5, .15, .1]}, {"times": [0, .1]}, {"view": "top"}):
+        for a in ({"mode": "wire"}, {"mode": "clay"}, {"focus": [0, .5, .15, .1]}, {"times": [0, .1]}, {"view": "top"}, {"view": "parts"}, {"view": "read"}):
             with self.subTest(a):
                 text, pic, bad = self.show(piece="post", **a)
                 self.assertTrue(pic and not bad, text)

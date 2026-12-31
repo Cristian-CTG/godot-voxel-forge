@@ -24,7 +24,9 @@ Do not open your own Godot windows to take photos. On a Linux desktop, a virtual
 
 ## The loop
 
-1. Decide the real measures, in metres. Ask only what you cannot infer.
+For anything larger than one simple object, read [references/method.md](references/method.md) first: the brief, the order of the steps and how to look.
+
+1. Decide the real measures, in metres, and what makes it recognizable. Write them in the brief of the piece. Ask only what you cannot infer.
 2. Write **one function per piece** in a library: `const LIST := {"lamp": {"states": ["on", "off"], "tris": 3000, "floor": true}}` and `static func make(name, state) -> Node3D`. `tris` is its limit and `floor` says that it stands on the ground.
 3. `show(target, piece)`. Read the text first: it gives file and line of each error, and every `FIX` has coordinates circled in the picture.
 4. **Look at the picture.** OK means that nothing is broken, not that it looks right. Compare shape first, then colour, then light.
@@ -32,7 +34,7 @@ Do not open your own Godot windows to take photos. On a Linux desktop, a virtual
 6. When it is finished, `show` the library without `piece`: all together reveal which one does not match the style.
 7. `weigh` the scene where they will live.
 
-Useful in `show`: `mode: "clay"` to judge shape without colour, `focus: [x, y, z, radius]` for a close-up, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
+Useful in `show`: `view: "parts"` labels each part and gives its size and what it touches, `view: "read"` shows outline, greys and how it looks from afar, `mode: "clay"` to judge shape without colour, `focus: [x, y, z, radius]` for a close-up, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
 
 ## What to make it with
 

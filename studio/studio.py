@@ -160,7 +160,7 @@ TOOLS = [
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
         "piece": {"type": "string", "description": "Piece of a library. Empty: all of them"},
         "state": {"type": "string"},
-        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "before", "camera"], "description": "sheet: four views. before: previous version next to the new one. camera: through the scene's own camera"},
+        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "read", "before", "camera"], "description": "sheet: four views. parts: each part with its colour and a letter, plus a table of sizes and contacts. read: outline, greys and seen from afar. before: previous version next to the new one. camera: through the scene's own camera"},
         "mode": {"type": "string", "enum": ["shaded", "wire", "clay"], "description": "clay hides the colours, to judge the shape"},
         "focus": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Close-up: x, y, z of the point and radius, in metres"},
         "reference": {"type": "string", "description": "Image to put next to the piece"},
@@ -171,7 +171,7 @@ TOOLS = [
         "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), pieces (voxel functions, materials, mistakes), characters, styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "pieces", "characters", "styles", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), pieces (voxel functions, materials, mistakes), characters, styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "pieces", "characters", "styles", "optimize"]}}}}]
 
 
 class Server:

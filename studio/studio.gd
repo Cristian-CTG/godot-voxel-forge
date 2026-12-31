@@ -36,6 +36,7 @@ var _panels: Array = []
 var _title := ""
 var _stamps := {}
 var _swapped := false                 # some script was replaced while running: if something fails, a restart may fix it
+var _notes: Array = []                # what the voxel kit says about its shapes
 var _past := {}                       # what each piece looked like last time
 
 func _init() -> void:
@@ -167,6 +168,8 @@ func _show(ask: Dictionary) -> Dictionary:
 	var n: Node3D
 	var facts := {}
 	var say := (ask.target as String).get_file()
+	var kit: GDScript = load("res://voxel_forge/forge.gd") if ResourceLoader.has_cached("res://voxel_forge/forge.gd") else null
+	if kit: kit.notes = []
 	if got[1]:
 		var q: Array = got[1][0]
 		facts = q[2]
@@ -174,6 +177,8 @@ func _show(ask: Dictionary) -> Dictionary:
 		n = got[0].make(q[0], q[1])
 	else: n = got[0]
 	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	_notes = kit.notes if kit else []
+	if kit: kit.notes = null
 	if n == null: return _fail("make() returned nothing", ask)
 	for k: String in ask.get("set", {}): n.set_indexed(k, ask.set[k])
 	_stage.add_child(n)
@@ -209,6 +214,8 @@ func _show(ask: Dictionary) -> Dictionary:
 			if was: list.append({"name": "BEFORE, " + v, "image": was[v]})
 			list.append_array(await _photo([[v, one]]))
 			list[-1].name = "NOW, " + v
+	elif view == "parts": list = await _photo_parts(n, see, one, lines)
+	elif view == "read": list = await _photo_read(see, one)
 	elif view == "sheet": list = await _photo([["front", one], ["right" if ask.get("side", "") == "right" else "left", one], ["back", one], ["iso", one]] + ([["top", one]] if ask.get("top", false) else []))
 	elif view == "camera":
 		var cams := n.find_children("*", "Camera3D", true, false)
@@ -235,6 +242,12 @@ func _show(ask: Dictionary) -> Dictionary:
 		if was.tris != now.tris: d.append("triangles %d -> %d" % [was.tris, now.tris])
 		if now.has("iso") and was.has("iso") and view in ["sheet", "before"]: d.append("%.1f %% of the picture" % _differs(was.iso, now.iso))
 		lines.append("Since last time: " + ("; ".join(d) if d else "nothing measurable changed"))
+	if view != "parts": _relations(see, lines)
+	var i := 0
+	for q: String in facts.get("must", []):
+		i += 1
+		if i == 1: lines.append("LOOK and answer yes or no, saying where you see it. A no, or a doubt, is something to fix:")
+		lines.append("  %d. %s" % [i, q])
 	n.queue_free()
 	await process_frame
 	var err := _errors(ask)
@@ -310,7 +323,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 		var over: Array = await o.search()
 		for p: Dictionary in over.slice(0, 9):
 			marks.append([p.at, p.n])
-			lines.append("FIX %d: two faces flicker, %.0f cm2 at %s, facing %s. Move one 2 mm or bury it" % [marks.size(), p.cm2, _v(p.at), _v(p.n)])
+			lines.append("FIX %d: two faces flicker, %.0f cm2 at %s, facing %s. Leave 4 mm between them or bury one%s" % [marks.size(), p.cm2, _v(p.at), _v(p.n), _whose(p)])
 	if facts.has("tris") and see.tris > facts.tris:
 		see.bad += 1
 		lines.append("FIX: %d triangles, and its limit is %d" % [see.tris, facts.tris])
@@ -329,6 +342,26 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 		if fill < box.get_volume() * -.05 and not (k is BaseMaterial3D and k.cull_mode != BaseMaterial3D.CULL_BACK):
 			see.bad += 1
 			lines.append("FIX: the faces around %s look inwards (%s). Reverse the order of their corners" % [_v(c), o.name])
+	if facts.has("size"):
+		var want := Vector3(facts.size[0], facts.size[1], facts.size[2]) if facts.size is Array else facts.size as Vector3
+		var off := []
+		for ax in 3: if want[ax] > 0.0 and absf(see.box.size[ax] - want[ax]) > want[ax] * .03: off.append("%s %.3f m, wanted %.3f" % [["wide", "tall", "deep"][ax], see.box.size[ax], want[ax]])
+		if off:
+			see.bad += 1
+			lines.append("FIX: size: " + "; ".join(off))
+	see.named = _named(see)
+	for w: String in facts.get("parts", []): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
+		see.bad += 1
+		lines.append("FIX: the part '%s' is in the brief and not in the piece" % w)
+	if facts.get("mirror", false):
+		var c := (see.box as AABB).get_center().x
+		for q: Array in see.named:
+			var b: AABB = q[1]
+			var there := b
+			there.position.x = 2.0 * c - b.end.x
+			if absf(b.get_center().x - c) > b.size.x * .02 + .002 and not see.named.any(func(o: Array) -> bool: return _far(o[1], there) < .004):
+				see.bad += 1
+				lines.append("FIX: '%s' has no equal on the other side, and the brief says it is symmetric" % q[0])
 	var loose := _chunks(see)
 	if loose.size() > 1:
 		lines.append("Note: %d separate chunks. The small ones are around %s. Fine if intended, wrong if something should be holding them" % [loose.size(), ", ".join(loose.slice(1, 5).map(func(q: Array) -> String: return _v(q[1])))])
@@ -359,6 +392,142 @@ func _chunks(see: Dictionary) -> Array:
 		out.append([n, (mid / n + Vector3.ONE * .5) * s])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	return out
+## [name, box, node] of each part: the nodes, or what the voxel kit names with f.part
+func _named(see: Dictionary) -> Array:
+	var out := []
+	var by := {}
+	for q: Array in _notes: if q[0]: by[q[0]] = (by[q[0]] as AABB).merge(q[2]) if by.has(q[0]) else q[2]
+	for k: String in by: out.append([k, by[k], null])
+	if out: return out
+	for p: Array in see.parts:
+		var b := AABB(p[1][0], Vector3.ZERO)
+		for v: Vector3 in p[1]: b = b.expand(v)
+		var name: String = p[0].name
+		if name.begins_with("@"): name = "unnamed %d" % (out.size() + 1)
+		var mid := Vector3.ZERO      # the middle of the corners: the box of a 9-sided cone is not centred on its axis
+		for v: Vector3 in p[1]: mid += v / p[1].size()
+		out.append([name, b, p[0], mid])
+	return out
+static func _centred(q: Array) -> AABB: return AABB(q[3] - q[1].size * .5, q[1].size) if q.size() > 3 else q[1]
+static func _far(a: AABB, b: AABB) -> float:
+	var d := ((a.position - b.position).abs()).max((a.end - b.end).abs())
+	return d[d.max_axis_index()]
+static func _gap(a: AABB, b: AABB) -> float: return (a.position - b.end).max(b.position - a.end).max(Vector3.ZERO).length()
+## The two shapes that collide, as far as it is known
+func _whose(p: Dictionary) -> String:
+	var l := []
+	var ax: int = (p.n as Vector3).abs().max_axis_index()
+	for q: Array in _notes:
+		var b: AABB = q[2]
+		if not b.grow(.006).has_point(p.at) or minf(absf(p.at[ax] - b.position[ax]), absf(p.at[ax] - b.end[ax])) > .006: continue
+		var t := "%s%s of line %d" % [q[1], " '%s'" % q[0] if q[0] else "", q[3]]
+		if not t in l: l.append(t)
+	if l.size() > 1: return ": " + " and ".join(l.slice(0, 3))
+	return ": '%s' and '%s'" % [p.a.strip_edges(), p.b.strip_edges()] if p.a.strip_edges() and p.b.strip_edges() and p.a != p.b else ""
+const LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+static func _letter(i: int) -> String: return LETTERS[i] if i < 26 else LETTERS[i / 26 - 1] + LETTERS[i % 26]
+## What the eye takes for equal, centred or joined, and is not quite. Models see this badly in a picture, so it is measured
+func _relations(see: Dictionary, lines: Array) -> void:
+	var l: Array = see.named
+	if l.size() < 2 or l.size() > 60: return
+	var out := []
+	var big: float = see.box.get_longest_axis_size()
+	var group := range(l.size())      # parts joined by contact
+	for i in l.size(): for j in i: if group[i] != group[j] and _gap(l[i][1], l[j][1]) <= .004:
+		var old: int = group[i]
+		for k in l.size(): if group[k] == old: group[k] = group[j]
+	var seen := {}
+	for i in l.size():
+		if seen.has(group[i]) or group[i] == group[0]: continue
+		seen[group[i]] = true
+		var near := INF
+		var who := ""
+		for j in l.size(): if group[j] == group[i]: for k in l.size(): if group[k] != group[i] and _gap(l[j][1], l[k][1]) < near:
+			near = _gap(l[j][1], l[k][1])
+			who = "'%s' and '%s'" % [l[j][0], l[k][0]]
+		out.append("%s not joined to the rest: %.1f cm between %s" % [", ".join(range(l.size()).filter(func(j: int) -> bool: return group[j] == group[i]).slice(0, 5).map(func(j: int) -> String: return "'%s'" % l[j][0])), near * 100.0, who])
+	for i in l.size():
+		var a: AABB = _centred(l[i])
+		if l.size() > 2:
+			var rest := AABB()
+			for j in l.size(): if j != i: rest = _centred(l[j]) if rest.size == Vector3.ZERO else rest.merge(_centred(l[j]))
+			for ax: int in [0, 2]:
+				var o := a.get_center()[ax] - rest.get_center()[ax]
+				if absf(o) > .008 and absf(o) < a.size[ax] * .06: out.append("'%s' is almost centred on the rest: %.1f cm off in %s" % [l[i][0], absf(o) * 100.0, "x" if ax == 0 else "z"])
+		a = l[i][1]
+		for j in range(i + 1, l.size()):
+			var b: AABB = l[j][1]
+			var same := (l[i][0] as String).rstrip("0123456789 ._LRlr") == (l[j][0] as String).rstrip("0123456789 ._LRlr") and not (l[i][0] as String).begins_with("unnamed")
+			if not same: continue
+			for ax in 3:
+				var d := absf(a.size[ax] - b.size[ax])
+				if d > .004 and d < maxf(a.size[ax], b.size[ax]) * .25: out.append("'%s' and '%s' are almost equal: %s %.1f and %.1f cm" % [l[i][0], l[j][0], ["wide", "tall", "deep"][ax], a.size[ax] * 100, b.size[ax] * 100])
+			var e := absf(a.position.y - b.position.y)
+			if e > .004 and e < big * .06: out.append("'%s' and '%s' are almost level: their undersides are at %.1f and %.1f cm" % [l[i][0], l[j][0], a.position.y * 100, b.position.y * 100])
+			for ax: int in [0, 2]:
+				var c: float = see.box.get_center()[ax]
+				var o := a.get_center()[ax] - c + b.get_center()[ax] - c
+				if signf(a.get_center()[ax] - c) != signf(b.get_center()[ax] - c) and absf(o) > .008 and absf(o) < big * .08: out.append("'%s' and '%s' are almost mirrored: one is %.1f cm further from the centre in %s" % [l[i][0], l[j][0], absf(o) * 100, "x" if ax == 0 else "z"])
+	if out:
+		lines.append("DECIDE: make each one exact, or clearly different:")
+		lines.append_array(out.slice(0, 10).map(func(t: String) -> String: return "  - " + t))
+## Every part in its own flat colour and with a letter; the report gives a table with the same letters
+func _photo_parts(n: Node3D, see: Dictionary, one: Dictionary, lines: Array) -> Array:
+	var l: Array = see.named
+	var was := {}
+	for i in l.size():
+		var o: GeometryInstance3D = l[i][2]
+		if o == null: continue
+		was[o] = o.material_override
+		var k := StandardMaterial3D.new()
+		k.albedo_color = Color.from_hsv(fmod(i * .618 + .02, 1.0), .55 if i % 2 else .75, .85 if i % 3 else .62)
+		k.roughness = 1.0
+		o.material_override = k
+	one.tags = []
+	for i in mini(l.size(), 40): one.tags.append([_letter(i), (l[i][1] as AABB).get_center()])
+	var list := await _photo([["front", one], ["left", one], ["back", one], ["iso", one]])
+	for o: GeometryInstance3D in was: o.material_override = was[o]
+	lines.append("Letter, part: size (wide x tall x deep) in cm; height of its underside; what it touches")
+	for i in mini(l.size(), 40):
+		var b: AABB = l[i][1]
+		var on := []
+		for j in mini(l.size(), 40): if j != i and _gap(b, l[j][1]) <= .004: on.append(_letter(j))
+		lines.append("  %s, %s: %.1f x %.1f x %.1f; %.1f; %s" % [_letter(i), l[i][0], b.size.x * 100, b.size.y * 100, b.size.z * 100, b.position.y * 100, " ".join(on) if on else "NOTHING"])
+	if l.size() < 2: lines.append("  Only one part: name the nodes, or use f.part = \"name\" in the voxel kit")
+	_relations(see, lines)
+	return list
+## The tests a designer does by squinting: outline alone, greys alone, and the size it will have in the game
+func _photo_read(see: Dictionary, one: Dictionary) -> Array:
+	var was := {}
+	var black := StandardMaterial3D.new()
+	black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	black.albedo_color = Color.BLACK
+	var real := await _photo([["iso", one]])
+	for p: Array in see.parts:
+		was[p[0]] = p[0].material_override
+		p[0].material_override = black
+	_grid.visible = false
+	var back := _env.background_color
+	_env.background_color = Color(.82, .82, .82)
+	var list := await _photo([["front", one], ["left", one]])
+	_env.background_color = back
+	for o: Object in was: o.material_override = was[o]
+	list[0].name = "OUTLINE, front"
+	list[1].name = "OUTLINE, left"
+	for q: Dictionary in list: q.scale = 0.0
+	var grey: Image = real[0].image.duplicate()
+	grey.convert(Image.FORMAT_L8)
+	list.append({"name": "GREYS", "image": grey})
+	var far := Image.create_empty(PANEL.x, PANEL.y, false, real[0].image.get_format())
+	far.fill(real[0].image.get_pixel(2, 2))
+	var x := 40
+	for tall: int in [200, 96, 48]:
+		var m: Image = real[0].image.duplicate()
+		m.resize(tall * PANEL.x / PANEL.y, tall, Image.INTERPOLATE_LANCZOS)
+		far.blit_rect(m, Rect2i(Vector2i.ZERO, m.get_size()), Vector2i(x, (PANEL.y - tall) / 2))
+		x += m.get_width() + 24
+	list.append({"name": "FROM AFAR", "image": far})
+	return list
 static func _v(p: Vector3) -> String: return "(%.3f, %.3f, %.3f)" % [p.x, p.y, p.z]
 static func _size(s: Vector3) -> String:
 	var k := 100.0 if s[s.max_axis_index()] < 1.0 else 1.0
@@ -420,7 +589,7 @@ func _photo(list: Array) -> Array:
 		var b: AABB = q.box
 		if q.focus: b = AABB(Vector3(q.focus[0], q.focus[1], q.focus[2]) - Vector3.ONE * q.focus[3], Vector3.ONE * q.focus[3] * 2.0)
 		var mid := b.get_center()
-		var info := {"name": name, "marks": [], "eye": v, "scale": 0.0}
+		var info := {"name": name, "marks": [], "tags": [], "eye": v, "scale": 0.0}
 		if name == "camera":
 			c.global_transform = q.camera.global_transform
 			c.projection = q.camera.projection
@@ -453,6 +622,7 @@ func _photo(list: Array) -> Array:
 				info.zero = Vector2(v.size) * .5 - Vector2(right.dot(mid), -c.global_basis.y.dot(mid)) * info.scale
 				info.flip = signf(right[right.abs().max_axis_index()])
 		c.make_current()
+		for k: Array in q.get("tags", []): info.tags.append([k[0], c.unproject_position(k[1])])
 		for k in q.marks.size():
 			var p: Vector3 = q.marks[k][0]
 			if (c.global_position - p).normalized().dot(q.marks[k][1]) > .05: info.marks.append([k + 1, c.unproject_position(p)])
@@ -501,12 +671,23 @@ func _draw_paper() -> void:
 		_paper.draw_string_outline(font, r.position + Vector2(10, 22), q.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color(0, 0, 0, .7))
 		_paper.draw_string(font, r.position + Vector2(10, 22), q.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 		if q.get("scale", 0.0) > 0.0: _rulers(font, q)
+		if q.get("tags", []): _tags(font, q)
 		for m: Array in q.get("marks", []):
 			var p: Vector2 = r.position + m[1] * q.zoom
 			if not r.has_point(p): continue
 			_paper.draw_arc(p, 13, 0, TAU, 24, Color(1, .18, .12), 2.5, true)
 			_paper.draw_string_outline(font, p + Vector2(15, -7), str(m[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, Color.BLACK)
 			_paper.draw_string(font, p + Vector2(15, -7), str(m[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, .45, .4))
+func _tags(font: Font, q: Dictionary) -> void:
+	var put: Array[Vector2] = []
+	for t: Array in q.tags:
+		var p: Vector2 = q.rect.position + t[1] * q.zoom
+		for turn in 12:      # letters step aside instead of covering each other
+			if put.all(func(o: Vector2) -> bool: return o.distance_to(p) > 19.0): break
+			p += Vector2.from_angle(turn * 2.1) * 13.0
+		put.append(p)
+		_paper.draw_circle(p, 10.5, Color(0, 0, 0, .82))
+		_paper.draw_string(font, p + Vector2(-11, 5), t[0], HORIZONTAL_ALIGNMENT_CENTER, 22, 14, Color.WHITE)
 ## Real coordinates along the bottom and the left side, in centimetres or metres
 func _rulers(font: Font, q: Dictionary) -> void:
 	var r: Rect2 = q.rect
