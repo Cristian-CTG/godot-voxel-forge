@@ -1949,10 +1949,11 @@ func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) 
 	var out := []
 	var fine := []
 	var limit: Dictionary = facts.get("bend", {})
-	for q: Array in BENDS:
+	var own: Array = sk.get_meta("bends", [])      # animals bring their own list: [bone, degrees, name]
+	for q: Array in own if own else BENDS:
 		var worst := [2.0, "", 0.0]
 		var shown := false
-		for side: String in (["Left", "Right"] if q[0] != "Head" else [""]):
+		for side: String in (["Left", "Right"] if own.is_empty() and q[0] != "Head" else [""]):
 			var b := sk.find_bone(side + q[0])
 			if b < 0: continue
 			var turn: Vector3 = q[1]
@@ -1987,27 +1988,31 @@ func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) 
 	return out
 ## [share of a small ball around the joint that is inside the body, its radius]. With INF the radius is found: what fits in the limb
 func _filled(see: Dictionary, c: Vector3, r: float) -> Array:
-	var all := PackedVector3Array()
-	for p: Array in see.parts: all.append_array(p[1])
-	var m := TriangleMesh.new()
-	m.create_from_faces(all)
+	var m := []      # part by part: where two of them touch, one ray through all would miss a face
+	for p: Array in see.parts:
+		var t := TriangleMesh.new()
+		t.create_from_faces(p[1])
+		var b := AABB(p[1][0], Vector3.ZERO)
+		for q: Vector3 in p[1]: b = b.expand(q)
+		m.append([t, p[1], b])
 	if r == INF:
 		var near := []
 		for i in 24:
 			var d := _spread(i, 24)
 			for far in range(1, 40):
-				if not _within(m, all, c + d * far * see.box.size.y * .004):
+				if not _in_any(m, c + d * far * see.box.size.y * .004):
 					near.append(far * see.box.size.y * .004)
 					break
 		near.sort()
 		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else 0.0) * .95
 	var full := 0
-	for i in 60: if _within(m, all, c + _spread(i, 60) * r * (.55 if i % 3 == 0 else .95)): full += 1
+	for i in 60: if _in_any(m, c + _spread(i, 60) * r * (.55 if i % 3 == 0 else .95)): full += 1
 	return [full / 60.0, r]
 static func _spread(i: int, n: int) -> Vector3:
 	var y := 1.0 - 2.0 * (i + .5) / n
 	var a := i * 2.399963
 	return Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+static func _in_any(m: Array, p: Vector3) -> bool: return m.any(func(q: Array) -> bool: return (q[2] as AABB).has_point(p) and _within(q[0], q[1], p))
 ## Inside some closed part: going out crosses more faces from behind than from the front
 static func _within(m: TriangleMesh, f: PackedVector3Array, p: Vector3) -> bool:
 	var d := Vector3(.123, .981, .147).normalized()

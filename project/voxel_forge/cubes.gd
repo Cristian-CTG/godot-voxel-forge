@@ -1,0 +1,113 @@
+extends RefCounted
+## Cubes in a grid, for parts that move: one mesh per part, with the edges of its steps marked for cubes.gdshader.
+## Cell (x, y, z) is centred on x and z and stands on y: x = 0 is the middle of the body, y = 0 the ground. It faces +z and its left is +x.
+##     var c := Cubes.new(.03)
+##     c.box(Vector3i(-3, 0, -3), Vector3i(3, 5, 3), Color(...))
+##     rig.add("Head", c.mesh(), "head")
+const DIRS := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+var size: float
+var cells := {}      # Vector3i: Color. Alpha over 1 is light of its own
+var drawn := {}      # side: {Vector3i: Color}, what is painted on one face only
+func _init(s: float) -> void: size = s
+func put(p: Vector3i, c: Color) -> void: cells[p] = c
+## Both corners included
+func box(a: Vector3i, b: Vector3i, c: Color) -> void:
+	for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1): for y in range(mini(a.y, b.y), maxi(a.y, b.y) + 1): for z in range(mini(a.z, b.z), maxi(a.z, b.z) + 1): cells[Vector3i(x, y, z)] = c
+## A bar through points, each with its half thickness: [[Vector3, .5], ...]. For horns, necks, tails and limbs
+func bar(line: Array, c: Color, flat := Vector3.ONE) -> void:
+	for i in line.size() - 1:
+		var a: Vector3 = line[i][0]
+		var b: Vector3 = line[i + 1][0]
+		var n := ceili(a.distance_to(b) * 2.0)
+		for k in n + 1:
+			var t := k / float(n)
+			var p := a.lerp(b, t)
+			var r := flat * lerpf(line[i][1], line[i + 1][1], t)
+			box(Vector3i((p - r).round()), Vector3i((p + r).round()), c)
+## Drawing on what is seen from one side. rows: from top to bottom, "*" paints. at: corner above and to the left, in the two axes of that side,
+## as seen from outside. From above, the top of the drawing is towards the head
+func paint(from: Vector3i, at: Vector2i, rows: Array, c: Color, deep := 60) -> void:
+	for j in rows.size(): for i in (rows[j] as String).length():
+		if rows[j][i] != "*": continue
+		var u := at.x + i
+		var v := at.y - j
+		var p := Vector3i(u, v, 0)
+		if from.z < 0: p = Vector3i(-u, v, 0)
+		elif from.x > 0: p = Vector3i(0, v, -u)
+		elif from.x < 0: p = Vector3i(0, v, u)
+		elif from.y != 0: p = Vector3i(u, 0, v)
+		for k in range(deep, -deep, -1): if cells.has(p + from * k):
+			drawn.get_or_add(from, {})[p + from * k] = c
+			break
+func erase(keep: Callable) -> void: for p: Vector3i in cells.keys(): if not keep.call(p): cells.erase(p)
+## Opens room for a part that moves, one cube wider than it: a leg or a neck that turns inside a shell
+func socket(part: RefCounted, room := 1, only := Callable()) -> void:
+	for p: Vector3i in part.cells: for x in range(-room, room + 1): for y in range(-room, room + 1): for z in range(-room, room + 1):
+		var q := p + Vector3i(x, y, z)
+		if cells.has(q) and (not only.is_valid() or only.call(q)): cells.erase(q)
+## Splits a limb in two at a joint. Each half keeps, inside the other, a ball that fills the hole when it bends and that nobody sees at rest.
+## mine: which cells are of the first half. Returns [first, second]
+func split(mine: Callable, joint: Vector3, r: float) -> Array:
+	var out := [get_script().new(size), get_script().new(size)]
+	for o: RefCounted in out: o.drawn = drawn
+	for p: Vector3i in cells:
+		var i := 0 if mine.call(p) else 1
+		out[i].cells[p] = cells[p]
+		if Vector3(p).distance_to(joint) <= r and DIRS.all(func(d: Vector3i) -> bool: return cells.has(p + d)): out[1 - i].cells[p] = cells[p]
+	return out
+var _ink := {}
+func mesh() -> ArrayMesh:
+	var t := SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for n: Vector3i in DIRS:
+		_ink = drawn.get(n, {})
+		var u := Vector3i(0, 0, 1) if n.x else Vector3i(1, 0, 0)
+		var v := Vector3i(0, 1, 0) if not n.y else Vector3i(0, 0, 1)
+		var done := {}
+		var rows := {}      # Vector3i of its first cell: [length, colour, edges]
+		for p: Vector3i in cells:
+			if cells.has(p + n) or done.has(p): continue
+			var c: Color = _ink.get(p, cells[p])
+			var up := _step(p, v, n)
+			var down := _step(p, -v, n)
+			var a := p      # the longest row of equal faces
+			while _same(a, -u, n, v, c, up, down): a -= u
+			var b := p
+			while _same(b, u, n, v, c, up, down): b += u
+			var long := 0
+			var q := a
+			while true:
+				done[q] = true
+				long += 1
+				if q == b: break
+				q += u
+			var edges := (1 if _step(a, -u, n) else 0) + (2 if _step(b, u, n) else 0) + (4 if down else 0) + (8 if up else 0) + (16 if c.a > 1.0 else 0)
+			rows[a] = [long, c, edges]
+		for a: Vector3i in rows.keys():      # and equal rows, one over the other
+			if not rows.has(a) or (rows.has(a - v) and _over(rows[a - v], rows[a])): continue
+			var q: Array = rows[a]
+			var last: Array = q
+			var high := 1
+			while rows.has(a + v * high) and _over(last, rows[a + v * high]):
+				last = rows[a + v * high]
+				rows.erase(a + v * high)
+				high += 1
+			_face(t, a, n, u, v, q[0], high, Color(q[1].r, q[1].g, q[1].b).srgb_to_linear(), (q[2] & 23) | (last[2] & 8))
+	return t.commit()
+static func _over(low: Array, up: Array) -> bool: return low[0] == up[0] and low[1] == up[1] and not (low[2] & 8) and not (up[2] & 4) and (low[2] & 19) == (up[2] & 19)
+func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool: return not cells.has(p + d) or cells.has(p + d + n)
+func _same(p: Vector3i, d: Vector3i, n: Vector3i, v: Vector3i, c: Color, up: bool, down: bool) -> bool:
+	return not _step(p, d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
+func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int) -> void:
+	var o := Vector3(a) + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
+	var l := Vector3(u) * long
+	var h := Vector3(v) * high
+	var w := [o, o + l, o + l + h, o + h]
+	var uv := [Vector2(0, 0), Vector2(long, 0), Vector2(long, high), Vector2(0, high)]
+	c.a = edges / 31.0
+	for i: int in [0, 2, 1, 0, 3, 2] if Vector3(u).cross(Vector3(v)).dot(Vector3(n)) > 0 else [0, 1, 2, 0, 2, 3]:
+		t.set_normal(Vector3(n))
+		t.set_color(c)
+		t.set_uv(uv[i])
+		t.set_uv2(Vector2(long, high))
+		t.add_vertex(w[i] * size)

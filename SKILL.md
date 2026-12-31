@@ -45,12 +45,13 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Voxel hand tools | `carve.gd` and `bake.gd`. Same guide |
 | Voxel people | `figure.gd`. [references/characters.md](references/characters.md) |
 | Characters that move, any hard style | `rig.gd`. [references/joints.md](references/joints.md) |
+| Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. [references/animals.md](references/animals.md) |
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
 | A slow scene | [references/optimize.md](references/optimize.md) |
 
 For the voxel kit, copy `<skill>/project/voxel_forge/` to `res://voxel_forge/` (the path matters) and add `voxel_forge/cache/` to `.gitignore`. Other styles do not need to copy anything.
 
-Examples: `project/demo/pieces.gd` (machines), `people.gd` (people with extra gear), `robot.gd` (a skeleton with joints) and `lowpoly.gd` (another style).
+Examples: `project/demo/pieces.gd` (machines), `people.gd` (people with extra gear), `robot.gd` (a skeleton with joints), `animals.gd` (six anatomies) and `lowpoly.gd` (another style).
 
 In the game, build voxel pieces between `Forge.open_shelf()` and `Forge.close_shelf()`: unchanged pieces are read from disk.
 

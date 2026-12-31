@@ -59,7 +59,7 @@ func build(look: Material, joined := false) -> Node3D:
 	play.name = "AnimationPlayer"
 	body.add_child(play)
 	var lib := AnimationLibrary.new()
-	for k: String in CLIPS: lib.add_animation(k, clip(k))
+	for k: String in clips(): lib.add_animation(k, clip(k))
 	play.add_animation_library("", lib)
 	return body
 static func _wear(sk: Skeleton3D, m: Mesh, skin: Skin, look: Material, name: String) -> void:
@@ -79,6 +79,7 @@ var speed := .75      # metres per second of walk, for whoever moves the node: a
 func stride() -> float:
 	var a := _leg("Left")
 	return (a[3] + a[4]) * .27 if a else .1
+func clips() -> Array: return CLIPS.keys()
 func clip(name: String) -> Animation:
 	var a := Animation.new()
 	a.length = CLIPS[name] if CLIPS[name] > 0.0 else stride() * 4.0 / speed

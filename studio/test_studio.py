@@ -227,6 +227,41 @@ class Studio(unittest.TestCase):
         text, _, _ = self.show(target="robot.gd", piece="robot", state="parts", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    def test_animals(self):
+        """Six anatomies walk without sinking and close at every joint, and a limb of cubes cut at its joint stays closed."""
+        kit = HERE.parent / "project"
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("rig.gd", "beast.gd", "cubes.gd", "cubes.gdshader"):
+            (self.dir / "voxel_forge" / f).write_text((kit / "voxel_forge" / f).read_text())
+        (self.dir / "animals.gd").write_text((kit / "demo/animals.gd").read_text())
+        for kind in ("dog", "horse", "bird", "lizard", "beetle", "snake"):
+            text, _, bad = self.show(target="animals.gd", piece=kind, state="parts", clip="walk")
+            self.assertFalse(bad, text)
+            self.assertNotIn("FIX", text.replace("TO FIX", ""))
+            text, _, bad = self.show(target="animals.gd", piece=kind, state="parts", view="joints")
+            self.assertFalse(bad, text)
+            self.assertIn("Closed when bending", text)
+            self.assertNotIn("FIX:", text)
+        (self.dir / "limb.gd").write_text("""extends RefCounted
+const Rig := preload("res://voxel_forge/rig.gd")
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"limb": {"states": ["cut", "loose"]}}
+static func make(_k: String, state: String) -> Node3D:
+	var r := Rig.new({"Hips": ["", Vector3(0, .6, 0)], "LeftLowerArm": ["Hips", Vector3(0, .3, 0)]})
+	var c := Cubes.new(.03)
+	c.box(Vector3i(-3, 0, -3), Vector3i(3, 20, 3), Color(.5, .4, .7))
+	c.paint(Vector3i(0, 0, 1), Vector2i(-1, 16), ["***", "*.*"], Color(1, .5, 1, 2))
+	var two: Array = c.split(func(p: Vector3i) -> bool: return p.y >= 10, Vector3(0, 9.5, 0), 3.4 if state == "cut" else 0.0)
+	r.add("Hips", two[0].mesh(), "upper")
+	r.add("LeftLowerArm", two[1].mesh(), "lower")
+	return r.build(StandardMaterial3D.new())
+""")
+        text, _, bad = self.show(target="limb.gd", piece="limb", state="cut", view="joints")
+        self.assertFalse(bad, text)
+        self.assertIn("Closed when bending: elbow", text)
+        text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
+        self.assertRegex(text, r"FIX: the elbow")
+
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()
 	var t := SurfaceTool.new()
