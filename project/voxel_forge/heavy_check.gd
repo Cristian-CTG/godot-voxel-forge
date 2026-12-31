@@ -5,8 +5,7 @@ extends SceneTree
 ##    Fix: cast_shadow = off on that part. For a character, which must move, add it to the group "heavy_check_ignore".
 ## 2. Extra faces: neighbours that draw the same and are still separate. Pieces from the forge join themselves when the shelf stores them.
 ## 3. With `all`: the heaviest meshes, the densest for their size, and equal ones that do not share a mesh. Only information.
-const Tidy := preload("res://voxel_forge/tidy.gd")
-const Shelf := preload("res://voxel_forge/shelf.gd")
+const Tidy := preload("tidy.gd")
 const IGNORE := &"heavy_check_ignore"
 const FRAMES := 60
 const OFTEN := 20                    # of those frames, how many it must move in: one knock does not count
@@ -21,9 +20,10 @@ func _run() -> void:
 		return quit(2)
 	w = load(args[0]).instantiate()
 	root.add_child(w)
-	if Shelf.carved > 0 and not "again" in args:      # just carved and not joined yet: look from a second run, which reads the shelf
+	var shelf: GDScript = load("res://voxel_forge/shelf.gd") if ResourceLoader.exists("res://voxel_forge/shelf.gd") else null      # only if the project uses the kit
+	if shelf and shelf.carved > 0 and not "again" in args:      # just carved and not joined yet: look from a second run, which reads the shelf
 		var said := []
-		var how := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--fixed-fps", "60", "-s", "voxel_forge/heavy_check.gd", "--"] + Array(args) + ["again"], said, true)
+		var how := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--fixed-fps", "60", "-s", get_script().resource_path, "--"] + Array(args) + ["again"], said, true)
 		print("\n".join(said))
 		return quit(how)
 	for i in 120: await process_frame      # let everything settle

@@ -1,6 +1,11 @@
 # Godot Voxel Forge
 
-Máquinas, herramientas y personas de voxels hechas con código, para Godot 4.8. También es una **skill**: dásela a Claude Code, Hermes u otro agente y pídele «un generador oxidado».
+Facilita que un agente de IA diseñe objetos 3D en Godot 4.8 y vea lo que hace:
+
+- **El estudio** fotografía cada cambio en cerca de 0,1 s, con reglas, y dice qué está mal y dónde. Sirve para cualquier estilo: voxel, low poly, liso o modelos importados.
+- **El kit** construye con código máquinas, herramientas y personas de voxels.
+
+Es una **skill** y un **servidor MCP**: dáselo a Claude Code, Hermes u otro agente y pídele «un generador oxidado».
 
 *[Read me in English](README.md)*
 
@@ -12,7 +17,28 @@ Todo lo de la imagen lo construye GDScript, sin programa de modelado ni archivos
 |---|---|
 | ![Las dos personas y el banco de trabajo, de cerca](docs/people.jpg) | ![El generador y las tuberías, de cerca](docs/machine.jpg) |
 
+## El estudio
+
+![Lámina de un generador: vistas de frente, izquierda, atrás y 3/4, con reglas en metros](docs/studio.jpg)
+
+El agente edita un archivo, pide verlo y recibe esta imagen con un informe:
+
+```
+post a: 2 TO FIX
+0.30 x 1.50 x 0.30 m (wide, tall, deep), 24 triangles, 2 meshes, built in 1 ms
+FIX 1: two faces flicker, 2250 cm2 at (0.064, 1.194, 0.150), facing (0, 0, 1). Move one 2 mm or bury it
+FIX: it should stand on the ground, and its lowest point is at 0.200 m
+```
+
+Cada `FIX` con número aparece rodeado en la imagen. Los errores de código traen archivo y línea. También muestra la malla, primeros planos, la versión anterior junto a la nueva, una imagen de referencia y momentos de una animación.
+
+Otros estilos no necesitan el kit:
+
+![Dos pinos, una roca y una cabaña en low poly](docs/lowpoly.jpg)
+
 ## Qué trae
+
+`studio/` es el estudio: `studio.py`, el servidor MCP y comando, y `studio.gd`, lo que se ejecuta dentro de Godot.
 
 | Archivo en `project/voxel_forge/` | Qué hace |
 |---|---|
@@ -22,7 +48,6 @@ Todo lo de la imagen lo construye GDScript, sin programa de modelado ni archivos
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
-| `shoot.gd` | Fotografía cada pieza para que tu agente pueda mirarla |
 | `heavy_check.gd` | Encuentra lo que vuelve lenta **cualquier** escena de Godot sin que se note |
 
 ## Instalar como skill
@@ -38,6 +63,14 @@ Hermes:
 ```sh
 git clone https://github.com/Cristian-CTG/godot-voxel-forge ~/.hermes/skills/godot-voxel-forge
 ```
+
+Después conecta el estudio, para que quede abierto. En Claude Code:
+
+```sh
+claude mcp add godot-studio -- python3 ~/.claude/skills/godot-voxel-forge/studio/studio.py --project /ruta/del/juego
+```
+
+Para Hermes y otros agentes, mira [references/studio.md](references/studio.md). Sin conectarlo, el agente también puede usarlo como comando, unos segundos más lento.
 
 Abre una sesión nueva en tu proyecto de Godot y pide, por ejemplo:
 
@@ -69,7 +102,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 ## Requisitos
 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
-- `shoot.gd` necesita pantalla. Las revisiones, no.
+- Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
 
 ## Límites
 

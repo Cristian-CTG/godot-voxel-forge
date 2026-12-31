@@ -20,13 +20,13 @@ func _ready() -> void:
 	_room()
 	_put("generator", "old", Vector3(1.02, .002, 3.15), LEFT)
 	_put("pipes", "old", Vector3(.0, .002, 1.72), LEFT)
-	_put("duct", "old", Vector3(.0, 2.62, 1.55), LEFT)
-	_put("duct", "old", Vector3(1.62, 2.62, .0))
+	_put("duct", "old", Vector3(.0, 2.60, 1.55), LEFT)
+	_put("duct", "old", Vector3(1.62, 2.60, .0))
 	_put("drum", "old", Vector3(1.02, .002, .98), .4)
 	_put("drum", "blue", Vector3(1.38, .002, .42), 2.0)
 	_put("bench", "fine", Vector3(2.72, .002, .42))
 	_put("board", "fine", Vector3(2.62, 1.12, .0))
-	_blades = _put("fan", "fine", Vector3(4.12, 1.78, .0)).get_node("blades")
+	_blades = _put("fan", "fine", Vector3(3.98, 1.78, .0)).get_node("blades")
 	_put("tray", "fine", Vector3(3.78, 2.42, .0))
 	_put("crate", "fine", Vector3(4.32, .002, .52), .12)
 	_put("toolbox", "fine", Vector3(3.62, .002, 1.12), -.5)
@@ -70,18 +70,18 @@ func _room() -> void:
 		var a := i * 1.25
 		var y0 := .004 + j * 1.5
 		var c := CONCRETE.lightened(.04 * ((i + j) % 3))
-		f.box(Vector3(a + .006, y0, -.2), Vector3(a + 1.244, y0 + 1.488, -.004), c, .35 + .1 * ((i * 2 + j) % 3))
-		f.box(Vector3(-.2, y0, a + .006), Vector3(-.004, y0 + 1.488, a + 1.244), c, .35 + .1 * ((i + j * 2) % 3))
+		f.box(Vector3(a + .006, y0, -.194), Vector3(a + 1.244, y0 + 1.488, -.004), c, .35 + .1 * ((i * 2 + j) % 3))
+		f.box(Vector3(-.194, y0, a + .006), Vector3(-.004, y0 + 1.488, a + 1.244), c, .35 + .1 * ((i + j * 2) % 3))
 	f.box(Vector3(-.196, .0, -.19), Vector3(4.99, 3.0, -.02), Color(.05, .05, .05), .3)      # what shows in the joints
 	f.box(Vector3(-.19, .0, -.014), Vector3(-.02, 3.0, 4.99), Color(.05, .05, .05), .3)
 	f.box(Vector3(-.24, 3.004, -.24), Vector3(5.02, 3.16, .03), CONCRETE.lightened(.08), .4)      # cap
 	f.box(Vector3(-.236, 3.006, .034), Vector3(.03, 3.158, 5.02), CONCRETE.lightened(.08), .4)
 	# where the plaster fell off, bricks
-	for q: Array in [[Vector3(2.62, 2.12, 0), 0.0, 4], [Vector3(0, .62, 4.55), LEFT, 6]]:
+	for q: Array in [[Vector3(2.62, 1.925, 0), 0.0, 4], [Vector3(0, .62, 4.55), LEFT, 6]]:
 		for j: int in q[2]:
 			for i in 3 + (j * 7) % 3:
 				f.at = Transform3D(Basis(Vector3.UP, q[1]), q[0]).translated_local(Vector3((i - 1.6) * .165 + (j % 2) * .08, j * .072, 0))
-				f.box(Vector3(.004, .004, -.05), Vector3(.158, .066, .010 + .004 * ((i + j) % 3)), Color(.36, .13, .075).darkened(.12 * ((i * 3 + j) % 3)), .3)
+				f.box(Vector3(.004, .004, -.05), Vector3(.158, .066, .0115 + .0035 * ((i + j) % 3)), Color(.36, .13, .075).darkened(.12 * ((i * 3 + j) % 3)), .3)
 	f.home()
 	# steel floor plates
 	f.mat = "tread"
@@ -91,13 +91,13 @@ func _room() -> void:
 	# hazard edge
 	f.mat = "metal"
 	f.s = .025
-	for q: Array in [[Vector3(.0, 0, 4.985), Vector3.RIGHT, 3.28], [Vector3(3.285, 0, 4.98), Vector3.FORWARD, 1.68], [Vector3(3.30, 0, 3.285), Vector3.RIGHT, 1.69], [Vector3(4.985, 0, 3.28), Vector3.FORWARD, 3.28]]:
+	for q: Array in [[Vector3(.0, 0, 4.985), Vector3.RIGHT, 3.28], [Vector3(3.285, 0, 4.87), Vector3.FORWARD, 1.565], [Vector3(3.30, 0, 3.285), Vector3.RIGHT, 1.69], [Vector3(4.985, 0, 3.17), Vector3.FORWARD, 3.17]]:
 		var many := roundi(q[2] / .164)
 		var d: Vector3 = q[1]
 		var side := Vector3(0, 0, -1) if absf(d.x) > .5 else Vector3(-1, 0, 0)
 		for i in many:
 			var a: Vector3 = q[0] + d * (i * q[2] / many)
-			f.box(a, a + d * (q[2] / many) + side * .11 + Vector3(0, .014, 0), Forge.YELLOW if i % 2 else Forge.BLACK, .22)
+			f.box(a, a + d * (q[2] / many - .012) + side * .11 + Vector3(0, .014, 0), Forge.YELLOW if i % 2 else Forge.BLACK, .22)
 	# I beams under the cap, and the arms that hold the lamps
 	var rust := Color(.27, .21, .17)
 	for q: Array in [[0.0, Vector3(.0, 0, .0)], [LEFT, Vector3(.0, 0, .0)]]:
@@ -109,13 +109,13 @@ func _room() -> void:
 		f.box(Vector3(lo, 2.812, .014), Vector3(hi, 2.842, .268), rust, .6)
 	f.home()
 	for x: float in [1.75, 3.35]:
-		f.box(Vector3(x - .022, 2.932, .27), Vector3(x + .022, 2.96, .97), Forge.IRON, .45)
+		f.box(Vector3(x - .022, 2.932, .285), Vector3(x + .022, 2.96, .97), Forge.IRON, .45)
 		f.box(Vector3(x - .05, 2.90, .272), Vector3(x + .05, 2.99, .30), Forge.IRON, .5)
 	# conduits
 	f.s = .0125
 	f.wire([Vector3(2.02, 2.36, .035), Vector3(2.02, 1.30, .035), Vector3(2.02, .30, .035)], .05, .019, Forge.STEEL, .35)
 	f.wire([Vector3(.035, 2.36, .40), Vector3(.035, 2.36, 4.40), Vector3(.035, 1.45, 4.40)], .06, .019, Forge.STEEL, .4)
-	f.box(Vector3(1.94, 1.52, .004), Vector3(2.10, 1.72, .075), Color(.42, .16, .06), .3)
+	f.box(Vector3(1.94, 1.52, .004), Vector3(2.10, 1.7235, .075), Color(.42, .16, .06), .3)
 	f.box(Vector3(.004, 1.22, 4.30), Vector3(.085, 1.46, 4.50), Forge.IRON, .3)
 	for z: float in [1.2, 2.4, 3.6]: f.box(Vector3(.003, 2.325, z - .02), Vector3(.062, 2.395, z + .02), Forge.IRON, .5)
 	# a hose left on the floor

@@ -2,7 +2,7 @@ extends RefCounted
 ## One cube size for everything, 2.5 cm. Half for details, a quarter only for hand tools: that is what makes it one style.
 ## Example library: the workshop of the demo. Every piece is a function with real measures, in metres, and one or more states.
 ## Wall pieces have the wall at z = 0 and look to +z. The rest stand on y = 0.
-## A new piece: its function, its row in LIST and its case in make(). Then run check.gd and shoot.gd, and look at the photos.
+## A new piece: its function, its row in LIST and its case in make(). Then show it in the studio, and look at the picture.
 const Forge := preload("res://voxel_forge/forge.gd")
 const Carve := preload("res://voxel_forge/carve.gd")
 const Bake := preload("res://voxel_forge/bake.gd")

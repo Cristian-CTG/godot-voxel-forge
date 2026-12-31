@@ -49,6 +49,7 @@ static func prof(y: float, pts: Array) -> float:
 	for i in range(1, pts.size()): if y <= pts[i].x: return remap(y, pts[i - 1].x, pts[i].x, pts[i - 1].y, pts[i].y)
 	return pts[-1].y
 
+## d(p) gives the distance from p to the skin, in metres: negative is inside. lo and hi are the box where it is asked.
 ## look: c colour; old rust; kind (see Forge); grain wood along y; use(p) 0..1, how polished by work; chips 0..1, paint lost at the edges; edge, how much lighter they are
 func add(lo: Vector3, hi: Vector3, d: Callable, look: Dictionary) -> void:
 	_parts.append([d, look])
@@ -61,7 +62,7 @@ func _fill(lo: Vector3, hi: Vector3, part: int) -> void:
 	var b := Vector3i((hi / s).ceil())
 	for x in range(a.x, b.x): for y in range(a.y, b.y): for z in range(a.z, b.z):
 		if d.call(Vector3(x + .5, y + .5, z + .5) * s) <= 0.0: _cells[Vector3i(x, y, z)] = part
-## Removes a shape
+## Removes a shape. d is a distance too, as in add: negative is inside. Not a bool
 func cut(lo: Vector3, hi: Vector3, d: Callable) -> void:
 	_sum = hash([_sum, lo, hi, F.probe(lo, hi, d)]) if F.shelf else 0
 	_now()

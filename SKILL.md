@@ -1,69 +1,60 @@
 ---
 name: godot-voxel-forge
-description: "Use when creating or optimizing voxel props, machines, tools or characters in Godot 4 with code. Builds worn industrial pieces in GDScript, checks them, photographs them and keeps them light."
+description: "Use when creating, checking or optimizing 3D props, machines, tools, characters or scenes in Godot 4 with code, in voxel, low poly or any style. Photographs each change in under a second with rulers and marked errors."
 license: MIT
 ---
 
 # Godot Voxel Forge
 
-Make voxel assets with code instead of a modelling program: real measures, worn materials, few triangles.
+Two things that work together or apart:
+
+- **The studio** (`studio/`): shows any 3D thing in Godot from four sides, with rulers, and says what is wrong and where. Any style.
+- **The kit** (`project/voxel_forge/`): voxel machines, tools and people made with GDScript.
 
 `<skill>` below is the folder that holds this file.
 
-## When to use
+## Start the studio
 
-- The user wants a prop, machine, hand tool or simple character in a voxel look, in Godot 4.8 or later with the Forward+ renderer.
-- A Godot scene is slow or takes long to load, and the cause is unknown: see [references/optimize.md](references/optimize.md).
+If you have the tools `show`, `weigh` and `guide`, it is already connected. If not:
 
-Not for smooth organic models, realistic humans or skinned animation.
+- **Without setting anything up:** `python3 <skill>/studio/studio.py show TARGET [PIECE] [STATE] --project GAME --out sheet.png`, and open the picture. Each call starts Godot, so it takes a few seconds.
+- **As an MCP server** (recommended: it stays open and answers in about 0.1 s): offer the user to add `python3 <skill>/studio/studio.py --project GAME`. See [references/studio.md](references/studio.md).
 
-## Set up a project once
+Do not open your own Godot windows to take photos. On a Linux desktop, a virtual screen without its own settings folder can overwrite the user's monitor configuration; the studio already avoids that.
 
-1. Copy `<skill>/project/voxel_forge/` to `res://voxel_forge/`. The path matters: the scripts load each other from there.
-2. Copy `<skill>/project/demo/pieces.gd` to a place of the user's project as the start of their own library, and replace the example pieces. Fix the path in its `Bake.cached` call.
-3. Add `voxel_forge/cache/` and `shots/` to `.gitignore`.
-4. Run `godot --headless --path . --import` once.
+## The loop
 
-To see the example first: `godot --path <skill>/project`.
+1. Decide the real measures, in metres. Ask only what you cannot infer.
+2. Write **one function per piece** in a library: `const LIST := {"lamp": {"states": ["on", "off"], "tris": 3000, "floor": true}}` and `static func make(name, state) -> Node3D`. `tris` is its limit and `floor` says that it stands on the ground.
+3. `show(target, piece)`. Read the text first: it gives file and line of each error, and every `FIX` has coordinates circled in the picture.
+4. **Look at the picture.** OK means that nothing is broken, not that it looks right. Compare shape first, then colour, then light.
+5. Change the largest difference, one at a time, and call `show` again. `view: "before"` puts both versions side by side.
+6. When it is finished, `show` the library without `piece`: all together reveal which one does not match the style.
+7. `weigh` the scene where they will live.
 
-## Make a piece
+Useful in `show`: `mode: "clay"` to judge shape without colour, `focus: [x, y, z, radius]` for a close-up, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
 
-1. **Decide the real measures** in metres before writing. Ask only if the user cares about something you cannot infer.
-2. **Pick the maker:**
+## What to make it with
 
-| Shape | Use |
+| What | How |
 |---|---|
-| Machines, pipes, furniture, buildings | `forge.gd`: `box`, `rod`, `bend`, `wire`, `sheet`, `blob` |
-| Hand tools and small curved objects | `carve.gd` with 6.25 mm voxels, then `bake.gd` |
-| People | `figure.gd`: one more row in `PEOPLE` |
+| Voxel machines, furniture, buildings | `forge.gd`. [references/pieces.md](references/pieces.md) |
+| Voxel hand tools | `carve.gd` and `bake.gd`. Same guide |
+| Voxel people | `figure.gd`. [references/characters.md](references/characters.md) |
+| Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
+| A slow scene | [references/optimize.md](references/optimize.md) |
 
-3. **Write one function per piece**, its row in `LIST` (states, triangle budget, `floor`) and its case in `make()`. Read [references/pieces.md](references/pieces.md) first: it has the functions, the materials and the mistakes to avoid.
-4. **Check:** `godot --headless --path . -s voxel_forge/check.gd -- res://my_pieces.gd` must print `PIECES: OK`. It finds flickering faces, excess triangles and pieces that sink or float.
-5. **Look at it:** `godot --path . --resolution 1200x900 -s voxel_forge/shoot.gd -- res://my_pieces.gd NAME` leaves photos in `shots/`. Open them. Numbers do not tell whether it looks right.
-6. For a demanding piece, work from a reference: a photo or a concept image from the user or an image tool. Compare shape first, then colour, then light.
-7. Fix the largest visible difference, one at a time, and repeat steps 4 and 5.
+For the voxel kit, copy `<skill>/project/voxel_forge/` to `res://voxel_forge/` (the path matters) and add `voxel_forge/cache/` to `.gitignore`. Other styles do not need to copy anything.
 
-People: [references/characters.md](references/characters.md).
+Examples: `project/demo/pieces.gd` (machines), `people.gd` (people with extra gear) and `lowpoly.gd` (another style).
 
-## Use pieces in a scene
-
-```gdscript
-Forge.open_shelf()          # unchanged pieces are read from disk
-var g := Pieces.make("generator", "old")
-add_child(g)
-Forge.close_shelf()         # stores what was carved this time
-```
-
-Then run the weight check on the scene:
-
-`godot --headless --path . --fixed-fps 60 -s voxel_forge/heavy_check.gd -- res://my_scene.tscn all` must print `WEIGHT: OK`.
+In the game, build voxel pieces between `Forge.open_shelf()` and `Forge.close_shelf()`: unchanged pieces are read from disk.
 
 ## Rules
 
-- One cube size for the whole scene, people included: 2.5 cm, half for details, a quarter only for hand tools. Same wear and palette for all.
-- Never say a piece is done without its photos and `PIECES: OK`.
-- Judge by the printed text, not by the exit code.
-- Do not merge or simplify meshes by hand: the shelf and the baker already join what can be joined without changing the shape.
+- Never say a piece is done without having looked at its last picture and without its OK.
+- **One style per scene**, people included: same cube size or same level of detail, same wear, same palette.
+- Give names to the nodes: the reports use them.
+- Do not merge or simplify meshes by hand; the kit does it without changing the shape.
 - Measure before and after any optimization, and undo what does not improve.
 - Changes to a look the user already approved are the user's decision: show both versions.
-- `shoot.gd` needs a display. On a Linux server or to avoid opening a window: `dbus-run-session kwin_wayland --virtual --width 1200 --height 900 --exit-with-session <script>`, or `xvfb-run` if there is a Vulkan driver.

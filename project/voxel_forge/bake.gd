@@ -7,11 +7,12 @@ const FOLDER := "res://voxel_forge/cache/"
 const WIDE := 256
 const WAYS: Array[Vector2i] = [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
-## Reads res://voxel_forge/cache/<name>.res, or calls `carve` (which returns {name: Carve}) and stores the result. `files`: the scripts that give the shapes
+## Reads res://voxel_forge/cache/<name>.res, or calls `carve` (which returns {name: Carve}) and stores the result. `files`: other scripts the shapes depend on. The one that calls is always counted
 static func cached(name: String, files: Array, carve: Callable) -> Dictionary:
 	var path := FOLDER + name + ".res"
 	var source := FileAccess.file_exists("res://voxel_forge/carve.gd")      # an exported game has no source to compare
 	var mark := str(Engine.get_version_info().hash)
+	if source and carve.get_object() is GDScript: mark += (carve.get_object() as GDScript).source_code.md5_text()      # the script that asks counts without being listed
 	if source: for f: String in files + ["res://voxel_forge/carve.gd", "res://voxel_forge/bake.gd"]: mark += FileAccess.get_md5(f)
 	if ResourceLoader.exists(path):
 		var r: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)

@@ -23,12 +23,18 @@ var speed := 0.0
 var stance := ""                     # "hips": hands on the hips when standing
 var joints := {}
 var _phase := 0.0
+var _still := false
 var _go := 0.0
 var _time := 0.0
 
-func build(who: Dictionary) -> void:
+## extra(out, who): adds clothes or gear. out[joint] is the Carve of that joint; Figure.box(out.chest, [x, y, z], [x, y, z], look) works in cubes.
+## More people with the same extra but other colours only need another `who`
+func build(who: Dictionary, extra := Callable()) -> void:
 	add_to_group(&"heavy_check_ignore")
-	var meshes := Bake.cached("figure_%x" % hash(who), ["res://voxel_forge/figure.gd"], func() -> Dictionary: return _sculpt(who))
+	var meshes := Bake.cached("figure_%x" % hash([who, extra.get_method() if extra.is_valid() else &""]), ["res://voxel_forge/figure.gd"] + ([extra.get_object().resource_path] if extra.is_valid() and extra.get_object() is GDScript and extra.get_object().resource_path.begins_with("res://") else []), func() -> Dictionary:
+		var out := _sculpt(who)
+		if extra.is_valid(): extra.call(out, who)
+		return out)
 	var i := 0
 	for k: String in JOINTS:
 		var up: String = JOINTS[k][0]
@@ -67,38 +73,38 @@ static func _sculpt(who: Dictionary) -> Dictionary:
 	var brass := {"c": Color(.62, .40, .07), "kind": Forge.CLEAN, "old": 0.0}
 	var w := 6 if who.get("slim", false) else 7      # half the width of the trunk
 	# trunk
-	_box(out.hips, [-w, -3, -4], [w, 4, 4], legs)
-	_box(out.hips, [-w, 2, -5], [w, 4, 5], legs)
-	_box(out.chest, [-w, 0, -4], [w, 13, 4], top)
-	_box(out.chest, [-3, 12, -3], [3, 14, 3], skin)      # neck and open collar
-	_box(out.chest, [-2, 11, 3], [2, 13, 4], skin)
-	_box(out.chest, [-1, 10, 3], [1, 11, 4], skin)
-	_box(out.chest, [-w, 0, -5], [w, 4, 5], legs)      # bib overalls: waist, front, back and straps
-	_box(out.chest, [-5, 4, 3], [5, 9, 5], legs)
-	_box(out.chest, [-5, 4, -5], [5, 11, -3], legs)
+	box(out.hips, [-w, -3, -4], [w, 4, 4], legs)
+	box(out.hips, [-w, 2, -5], [w, 4, 5], legs)
+	box(out.chest, [-w, 0, -4], [w, 13, 4], top)
+	box(out.chest, [-3, 12, -3], [3, 14, 3], skin)      # neck and open collar
+	box(out.chest, [-2, 11, 3], [2, 13, 4], skin)
+	box(out.chest, [-1, 10, 3], [1, 11, 4], skin)
+	box(out.chest, [-w, 0, -5], [w, 4, 5], legs)      # bib overalls: waist, front, back and straps
+	box(out.chest, [-5, 4, 3], [5, 9, 5], legs)
+	box(out.chest, [-5, 4, -5], [5, 11, -3], legs)
 	for e: int in [-1, 1]:
-		_box(out.chest, _side(e, 3, 9, 3), _side(e, 5, 13, 5), legs)
-		_box(out.chest, _side(e, 3, 12, -5), _side(e, 5, 14, 5), legs)
-		_box(out.chest, _side(e, 3, 10, -5), _side(e, 5, 13, -3), legs)
-		_box(out.chest, _side(e, 3, 8, 4), _side(e, 5, 9, 6), brass)
-	_box(out.chest, [-3, 3, 5], [3, 7, 6], dark)      # chest pocket with its flap
-	_box(out.chest, [-3, 6, 5], [3, 7, 6], legs)
+		box(out.chest, side(e, 3, 9, 3), side(e, 5, 13, 5), legs)
+		box(out.chest, side(e, 3, 12, -5), side(e, 5, 14, 5), legs)
+		box(out.chest, side(e, 3, 10, -5), side(e, 5, 13, -3), legs)
+		box(out.chest, side(e, 3, 8, 4), side(e, 5, 9, 6), brass)
+	box(out.chest, [-3, 3, 5], [3, 7, 6], dark)      # chest pocket with its flap
+	box(out.chest, [-3, 6, 5], [3, 7, 6], legs)
 	# head
 	var c: Object = out.head
-	_box(c, [-2, -1, -2], [2, 2, 2], shade)
-	_box(c, [-6, 1, -5], [6, 2, 6], skin)
-	_box(c, [-7, 2, -6], [7, 3, 7], skin)
-	_box(c, [-8, 3, -7], [8, 15, 7], skin)
+	box(c, [-2, -1, -2], [2, 2, 2], shade)
+	box(c, [-6, 1, -5], [6, 2, 6], skin)
+	box(c, [-7, 2, -6], [7, 3, 7], skin)
+	box(c, [-8, 3, -7], [8, 15, 7], skin)
 	for e: int in [-1, 1]:
-		_box(c, _side(e, 8, 4, -2), _side(e, 9, 8, 1), skin)
-		_box(c, _side(e, 8, 5, -1), _side(e, 9, 7, 0), shade)
-		_box(c, _side(e, 4, 6, 6), _side(e, 5, 9, 7), white)      # eye: white, pupil and a brown lower edge
-		_box(c, _side(e, 2, 6, 6), _side(e, 4, 9, 7), ink)
-		_box(c, _side(e, 2, 6, 6), _side(e, 4, 7, 7), cloth.call(Color(.17, .070, .028), 0.0))
-		_box(c, _side(e, 2, 10, 6), _side(e, 5, 11, 7), hair)
-		_box(c, _side(e, 5, 4, 6), _side(e, 7, 5, 7), blush)
-	_box(c, [-1, 5, 7], [1, 6, 8], shade)
-	_box(c, [-2, 3, 6], [2, 4, 7], cloth.call((who.skin as Color).lerp(Color(.22, .05, .04), .62), 0.0))
+		box(c, side(e, 8, 4, -2), side(e, 9, 8, 1), skin)
+		box(c, side(e, 8, 5, -1), side(e, 9, 7, 0), shade)
+		box(c, side(e, 4, 6, 6), side(e, 5, 9, 7), white)      # eye: white, pupil and a brown lower edge
+		box(c, side(e, 2, 6, 6), side(e, 4, 9, 7), ink)
+		box(c, side(e, 2, 6, 6), side(e, 4, 7, 7), cloth.call(Color(.17, .070, .028), 0.0))
+		box(c, side(e, 2, 10, 6), side(e, 5, 11, 7), hair)
+		box(c, side(e, 5, 4, 6), side(e, 7, 5, 7), blush)
+	box(c, [-1, 5, 7], [1, 6, 8], shade)
+	box(c, [-2, 3, 6], [2, 4, 7], cloth.call((who.skin as Color).lerp(Color(.22, .05, .04), .62), 0.0))
 	var bun: bool = who.get("bun", false)
 	var crown := 19 if bun else 17
 	# hair: a cap one cube thicker than the skull. The hairline rises to one side at the front
@@ -113,8 +119,8 @@ static func _sculpt(who: Dictionary) -> Dictionary:
 		return maxf(cap, line - q.y), hair)
 	if bun:
 		c.add(Vector3(-5, 13, -15) * S, Vector3(5, 23, -5) * S, func(p: Vector3) -> float: return Carve.slab(p / S, Vector3(0, 18, -10), Vector3(4, 4, 4), 2.5), hair)
-		_box(c, [-3, 15, -8], [3, 21, -7], cloth.call(Color(.42, .07, .04), .3))      # hair tie
-		_box(c, [-9, 1, 3], [-8, 9, 5], hair)      # loose lock
+		box(c, [-3, 15, -8], [3, 21, -7], cloth.call(Color(.42, .07, .04), .3))      # hair tie
+		box(c, [-9, 1, 3], [-8, 9, 5], hair)      # loose lock
 	if who.has("hat"):
 		var hat := {"c": who.hat, "kind": Forge.PAINT, "old": .10, "chips": .04, "edge": .03}
 		c.add(Vector3(-11, 11, -11) * S, Vector3(11, 23, 13) * S, func(p: Vector3) -> float:
@@ -124,41 +130,47 @@ static func _sculpt(who: Dictionary) -> Dictionary:
 			var dome := maxf(pow(pow(absf(q.x), 3.0) + pow(absf(q.z), 3.0), 1.0 / 3.0) - r, 11.0 - q.y)
 			var ridge := maxf(absf(q.x) - 2.0, maxf(pow(pow(absf(q.z), 3.0) + 1.0, 1.0 / 3.0) - 10.6 * pow(1.0 - pow(clampf((q.y - 11.0) / 10.0, 0.0, 1.0), 2.6), .42), maxf(11.0 - q.y, q.y - 21.0)))
 			return minf(dome, ridge), hat)
-		_box(c, [-10, 11, -10], [10, 12, 12], hat)
-		_box(c, [-11, 11, -8], [11, 12, 8], hat)
-		_box(c, [-2, 13, 9], [2, 15, 11], {"c": (who.hat as Color).darkened(.35), "kind": Forge.PAINT, "old": .1, "chips": 0.0})      # badge
+		box(c, [-10, 11, -10], [10, 12, 12], hat)
+		box(c, [-11, 11, -8], [11, 12, 8], hat)
+		box(c, [-2, 13, 9], [2, 15, 11], {"c": (who.hat as Color).darkened(.35), "kind": Forge.PAINT, "old": .1, "chips": 0.0})      # badge
 	# limbs: square, so every side is a flat face. The lower part goes up inside the upper one, and a bent joint shows no gap
 	for n: String in ["L", "R"]:
 		var e := 1 if n == "L" else -1
-		_box(out["arm." + n], [-3, -5, -3], [3, 2, 3], top)
-		_box(out["arm." + n], _side(e, -3, 2, -2), _side(e, 2, 3, 2), top)
-		_box(out["arm." + n], [-2, -8, -2], [2, -5, 2], skin)
-		_box(out["arm." + n], [-3, -6, -3], [3, -5, 3], cloth.call((who.top as Color).darkened(.2)))      # rolled sleeve
-		_box(out["fore." + n], [-2, -5, -2], [2, 2, 2], skin)
+		box(out["arm." + n], [-3, -5, -3], [3, 2, 3], top)
+		box(out["arm." + n], side(e, -3, 2, -2), side(e, 2, 3, 2), top)
+		box(out["arm." + n], [-2, -8, -2], [2, -5, 2], skin)
+		box(out["arm." + n], [-3, -6, -3], [3, -5, 3], cloth.call((who.top as Color).darkened(.2)))      # rolled sleeve
+		box(out["fore." + n], [-2, -5, -2], [2, 2, 2], skin)
 		var hand: Dictionary = cloth.call(who.gloves, 1.2) if who.has("gloves") else skin
-		if who.has("gloves"): _box(out["fore." + n], [-3, -5, -3], [3, -3, 3], hand)
-		_box(out["fore." + n], [-2, -9, -2], [2, -5, 3], hand)      # palm, folded fingers and thumb
-		_box(out["fore." + n], _side(e, -3, -9, -2), _side(e, -2, -7, 2), hand)
-		_box(out["fore." + n], _side(e, -3, -7, 2), _side(e, -1, -5, 4), hand)
-		_box(out["thigh." + n], [-3, -6, -3], [3, 1, 3], legs)
-		_box(out["thigh." + n], _side(e, 3, -4, -2), _side(e, 4, 0, 2), dark)
-		_box(out["shin." + n], [-3, -4, -3], [3, 2, 3], legs)
-		_box(out["shin." + n], [-2, -2, 3], [2, 2, 4], dark)
-		_box(out["shin." + n], [-3, -4, -4], [3, -3, 4], dark)
-		_box(out["foot." + n], [-3, -3, -4], [3, 1, 3], boots)
-		_box(out["foot." + n], [-3, -3, 3], [3, -1, 6], boots)
-		_box(out["foot." + n], [-2, -1, 2], [2, 0, 4], sole)      # laces
-		_box(out["foot." + n], [-3, -4, -4], [3, -3, 6], sole)
+		if who.has("gloves"): box(out["fore." + n], [-3, -5, -3], [3, -3, 3], hand)
+		box(out["fore." + n], [-2, -9, -2], [2, -5, 3], hand)      # palm, folded fingers and thumb
+		box(out["fore." + n], side(e, -3, -9, -2), side(e, -2, -7, 2), hand)
+		box(out["fore." + n], side(e, -3, -7, 2), side(e, -1, -5, 4), hand)
+		box(out["thigh." + n], [-3, -6, -3], [3, 1, 3], legs)
+		box(out["thigh." + n], side(e, 3, -4, -2), side(e, 4, 0, 2), dark)
+		box(out["shin." + n], [-3, -4, -3], [3, 2, 3], legs)
+		box(out["shin." + n], [-2, -2, 3], [2, 2, 4], dark)
+		box(out["shin." + n], [-3, -4, -4], [3, -3, 4], dark)
+		box(out["foot." + n], [-3, -3, -4], [3, 1, 3], boots)
+		box(out["foot." + n], [-3, -3, 3], [3, -1, 6], boots)
+		box(out["foot." + n], [-2, -1, 2], [2, 0, 4], sole)      # laces
+		box(out["foot." + n], [-3, -4, -4], [3, -3, 6], sole)
 	return out
 ## Whole cubes from corner a to corner b
-static func _box(c: Object, a: Array, b: Array, look: Dictionary) -> void:
+static func box(c: Object, a: Array, b: Array, look: Dictionary) -> void:
 	var lo := Vector3(minf(a[0], b[0]), a[1], a[2])
 	var hi := Vector3(maxf(a[0], b[0]), b[1], b[2])
 	c.add(lo * S, hi * S, func(p: Vector3) -> float: return Carve.slab(p, (lo + hi) * S * .5, (hi - lo) * S * .5), look)
-## A corner that mirrors with the side: used in pairs, _box puts them in order
-static func _side(e: int, x: int, y: int, z: int) -> Array: return [x * e, y, z]
+## A corner that mirrors with the side: used in pairs, box puts them in order
+static func side(e: int, x: int, y: int, z: int) -> Array: return [x * e, y, z]
 
-func _process(dt: float) -> void: step(dt)
+func _process(dt: float) -> void: if not _still: step(dt)
+## Stops at a moment of the walk, to look at it: phase 0..1, .25 and .75 are the widest steps
+func freeze(phase := .25) -> void:
+	_go = 1.0
+	_phase = phase
+	step(0.0)
+	_still = true
 ## Moves the body, not the place: whoever carries it moves the node at `speed`
 func step(dt: float) -> void:
 	_time += dt

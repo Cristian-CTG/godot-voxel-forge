@@ -43,15 +43,17 @@ A bar never gets thinner than two voxels: for a thin wire, lower `f.s` first.
 
 The `look` of a part: `c` colour, `old` rust, `kind`, `grain` for wood along y, `chips` and `edge` for how much paint is lost and how light the edges are, and `use(p)`, from 0 to 1, for where hands polished it.
 
+`cut` removes a shape, and also wants a **distance**, not true or false.
+
 Give each `add` a tight box (`lo`, `hi`): every cube inside is asked. A box that cuts the shape leaves it cut.
 
-Always pass carved objects through `Bake.cached`. The example hammer has 254 triangles instead of thousands.
+Always pass carved objects through `Bake.cached(name, files, function)`. It carves again when the script that calls it changes; in `files` go the others it depends on. The example hammer has 254 triangles instead of thousands.
 
 ## Mistakes to avoid
 
-- **Flickering:** two faces on the same plane. Separate them by 2 mm or bury one well inside the other. `check.gd` gives the position.
+- **Flickering:** two faces on the same plane. Separate them by 2 mm or bury one well inside the other. `show` gives the position and circles it.
 - **Parts that float:** something round against something flat needs to go a little into it.
-- **Everything equally dirty:** looks like camouflage. Dirt goes where there is a cause.
+- **Everything equally dirty:** looks like camouflage. On `PAINT`, above .25 large bare patches appear; for something old but cared for, stay near .12 and lower `chips`. Dirt goes where there is a cause.
 - **A piece without function:** think how it opens, what holds it and where its cable goes. Those details sell it more than triangles.
 - **Bulbs that shade themselves:** turn off `cast_shadow` on the glass.
 - **Lights very close to a cage** draw huge shadows. Turn off `cast_shadow` on the cage or move the light outwards.
