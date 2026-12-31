@@ -6,10 +6,28 @@ extends RefCounted
 ##     rig.add("Head", c.mesh(), "head")
 const DIRS := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
 var size: float
+var grain := 1.0           # .5 in the half cubes that fine() makes, for faces and details
+var move := Vector3.ZERO
 var cells := {}      # Vector3i: Color. Alpha over 1 is light of its own
 var drawn := {}      # side: {Vector3i: Color}, what is painted on one face only
 func _init(s: float) -> void: size = s
 func put(p: Vector3i, c: Color) -> void: cells[p] = c
+## The same shape in cubes of half the size, to add detail with span()
+func fine() -> RefCounted:
+	var out: RefCounted = get_script().new(size * .5)
+	out.grain = grain * .5
+	out.move = Vector3(.5, 0, .5)
+	for p: Vector3i in cells: for i in 8: out.cells[Vector3i(p.x * 2 - 1 + (i & 1), p.y * 2 + ((i >> 1) & 1), p.z * 2 - 1 + (i >> 2))] = cells[p]
+	return out
+## Only after fine(): fills from corner to corner, measured in whole cubes (halves allowed). only: recolours what is there, adds nothing
+func span(a: Vector3, b: Vector3, c: Color, only := false) -> void:
+	var lo := Vector3i((a.min(b) * 2.0).round())
+	var hi := Vector3i((a.max(b) * 2.0).round())
+	for x in range(lo.x, hi.x): for y in range(lo.y, hi.y): for z in range(lo.z, hi.z): if not only or cells.has(Vector3i(x, y, z)): cells[Vector3i(x, y, z)] = c
+func carve(a: Vector3, b: Vector3) -> void:
+	var lo := Vector3i((a.min(b) * 2.0).round())
+	var hi := Vector3i((a.max(b) * 2.0).round())
+	for x in range(lo.x, hi.x): for y in range(lo.y, hi.y): for z in range(lo.z, hi.z): cells.erase(Vector3i(x, y, z))
 ## Both corners included
 func box(a: Vector3i, b: Vector3i, c: Color) -> void:
 	for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1): for y in range(mini(a.y, b.y), maxi(a.y, b.y) + 1): for z in range(mini(a.z, b.z), maxi(a.z, b.z) + 1): cells[Vector3i(x, y, z)] = c
@@ -49,7 +67,10 @@ func socket(part: RefCounted, room := 1, only := Callable()) -> void:
 ## mine: which cells are of the first half. Returns [first, second]
 func split(mine: Callable, joint: Vector3, r: float) -> Array:
 	var out := [get_script().new(size), get_script().new(size)]
-	for o: RefCounted in out: o.drawn = drawn
+	for o: RefCounted in out:
+		o.drawn = drawn
+		o.grain = grain
+		o.move = move
 	for p: Vector3i in cells:
 		var i := 0 if mine.call(p) else 1
 		out[i].cells[p] = cells[p]
@@ -99,15 +120,17 @@ func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool: return not cells.has(
 func _same(p: Vector3i, d: Vector3i, n: Vector3i, v: Vector3i, c: Color, up: bool, down: bool) -> bool:
 	return not _step(p, d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
 func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int) -> void:
-	var o := Vector3(a) + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
+	var o := Vector3(a) + move + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
 	var l := Vector3(u) * long
 	var h := Vector3(v) * high
 	var w := [o, o + l, o + l + h, o + h]
 	var uv := [Vector2(0, 0), Vector2(long, 0), Vector2(long, high), Vector2(0, high)]
 	c.a = edges / 31.0
+	# whole numbers for the shader: size and side of the face, and where it is with the body at rest
+	var pack := Vector2(long + high * 128 + DIRS.find(n) * 16384 + (131072 if grain < 1.0 else 0), (a.x + 128) + (a.y + 64) * 256 + (a.z + 128) * 65536)
 	for i: int in [0, 2, 1, 0, 3, 2] if Vector3(u).cross(Vector3(v)).dot(Vector3(n)) > 0 else [0, 1, 2, 0, 2, 3]:
 		t.set_normal(Vector3(n))
 		t.set_color(c)
 		t.set_uv(uv[i])
-		t.set_uv2(Vector2(long, high))
+		t.set_uv2(pack)
 		t.add_vertex(w[i] * size)

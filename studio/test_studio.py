@@ -245,20 +245,22 @@ class Studio(unittest.TestCase):
         (self.dir / "limb.gd").write_text("""extends RefCounted
 const Rig := preload("res://voxel_forge/rig.gd")
 const Cubes := preload("res://voxel_forge/cubes.gd")
-const LIST := {"limb": {"states": ["cut", "loose"]}}
+const LIST := {"limb": {"states": ["cut", "loose", "fine"]}}
 static func make(_k: String, state: String) -> Node3D:
 	var r := Rig.new({"Hips": ["", Vector3(0, .6, 0)], "LeftLowerArm": ["Hips", Vector3(0, .3, 0)]})
 	var c := Cubes.new(.03)
 	c.box(Vector3i(-3, 0, -3), Vector3i(3, 20, 3), Color(.5, .4, .7))
 	c.paint(Vector3i(0, 0, 1), Vector2i(-1, 16), ["***", "*.*"], Color(1, .5, 1, 2))
-	var two: Array = c.split(func(p: Vector3i) -> bool: return p.y >= 10, Vector3(0, 9.5, 0), 3.4 if state == "cut" else 0.0)
-	r.add("Hips", two[0].mesh(), "upper")
-	r.add("LeftLowerArm", two[1].mesh(), "lower")
+	var two: Array = c.split(func(p: Vector3i) -> bool: return p.y >= 10, Vector3(0, 9.5, 0), 3.4 if state != "loose" else 0.0)
+	for i in 2: r.add(["Hips", "LeftLowerArm"][i], (two[i].fine() if state == "fine" else two[i]).mesh(), ["upper", "lower"][i])
 	return r.build(StandardMaterial3D.new())
 """)
         text, _, bad = self.show(target="limb.gd", piece="limb", state="cut", view="joints")
         self.assertFalse(bad, text)
         self.assertIn("Closed when bending: elbow", text)
+        text, _, bad = self.show(target="limb.gd", piece="limb", state="fine")      # half cubes take exactly the same place
+        self.assertFalse(bad, text)
+        self.assertIn("From (-0.105, 0.000, -0.105) to (0.105, 0.630, 0.105)", text)
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 

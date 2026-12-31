@@ -65,7 +65,9 @@ Six mannequins to start from: `demo/animals.gd` (dog, horse, bird, lizard, beetl
 1. Find the size of a cube in pixels, and check that front, side and top give the same width, height and length.
 2. Cut each view apart and turn the one from above so that the head points down. Then `compare` each with its `view`.
 3. Read the joints in the side view: where the leg changes direction.
-4. Views often disagree by a cube or two. Do not chase the last points: choose which view rules.
+4. Faces need smaller cubes than bodies: finish the large shape, call `fine()` once, and add eyes, brow, nose and lip with `span` and `carve`, in halves of a cube. Build only one side and mirror it.
+5. If there is a sheet of details, photograph the model with the framing of each panel and put them side by side. Outlines alone do not see a wrong face.
+6. Views often disagree by a cube or two. Do not chase the last points: choose which view rules.
 
 ## 7. Check it
 
