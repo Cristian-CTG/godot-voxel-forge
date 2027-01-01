@@ -1,0 +1,34 @@
+// node --test entries.test.mjs
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import entries, { pieces, slug, verdict } from "./entries.mjs";
+
+test("a library gives its pieces and states, and other scripts give none", () => {
+  const code = 'extends RefCounted\nconst LIST := {\n\t"pine": {"states": ["green", "snow"], "tris": 400, "floor": true},\n\t"rock": {"states": ["grey"], "tris": 200}}\n\nstatic func make(k: String, state: String) -> Node3D:\n\tvar other := {"no": {"states": ["x"]}}\n\treturn Node3D.new()\n';
+  assert.deepEqual(pieces(code), [{ name: "pine", states: ["green", "snow"] }, { name: "rock", states: ["grey"] }]);
+  assert.deepEqual(pieces('const LIST := {"a": {"states": ["x"]}}\n'), []);
+  assert.deepEqual(pieces("extends Node3D\n"), []);
+  const rows = 'const LIST := {      # name, group, states\n\t"box": ["Junction box", "Cables", ["shut", "open"], "To the wall"],\n\t"pick": ["Pick", .92, "the foot"]}\nstatic func make(k: String, state: String) -> Node3D:\n\treturn null\n';
+  assert.deepEqual(pieces(rows), [{ name: "box", states: ["shut", "open"] }, { name: "pick", states: [] }]);
+});
+
+test("the same look always has the same file name", () => {
+  assert.equal(slug("res://kit/pieces.gd", "lamp", "on", "sheet"), "pieces-lamp-on-sheet");
+  assert.equal(slug("/a b/c d.tscn", undefined, ""), "c_d");
+  assert.equal(slug(), "sheet");
+});
+
+test("the verdict counts what to fix and what to decide", () => {
+  assert.deepEqual(verdict("post a: 2 TO FIX\nFIX 1: two faces flicker\nFIX: it should stand\nDECIDE: a bit off\n(0.1 s)"), { fix: 2, decide: 1 });
+});
+
+test("every studio tool is a command, and tools.json is what studio.py offers now", () => {
+  const tools = JSON.parse(readFileSync(new URL("./studio/tools.json", import.meta.url), "utf8"));
+  const names = entries.map((entry) => entry.name);
+  for (const tool of tools) assert.ok(names.includes(tool.name), tool.name);
+  for (const entry of entries) assert.ok(entry.summary, `${entry.name} has no summary`);
+  const now = JSON.parse(execFileSync("python3", [new URL("./studio/studio.py", import.meta.url).pathname, "tools"], { encoding: "utf8" }));
+  assert.deepEqual(tools, now, "run: python3 studio/studio.py tools > studio/tools.json");
+});

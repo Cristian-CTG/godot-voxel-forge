@@ -125,6 +125,54 @@ class Studio(unittest.TestCase):
         self.assertIn("30.0 x 100.0 x 30.0 cm" if "cm" in text else "0.30 x 1.00 x 0.30 m", text)
         self.assertTrue(pic and not bad)
 
+    def test_library_with_rows(self):
+        """A game that already had its list as rows is read too: its states are the first list of words."""
+        rows = LIB.replace('const LIST := {"post": {"states": ["a"], "tris": 100, "floor": true}, "ball": {"states": ["a"], "tris": 10}}', 'const LIST := {"post": ["Post", "Posts", ["new", "old"], "To the floor"], "ball": ["Ball", .2]}')
+        self.assertNotEqual(rows, LIB)
+        self.write(lib=rows)
+        text, pic, bad = self.show(piece="post", state="old")
+        self.assertIn("post old: OK", text)
+        self.assertTrue(pic and not bad)
+        text, _, bad = self.show(piece="post", state="none")
+        self.assertIn("post (new, old)", text)
+        self.assertTrue(bad)
+
+    def test_listens_at_a_socket(self):
+        """studio.py --listen and ask.py: what a program that cannot keep the studio open uses. `stop` closes it."""
+        where = str(self.dir / "s.sock")
+        p = subprocess.Popen([sys.executable, str(HERE / "studio.py"), "--project", str(self.dir), "--listen", where], stderr=subprocess.DEVNULL)
+        try:
+            (self.dir / "ask.json").write_text(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "show", "arguments": {"target": "lib.gd", "piece": "post"}}}))
+            ask = [sys.executable, str(HERE / "ask.py"), where, str(self.dir / "ask.json"), str(self.dir / "got.json"), "90"]
+            self.assertEqual(subprocess.run([*ask[:2], str(self.dir / "nobody.sock"), *ask[3:]]).returncode, 3)
+            for _ in range(100):
+                if subprocess.run(ask).returncode != 3:
+                    break
+                __import__("time").sleep(.1)
+            got = json.loads((self.dir / "got.json").read_text())["result"]
+            self.assertIn("post a: OK", got["content"][0]["text"])
+            self.assertEqual(got["content"][1]["type"], "image")
+            import ask as client
+            client.stop(where)
+            self.assertEqual(p.wait(20), 0)
+            self.assertFalse(Path(where).exists())
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_weight_says_what_could_be_drawn(self):
+        """Small shapes lying on a large one are most of the triangles: it says so, and the weight view lists them."""
+        knobs = "for i in 40:\n\t\tvar b := MeshInstance3D.new()\n\t\tb.mesh = SphereMesh.new()\n\t\tb.mesh.radial_segments = 8\n\t\tb.mesh.rings = 4\n\t\tb.scale = Vector3.ONE * .03\n\t\tb.position = Vector3(.15, .05 + i * .022, 0)\n\t\tn.add_child(b)"
+        self.write(knobs, lib=LIB.replace('"tris": 100, ', ""))
+        text, pic, bad = self.show(piece="post", view="weight")
+        self.assertIn("DECIDE:", text)
+        self.assertIn("40 small shapes", text)
+        self.assertRegex(text, r"Weight: \d+ triangles in 41 shapes of 2 kinds")
+        self.assertIn("40 x 80 triangles", text)
+        self.assertTrue(pic and not bad)
+        self.write(lib=LIB.replace('"tris": 100, ', ""))
+        self.assertNotIn("DECIDE", self.show(piece="post")[0])
+
     def test_all_pieces(self):
         text, pic, _ = self.show()
         self.assertIn("BAD ball", text)      # over its limit of triangles
@@ -180,6 +228,32 @@ class Studio(unittest.TestCase):
         self.assertIn("not joined to the rest: 5.0 cm", self.show(piece="post")[0])
         self.write(two.format(x=.3, y=1.0))
         self.assertNotIn("DECIDE", self.show(piece="post")[0])
+
+    def test_budget_of_the_game(self):
+        free = LIB.replace('"tris": 100, ', "")
+        self.write(lib=free)
+        self.assertNotIn("udget", self.show(piece="post")[0])
+        self.write(lib=free + '\nconst BUDGET := "mid"\n')
+        self.assertIn("Budget: within the 500 to 2000 of a medium prop on the 'mid' budget", self.show(piece="post")[0])
+        self.write(lib=free.replace('"floor": true', '"floor": true, "class": "small"') + '\nconst BUDGET := "budget"\n')
+        text = self.show(piece="post")[0]
+        self.assertNotIn("DECIDE", text)
+        self.write(lib=free.replace('"floor": true', '"floor": true, "joins": {"ball": 2}') + '\nconst BUDGET := "budget"\n')
+        self.assertIn("an assembly of ball x 2", self.show(piece="post")[0])
+        (self.dir / "voxel_forge.json").write_text('{"budget": "budget"}')
+        self.write("var q := MeshInstance3D.new()\n\tq.mesh = SphereMesh.new()\n\tq.scale = Vector3.ONE * .1\n\tq.position.y = .5\n\tn.add_child(q)", lib=free.replace('"floor": true', '"floor": true, "class": "small"'))
+        text = self.show(piece="post")[0]
+        (self.dir / "voxel_forge.json").unlink()
+        self.assertIn("1 kind of part, 4224 triangles between them, over the budget of a part of that size on 'budget' (150): 4224 triangles (takes 150)", text)
+
+    def test_lighter(self):
+        """Four flat squares that look the same become one: the Rust program is built only if cargo is there."""
+        exe = HERE.parent / "native" / "lighten" / "target" / "release" / "lighten"
+        if not exe.exists(): self.skipTest("native/lighten is not built: cargo build --release")
+        self.write("var st := SurfaceTool.new()\n\tst.begin(Mesh.PRIMITIVE_TRIANGLES)\n\tfor i in 4:\n\t\tvar a := Vector3(i % 2, 2 + i / 2, 0) * .1\n\t\tfor c: Vector2 in [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(1, 0)]:\n\t\t\tst.set_normal(Vector3.BACK)\n\t\t\tst.set_color(Color.WHITE)\n\t\t\tst.set_uv(Vector2(a.x, a.y) * 10 + c)\n\t\t\tst.set_uv2(Vector2.ZERO)\n\t\t\tst.add_vertex(a + Vector3(c.x, c.y, 0) * .1)\n\to.mesh = st.commit()\n\to.scale = Vector3.ONE\n\to.position = Vector3.ZERO")
+        text, pic, bad = self.show(piece="post", view="lighter")
+        self.assertIn("Lighter: 8 triangles -> 2 (75 % less)", text)
+        self.assertTrue(pic and not bad)
 
     def test_brief(self):
         lib = LIB.replace('"tris": 100,', '"tris": 100, "size": [0.3, 1.2, 0.3], "parts": ["lid"], "must": ["Is it a post?"],')

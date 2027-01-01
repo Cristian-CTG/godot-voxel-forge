@@ -64,6 +64,7 @@ Otros estilos no necesitan el kit:
 | `feel.gd` | Efectos de un golpe: pausa, destello, polvo, sacudida, aplastamiento |
 | `beast.gd`, `cubes.gd` | Animales con cualquier número de patas y sus pasos, hechos de cubos |
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
+| `lighten.gd`, `native/lighten` | Une caras planas que se ven casi igual, en Rust: un tercio menos de triángulos en piezas de cubos, lado a lado en el estudio (`--view lighter`) |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
 | `heavy_check.gd` | Encuentra lo que vuelve lenta **cualquier** escena de Godot sin que se note |
@@ -96,6 +97,28 @@ Abre una sesión nueva en tu proyecto de Godot y pide, por ejemplo:
 
 Con otros agentes, diles que lean `SKILL.md`.
 
+## Usarlo en OhMyGame
+
+Esta carpeta también es un plugin de OhMyGame: el estudio como comandos, un panel para ver cada pieza mientras el agente trabaja y una Skill corta para sus agentes.
+
+```sh
+omg plugin add /ruta/a/godot-voxel-forge --yes
+```
+
+En la carpeta de un proyecto de Godot:
+
+```sh
+omg voxel-forge show kit/pieces.gd lamp on    # cuatro vistas con reglas, y qué corregir
+omg voxel-forge show scenes/room.tscn --view parts
+omg voxel-forge weigh scenes/room.tscn        # qué hace lenta la escena
+omg voxel-forge kit                           # copia el kit voxel a res://voxel_forge/
+omg voxel-forge --help
+```
+
+La primera mirada abre Godot fuera de pantalla (unos 2 s); las siguientes tardan 0,2 s, y el estudio se cierra solo tras 15 minutos sin uso. Las fotos quedan en `.ohmygame/voxel-forge/` del proyecto. El panel **Voxel Forge** lista las bibliotecas del proyecto, con sus piezas y estados, y muestra la última mirada, también las que pidió el agente.
+
+Para trabajar en el plugin: `omg plugin dev .`, `node --test entries.test.mjs`, y tras cambiar las herramientas de `studio/studio.py`, `python3 studio/studio.py tools > studio/tools.json`.
+
 ## Usarlo sin agente
 
 Copia `project/voxel_forge/` a `res://voxel_forge/` en tu proyecto.
@@ -122,6 +145,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
 - Solo para `blueprint`, `critique` y `simplify`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
+- Solo para `--view lighter` y `lighten.gd`: Rust (`cargo build --release` en `native/lighten`, una vez).
 
 ## ¿Qué modelo de IA necesitas?
 

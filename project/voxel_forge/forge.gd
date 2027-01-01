@@ -346,6 +346,38 @@ func sheet(a: Vector3, u: Vector3, v: Vector3, c := STEEL, old := .25, both := t
 	for m: Vector3 in ([n, -n] if both else [n]): _quad([a + m * .001, a + u + m * .001, a + u + v + m * .001, a + v + m * .001], m, [l, l, l, l], [Vector2.ZERO, Vector2(dim.x, 0), dim, Vector2(0, dim.y)], dim)
 	mat = was
 
+## A drawing with height on a flat face, in two triangles: what is small and lies on a surface (bolt heads, ribs, plates,
+## slots) reads the same from where the game is played, and a modelled bolt head costs 44. `a` is its lower left corner, u and v
+## where its width and its height go; each character of `rows` is a voxel, the first row on top: "." nothing, "1" to "9" how
+## many levels it rises. It lies `lift` over the face it is on. See dot() for round ones.
+##     f.relief(Vector3(0, .2, .1), Vector3.RIGHT, Vector3.UP, ["111", "121", "111"], Forge.IRON, .4, Forge.BARE)
+func relief(a: Vector3, u: Vector3, v: Vector3, rows: Array, c := STEEL, old := .25, kind := PAINT, lift := .002) -> void:
+	if rows.is_empty() or (rows[0] as String).is_empty(): return
+	_k = (_k + 7) % 29
+	if notes != null: _note("relief", AABB(a, Vector3.ZERO).expand(a + u.normalized() * (rows[0] as String).length() * s + v.normalized() * rows.size() * s))
+	var was := mat
+	mat = "relief:" + "/".join(rows)
+	var n := u.cross(v).normalized()
+	var dim := Vector2((rows[0] as String).length(), rows.size())
+	var U := u.normalized() * dim.x * s
+	var V := v.normalized() * dim.y * s
+	var l := _tone(c, old)
+	var k := _k % 29
+	var o := Vector2(k * 37, k * 11)
+	_quad([a + n * lift, a + U + n * lift, a + U + V + n * lift, a + V + n * lift], n, [l, l, l, l], [o, o + Vector2(dim.x, 0), o + dim, o + Vector2(0, dim.y)], Vector2(dim.x + 1024.0 * kind, dim.y + 1024.0 * k))
+	mat = was
+## Rows for relief(): a round dot `n` voxels wide, its middle one level higher if it has room. A bolt head, a rivet, a knob
+static func dot(n: int, level := 1) -> Array:
+	var rows := []
+	var h := n * .5
+	for y in n:
+		var row := ""
+		for x in n:
+			var r := Vector2(x + .5 - h, y + .5 - h).length()
+			row += "." if r > h * 1.02 and n > 2 else str(level + 1) if n >= 4 and r < h - 1.2 else str(level)
+		rows.append(row)
+	return rows
+
 ## Triangles so far
 func tris() -> int:
 	var n := 0
@@ -355,7 +387,13 @@ static var _mats := {}
 static func material(k: String) -> ShaderMaterial:
 	if not _mats.has(k):
 		_mats[k] = ShaderMaterial.new()
-		_mats[k].shader = load("res://voxel_forge/%s.gdshader" % k)
+		if k.begins_with("relief:"):      # its rows are its name: the shelf brings it back with nothing else
+			var rows := k.trim_prefix("relief:").split("/")
+			var im := Image.create_empty(rows[0].length(), rows.size(), false, Image.FORMAT_R8)
+			for y in rows.size(): for x in mini(rows[y].length(), rows[0].length()): im.set_pixel(x, rows.size() - 1 - y, Color(rows[y][x].to_int() / 255.0, 0, 0))
+			_mats[k].shader = load("res://voxel_forge/relief.gdshader")
+			_mats[k].set_shader_parameter("heights", ImageTexture.create_from_image(im))
+		else: _mats[k].shader = load("res://voxel_forge/%s.gdshader" % k)
 	return _mats[k]
 ## The finished mesh
 func mesh() -> ArrayMesh:

@@ -135,6 +135,32 @@ func _changed() -> void:
 func _path(p: String) -> String:
 	if p.begins_with("res://") or p.is_absolute_path(): return p
 	return "res://" + p
+## How many triangles each kind of thing takes, by how modest the machines are that the game must run on: budget, mid, flagship.
+## The game says which with `const BUDGET := "budget"` in the library, or {"budget": "budget"} in res://voxel_forge.json
+const TIERS := ["budget", "mid", "flagship"]
+const BUDGETS := {
+	"hero": ["hero character", [[5000, 10000], [10000, 20000], [20000, 30000]]],
+	"secondary": ["secondary character", [[1000, 3000], [3000, 5000], [5000, 10000]]],
+	"npc": ["crowd character", [[300, 500], [500, 1000], [1000, 2000]]],
+	"small": ["small prop", [[50, 150], [100, 300], [200, 500]]],
+	"prop": ["medium prop", [[200, 1000], [500, 2000], [1000, 4000]]],
+	"vehicle": ["vehicle", [[1500, 4000], [3500, 8000], [6000, 18000]]],
+	"set": ["set piece", [[1000, 5000], [2000, 8000], [5000, 10000]]],
+	"background": ["background piece", [[100, 500], [300, 1500], [500, 2500]]],
+}
+func _tier() -> String:
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://voxel_forge.json")) if FileAccess.file_exists("res://voxel_forge.json") else null
+	return str(d.get("budget", "")) if d is Dictionary else ""
+## What a library says of a piece. A game that already had its list as rows (`"lamp": ["Wall lamp", "Lamps", ["on", "off"]]`)
+## is read too: its states are the first list of words in the row.
+func _facts(row: Variant) -> Dictionary:
+	if row is Dictionary: return row
+	if row is Array:
+		for v: Variant in row:
+			if v is Array and not v.is_empty() and v.all(func(q: Variant) -> bool: return q is String): return {"states": v}
+	return {}
+
+
 ## [node, list of pieces, error]
 func _open(ask: Dictionary) -> Array:
 	var p := _path(ask.target)
@@ -144,7 +170,13 @@ func _open(ask: Dictionary) -> Array:
 			var s := GDScript.new()      # a new copy each time: its static variables start clean
 			s.source_code = FileAccess.get_file_as_string(p)
 			if s.reload() != OK: return [null, [], "The script does not compile"]
-			var known: Dictionary = s.get_script_constant_map().get("LIST", {})
+			var known: Dictionary = {}
+			var listed: Variant = s.get_script_constant_map().get("LIST", {})
+			if listed is Dictionary and s.get_script_method_list().any(func(m: Dictionary) -> bool: return m.name == "make"):
+				var tier: Variant = s.get_script_constant_map().get("BUDGET", null)
+				for k: Variant in listed:
+					known[str(k)] = _facts(listed[k]).duplicate()
+					if tier is String: known[str(k)]["tier"] = tier
 			if known:
 				var l := []
 				for k: String in known: for q: String in known[k].get("states", [""]): l.append([k, q, known[k]])
@@ -256,6 +288,26 @@ func _show(ask: Dictionary) -> Dictionary:
 			list.append_array(await _photo([[v, one]]))
 			list[-1].name = "NOW, " + v
 	elif view == "parts": list = await _photo_parts(n, see, one, lines)
+	elif view == "weight":
+		_weights(see, lines)
+		var lined := one.duplicate()
+		lined.mode = "wire"
+		list = await _photo([["front", lined], ["iso", lined], ["front", one], ["iso", one]])
+	elif view == "lighter":      # the piece as it is and with its faces joined, side by side
+		var as_is := await _photo([["front", one], ["iso", one]])
+		var L: GDScript = load(get_script().resource_path.get_base_dir().path_join("../project/voxel_forge/lighten.gd"))
+		L.bin = ProjectSettings.globalize_path(get_script().resource_path.get_base_dir().path_join("../native/lighten/target/release/lighten"))
+		var less: Array = L.node(n, float(ask.get("smooth", 0.0)), float(ask.get("uv", 0.0)))
+		await process_frame
+		var lighter := await _photo([["front", one], ["iso", one]])
+		for i in 2:
+			as_is[i].name = "AS IT IS, " + as_is[i].name
+			lighter[i].name = "LIGHTER, " + lighter[i].name
+			list.append_array([as_is[i], lighter[i]])
+		if less[1] == 0: lines.append("ERROR-LIGHT " + "; ".join(less[2]))
+		else:
+			lines.append("Lighter: %d triangles -> %d (%d %% less), joining flat neighbours that look the same%s. The iso picture changes %.1f %%" % [less[0], less[1], roundi(100.0 - less[1] * 100.0 / maxi(1, less[0])), " and whose faces lean up to %s degrees apart" % str(ask.smooth) if float(ask.get("smooth", 0.0)) > 0.0 else "", _differs(as_is[1].image, lighter[1].image)])
+			lines.append("  It is an offline step: bake the lighter mesh (ResourceSaver) and load that in the game. Round shapes need \"smooth\" (up to 50) and \"uv\" (.08): try, and look at the two pictures")
 	elif view == "read": list = await _photo_read(see, one)
 	elif view == "joints":
 		list = await _photo_joints(n, facts, one, lines)
@@ -469,12 +521,171 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 			if absf(b.get_center()[ax] - c) > b.size[ax] * .02 + .002 and not see.named.any(func(o: Array) -> bool: return _far(o[1], there) < .004):
 				see.bad += 1
 				lines.append("FIX: '%s' has no equal on the other side, and the brief says it is symmetric" % q[0])
+	see.opens = facts.get("open", false)      # a part of an assembly: open where the next part closes it
 	await _geometry(see, lines, marks)
 	if not facts.get("mixed", false): _grain(see, lines)
 	if see.parts.size() > 60: lines.append("Note: %d meshes are drawn one by one. Before using this piece many times, join what does not move: guide(optimize)" % see.parts.size())
+	_weight(see, lines)
+	_budget(see, facts, lines)
 	var loose := _chunks(see)
 	if loose.size() > 1:
 		lines.append("Note: %d separate chunks. The small ones are around %s. Fine if intended, wrong if something should be holding them" % [loose.size(), ", ".join(loose.slice(1, 5).map(func(q: Array) -> String: return _v(q[1])))])
+# --- weight: what is modelled and could be drawn -----------------------------------------------------------------------------
+## Small shapes that lie on a larger surface (bolts, ribs, plates, switches) cost triangles and hardly change the outline:
+## seen from where the game is played, they read the same drawn on that surface, with colour and normals.
+## see.drawn = [triangles that could be drawn, shapes, how near the surface, [[triangles, box], ...] heaviest first]
+## The budget of the game. Almost every model is loose parts put together: each part is judged on its own, equal ones once, and the whole only adds them up
+func _budget(see: Dictionary, facts: Dictionary, lines: Array) -> void:
+	var tier := TIERS.find(str(facts.get("tier", _tier())))
+	if tier < 0 or facts.has("tris"): return
+	var kind := str(facts.get("class", ""))
+	var guessed := not BUDGETS.has(kind)
+	if guessed:
+		var long: float = see.box.get_longest_axis_size()
+		kind = "small" if long < .4 else ("prop" if long < 2.5 else "set")
+	var r: Array = BUDGETS[kind][1][tier]
+	var what := "a %s on the '%s' budget" % [BUDGETS[kind][0], TIERS[tier]]
+	var rows := _kinds(see)
+	var many := (see.shapes as Array).size()
+	if facts.get("joins") is Dictionary:
+		var parts := []
+		for k: Variant in facts.joins: parts.append("%s x %d" % [k, facts.joins[k]])
+		lines.append("Budget: an assembly of %s, %d triangles in all. Each part is judged on its own: show them one by one" % [", ".join(parts), see.tris])
+	elif many < 2:      # one piece: the whole is the part
+		if see.tris > r[1]:
+			see.doubts += 1
+			lines.append("DECIDE: %d triangles, and %s takes %d to %d%s. Model the outline and draw the rest: guide(light)" % [see.tris, what, r[0], r[1], " (taken as that by its size: say another with \"class\")" if guessed else ""])
+		else: lines.append("Budget: within the %d to %d of %s" % [r[0], r[1], what])
+	else:
+		var top := func(q: Array) -> int:      # a part has the budget of its own size, never more than the whole's
+			var l: float = (q[3] as Vector3)[(q[3] as Vector3).max_axis_index()]
+			return mini(r[1], BUDGETS["small" if l < .4 else ("prop" if l < 2.5 else "set")][1][tier][1])
+		var over := rows.filter(func(q: Array) -> bool: return q[2] > top.call(q))
+		var tops := "%d under 40 cm, %d the larger ones" % [BUDGETS.small[1][tier][1], r[1]] if r[1] > BUDGETS.small[1][tier][1] else str(r[1])
+		var head := "%d loose parts of %d kinds, %d triangles in all" % [many, rows.size(), see.tris]
+		if over.is_empty():
+			lines.append("Budget: %s; each part is within its own (%s, as %s)%s" % [head, tops, what, "" if see.tris <= r[1] else ". The whole is %.1f times the %d of one piece: every copy in a room counts toward the triangles of the scene" % [see.tris / float(r[1]), r[1]]])
+		else:
+			see.doubts += 1
+			var said := []
+			var sum := 0
+			for q: Array in over: sum += q[1]
+			for q: Array in over.slice(0, 5):
+				var b: AABB = q[4]
+				said.append("%s%d triangles (takes %d), %s, around %s%s" % ["%d x " % q[0] if q[0] > 1 else "", q[2], top.call(q), _size(q[3]), _v(b.get_center()), _shape_of(b)])
+			lines.append("DECIDE: %s. %d kind%s of part, %d triangles between them, over the budget of a part of that size on '%s' (%s%s): %s%s. Make each of those again on its own, outline modelled and the rest drawn, measure it alone and join it back: guide(light)" % [head, over.size(), "" if over.size() == 1 else "s", sum, TIERS[tier], tops, "; the whole taken as %s by its size: say another with \"class\"" % BUDGETS[kind][0] if guessed else "", "; ".join(said), "" if over.size() <= 5 else "; and %d more" % (over.size() - 5)])
+## The loose parts of a piece, equal ones together, heaviest kind first: [how many, triangles of all, triangles of one, size, where the first is]
+func _kinds(see: Dictionary) -> Array:
+	var kinds := {}
+	for q: Array in see.shapes:
+		var b: AABB = q[1]
+		var l := [b.size.x, b.size.y, b.size.z]
+		l.sort()
+		var key: Variant = null      # equal: as many triangles, and sides that the eye does not tell apart
+		for k: Array in kinds: if k[0] == q[0] and absf(k[1][0] - l[0]) < maxf(.003, l[2] * .12) and absf(k[1][1] - l[1]) < maxf(.003, l[2] * .12) and absf(k[1][2] - l[2]) < maxf(.003, l[2] * .12):
+			key = k
+			break
+		if key == null:
+			key = [q[0], l]
+			kinds[key] = [0, 0, q[0], b.size, b]
+		kinds[key][0] += 1
+		kinds[key][1] += q[0]
+	var rows := kinds.values()
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+	return rows
+func _weight(see: Dictionary, lines: Array) -> void:
+	see.drawn = [0, 0, 0.0, []]
+	see.shapes = []
+	if see.tris < 300 or see.tris > 60000: return
+	var f := PackedVector3Array()
+	for part: Array in see.parts: f.append_array(part[1])
+	var n := f.size() / 3
+	var up := PackedInt32Array()      # triangles that share a corner are one shape
+	up.resize(n)
+	for t in n: up[t] = t
+	var find := func(t: int) -> int:
+		while up[t] != t:
+			up[t] = up[up[t]]
+			t = up[t]
+		return t
+	var met := {}
+	for t in n: for k in 3:
+		var key := Vector3i((f[t * 3 + k] / .0005).round())
+		if met.has(key): up[find.call(t)] = find.call(met[key])
+		else: met[key] = t
+	var shapes := {}      # root: [triangles, box, its triangles]
+	for t in n:
+		var r: int = find.call(t)
+		if not shapes.has(r): shapes[r] = [0, AABB(f[t * 3], Vector3.ZERO), []]
+		var q: Array = shapes[r]
+		q[0] += 1
+		for k in 3: q[1] = (q[1] as AABB).expand(f[t * 3 + k])
+		(q[2] as Array).append(t)
+	var every := shapes.values().map(func(q: Array) -> Array: return [q[0], q[1]])
+	every.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	see.shapes = every
+	if shapes.size() < 2: return
+	var long: float = (see.box as AABB).get_longest_axis_size()
+	var near := clampf(long * .04, .008, .05)
+	var body := PackedVector3Array()
+	var small := []
+	for q: Array in shapes.values():
+		if (q[1] as AABB).get_longest_axis_size() >= long * .25: for t: int in q[2]: for k in 3: body.append(f[t * 3 + k])
+		else: small.append(q)
+	if body.is_empty() or small.is_empty(): return
+	var wall := TriangleMesh.new()
+	wall.create_from_faces(body)
+	var found := []
+	for q: Array in small:
+		var ts: Array = q[2]
+		var step := maxi(1, ts.size() * 3 / 48)
+		var tried := 0
+		var close := 0
+		for i in range(0, ts.size() * 3, step):
+			var p := f[ts[i / 3] * 3 + i % 3]
+			tried += 1
+			for ax in 3:
+				var d := Vector3.ZERO
+				d[ax] = near
+				var hit := wall.intersect_ray(p - d, d / near)
+				if hit.is_empty(): hit = wall.intersect_ray(p + d, -d / near)
+				if not hit.is_empty() and (hit.position as Vector3).distance_to(p) <= near * 1.001:
+					close += 1
+					break
+		if close >= tried * .85: found.append([q[0], q[1]])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var sum := 0
+	for q: Array in found: sum += q[0]
+	see.drawn = [sum, found.size(), near, found]
+	if sum < 250 or sum < see.tris * .3: return
+	see.doubts += 1
+	var top := []
+	for q: Array in found.slice(0, 4):
+		var b: AABB = q[1]
+		top.append("%d triangles, %s around %s%s" % [q[0], _size(b.size), _v(b.get_center()), _shape_of(b)])
+	lines.append("DECIDE: %d of %d triangles (%d %%) are %d small shapes that lie within %s of a larger surface. From where the game is played they read the same drawn on it, with colour and normals: guide(light). The heaviest: %s" % [sum, see.tris, roundi(sum * 100.0 / see.tris), found.size(), _cm(near), "; ".join(top)])
+## Which shape of the voxel kit made what fills this box: " (rod 'lid' of line 40)", or nothing
+func _shape_of(b: AABB) -> String:
+	for note: Array in _notes: if (note[2] as AABB).grow(.004).encloses(b) and (note[2] as AABB).get_volume() < b.grow(.004).get_volume() * 3.0:
+		return " (%s%s of line %d)" % [note[1], " '%s'" % note[0] if note[0] else "", note[3]]
+	return ""
+## Where the triangles are: the shapes of the piece, equal ones together, heaviest first
+func _weights(see: Dictionary, lines: Array) -> void:
+	if (see.shapes as Array).is_empty():
+		lines.append("Weight: %d triangles. %s" % [see.tris, "Too many to tell them apart by shape: show a part of it" if see.tris > 60000 else "Too few to matter"])
+		return
+	var rows := _kinds(see)
+	lines.append("Weight: %d triangles in %d shapes of %d kinds. A shape is what is joined by its corners. Heaviest first:" % [see.tris, (see.shapes as Array).size(), rows.size()])
+	for q: Array in rows.slice(0, 12):
+		var b: AABB = q[4]
+		var wide := maxf(b.get_longest_axis_size(), .001)
+		lines.append("  %5d (%2d %%)  %s%d triangles, %s, %s %s%s" % [q[1], roundi(q[1] * 100.0 / see.tris), "%d x " % q[0] if q[0] > 1 else "", q[2], _size(q[3]), "the first around" if q[0] > 1 else "around", _v(b.get_center()), _shape_of(b)])
+	if rows.size() > 12:
+		var rest := 0
+		for q: Array in rows.slice(12): rest += q[1]
+		lines.append("  %5d (%2d %%)  the other %d kinds" % [rest, roundi(rest * 100.0 / see.tris), rows.size() - 12])
+	var d: Array = see.drawn
+	lines.append("Could be drawn instead of modelled (small, within %s of a larger surface): %d triangles in %d shapes. What to do with the heavy ones: guide(light)" % [_cm(d[2]), d[0], d[1]] if d[1] else "Nothing small lies on a larger surface. What to do with the heavy ones: guide(light)")
 # --- detail: is everything made with the same grain? ---------------------------------------------------------------------
 ## How a surface is drawn: ["cubes", 1, 1] if its UV counts cubes, as in this kit; ["pixels", wide, high] of its texture; or nothing that can be measured
 static func _drawn(k: Material, ar: Array) -> Array:
@@ -685,7 +896,7 @@ func _relations(see: Dictionary, lines: Array) -> void:
 	for k: String in alike:
 		if alike[k].size() <= 3: out.append_array(alike[k])
 		else: out.append("%s. And %d more like this between the parts called '%s': if they are different on purpose, give them different names" % [alike[k][0], alike[k].size() - 1, (alike[k][0] as String).get_slice("'", 1).rstrip("0123456789 ._")])
-	see.doubts = out.size()
+	see.doubts += out.size()
 	if out:
 		lines.append("DECIDE: make each one exact, or clearly different:")
 		lines.append_array(out.slice(0, 10).map(func(t: String) -> String: return "  - " + t))
@@ -836,7 +1047,7 @@ func _geometry(see: Dictionary, lines: Array, marks: Array) -> void:
 	k.shader = sh
 	var eyes := []
 	for d: Vector3 in [Vector3(0, .05, 1), Vector3(0, .05, -1), Vector3(1, .05, .01), Vector3(-1, .05, .01), Vector3(.75, .55, 1), Vector3(-.75, .55, -1), Vector3(-.75, .55, 1), Vector3(.75, .55, -1), Vector3(.02, 1, .02)]: eyes.append([d, 0.0])
-	var seen := await _from(eyes, see, k, 160)
+	var seen := await _from(eyes, see, k, 160, false)
 	var hurt := {}      # part: [pixels, place, direction]
 	for e in eyes.size():
 		var im: Image = seen[e][0]
@@ -845,6 +1056,12 @@ func _geometry(see: Dictionary, lines: Array, marks: Array) -> void:
 		for y in range(0, 160, 2): for x in range(0, 160, 2):
 			var at := (y * 160 + x) * 4
 			if data[at + 3] < 200 or data[at] < 128 or data[at + 1] > 100: continue
+			# a line one pixel wide is a face seen exactly edge-on, not a hole: it must have red beside it and above or below
+			var red := func(px: int, py: int) -> bool:
+				if px < 0 or py < 0 or px > 159 or py > 159: return false
+				var q := (py * 160 + px) * 4
+				return data[q + 3] >= 200 and data[q] >= 128 and data[q + 1] <= 100
+			if not ((red.call(x - 1, y) or red.call(x + 1, y)) and (red.call(x, y - 1) or red.call(x, y + 1))): continue
 			var from: Vector3 = seen[e][2] * Vector3((x + .5) / 160.0 - .5, .5 - (y + .5) / 160.0, 0)
 			var dir: Vector3 = seen[e][3]
 			var hit := _mesh.intersect_ray(from, dir)
@@ -855,12 +1072,16 @@ func _geometry(see: Dictionary, lines: Array, marks: Array) -> void:
 			h[0] += 1
 	for i: int in hurt:
 		if hurt[i][0] < 6: continue
+		if see.get("opens", false):
+			lines.append("Note: '%s' is open around %s, as its \"open\" says: check the whole it joins, where nothing may show" % [_called(see.parts[i][0]), _v(hurt[i][1])])
+			continue
 		see.bad += 1
 		marks.append([hurt[i][1], hurt[i][2]])
 		lines.append("FIX %d: the inside of '%s' can be seen from outside, around %s: a hole, or faces turned around" % [marks.size(), _called(see.parts[i][0]), _v(hurt[i][1])])
 ## Photographs the piece from many sides at once, small and in one flat material, on nothing. eyes: [[direction, angle of the lens (0: flat)]]
 ## Returns [[image, camera, plane of the picture in the world, direction]]
-func _from(eyes: Array, see: Dictionary, k: Material, px: int) -> Array:
+## `flat_too`: false leaves out what is only a drawing on a face (relief of the voxel kit): it has one side on purpose
+func _from(eyes: Array, see: Dictionary, k: Material, px: int, flat_too := true) -> Array:
 	while _tiny.size() < 14:
 		var v := SubViewport.new()
 		v.world_3d = _world
@@ -873,9 +1094,20 @@ func _from(eyes: Array, see: Dictionary, k: Material, px: int) -> Array:
 		root.add_child(v)
 		_tiny.append(v)
 	var was := {}
+	var drawn := []      # [mesh, surface, what it had]
 	for p: Array in see.parts:
 		was[p[0]] = p[0].material_override
 		p[0].material_override = k
+		if flat_too or not p[0] is MeshInstance3D or p[0].mesh == null: continue
+		var o: MeshInstance3D = p[0]
+		var some := range(o.mesh.get_surface_count()).filter(func(i: int) -> bool:
+			var m := o.get_active_material(i)
+			return m is ShaderMaterial and m.shader and m.shader.resource_path.get_file() == "relief.gdshader")
+		if some.is_empty(): continue
+		o.material_override = null
+		for i in o.mesh.get_surface_count():
+			drawn.append([o, i, o.get_surface_override_material(i)])
+			o.set_surface_override_material(i, _nothing() if i in some else k)
 	var grid := _grid.visible
 	_grid.visible = false
 	var out := []
@@ -909,8 +1141,16 @@ func _from(eyes: Array, see: Dictionary, k: Material, px: int) -> Array:
 			out.append([im, c, Transform3D(c.global_basis * r * 2.06, c.global_position), -c.global_basis.z])
 			_tiny[i].render_target_update_mode = SubViewport.UPDATE_DISABLED
 	for o: Object in was: o.material_override = was[o]
+	for q: Array in drawn: (q[0] as MeshInstance3D).set_surface_override_material(q[1], q[2])
 	_grid.visible = grid
 	return out
+var _none: ShaderMaterial
+func _nothing() -> ShaderMaterial:
+	if _none == null:
+		_none = ShaderMaterial.new()
+		_none.shader = Shader.new()
+		_none.shader.code = "shader_type spatial; render_mode unshaded; void fragment() { discard; }"
+	return _none
 ## Every part in its own flat colour and with a letter; the report gives a table with the same letters
 func _photo_parts(n: Node3D, see: Dictionary, one: Dictionary, lines: Array) -> Array:
 	var l: Array = see.named
