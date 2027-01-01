@@ -584,7 +584,7 @@ func _relations(see: Dictionary, lines: Array) -> void:
 				if signf(a.get_center()[ax] - c) != signf(b.get_center()[ax] - c) and absf(o) > .008 and absf(o) < minf(big * .08, absf(a.get_center()[ax] - c) * .3): pair.append("'%s' and '%s' are almost mirrored: one is %.1f cm further from the centre in %s" % [l[i][0], l[j][0], absf(o) * 100, "x" if ax == 0 else "z"])
 	for k: String in alike:
 		if alike[k].size() <= 3: out.append_array(alike[k])
-		else: out.append("%s. And %d more like this between the parts called '%s': if they are different on purpose, give them different names" % [alike[k][0], alike[k].size() - 1, k])
+		else: out.append("%s. And %d more like this between the parts called '%s': if they are different on purpose, give them different names" % [alike[k][0], alike[k].size() - 1, (alike[k][0] as String).get_slice("'", 1).rstrip("0123456789 ._")])
 	see.doubts = out.size()
 	if out:
 		lines.append("DECIDE: make each one exact, or clearly different:")
