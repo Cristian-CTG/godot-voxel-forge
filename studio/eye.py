@@ -67,6 +67,77 @@ def total(score):
     return (sum(score.values()) + score["meaning"]) / (len(score) + 1)
 
 
+def linear(im):
+    a = np.asarray(im.convert("RGB"), float) / 255
+    return np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
+
+
+def light_of(ref, mask, here, photos):
+    """The light of a picture: the mix of one sun and of what comes from everywhere that makes the piece look like it.
+
+    photos(suns) -> the piece under each of those suns; None instead of a sun: only its paint. Light adds up, so the mix is solved and not guessed.
+    Shadows are in the photos: without them a cube, that shows three faces, does not say where the sun is. here: direction to the camera.
+    Returns {to, sun, ambient} in linear light, or None.
+    """
+    def ready(im):
+        a = np.asarray(im.convert("RGBA"), float)
+        v = linear(im)
+        return np.stack([nd.gaussian_filter(v[..., c], 1.5) for c in range(3)], 2), a[..., 3] > 127
+
+    see = ready(ref)[0]
+    paint, cut = ready(photos([None])[0])
+    ok = nd.binary_erosion(cut, iterations=3) & (paint.max(2) > .004)
+    if mask is not None:
+        ok &= nd.binary_erosion(mask, iterations=3)
+    if ok.sum() < 400:
+        return None
+    at = np.flatnonzero(ok.ravel())
+    at = at[np.random.default_rng(0).permutation(len(at))[:6000]]
+    see, p = see.reshape(-1, 3)[at], paint.reshape(-1, 3)[at]
+    white = (1.0, 1.0, 1.0)
+
+    def judge(ways):
+        out = []
+        for d, im in zip(ways, photos([{"to": [float(v) for v in d], "sun": white, "ambient": (0.0, 0.0, 0.0)} for d in ways])):
+            k = ready(im)[0].reshape(-1, 3)[at]
+            amb, sun, bad = np.zeros(3), np.zeros(3), 0.0
+            for c in range(3):
+                x, trust = np.array([.5, .5]), np.ones(len(at))
+                for _ in range(6):
+                    g = trust / (p[:, c] * x[0] + k[:, c] * x[1] + .03)      # a dark error is seen more than a light one
+                    A = np.stack([p[:, c], k[:, c]], 1) * g[:, None]
+                    b = see[:, c] * g
+                    M = A.T @ A + np.eye(2) * 1e-6
+                    x = np.linalg.solve(M, A.T @ b)
+                    if x[1] < 0:
+                        x = np.array([A[:, 0] @ b / M[0, 0], 0.0])
+                    if x[0] < .03:
+                        x = np.array([.03, max(0.0, A[:, 1] @ (b - A[:, 0] * .03) / M[1, 1])])
+                    now = p[:, c] * x[0] + k[:, c] * x[1]
+                    r = np.abs(see[:, c] - now) / (now + .03)
+                    trust = 1 / np.sqrt(np.maximum(1, r / .15))      # other paint and lights of its own pull little
+                amb[c], sun[c] = x
+                bad += np.minimum(r, .6).mean()
+            out.append((bad / 3, d, amb, sun))
+        return out
+
+    turn = math.atan2(here[0], here[2])
+    way = lambda a, h: np.array([math.sin(turn + a) * math.cos(h), math.sin(h), math.cos(turn + a) * math.cos(h)])
+    got = judge([way(math.radians(a), math.radians(h)) for h in (15, 40, 65) for a in range(0, 360, 30)] + [way(0, math.radians(89))])
+    for wide in (14, 7, 3.5):
+        got.sort(key=lambda t: t[0])
+        near = []
+        for _, d, _, _ in got[:3 if wide > 10 else 1]:
+            h, a = math.asin(min(1, d[1])), math.atan2(d[0], d[2]) - turn
+            w = math.radians(wide)
+            near += [way(a + i * w / max(.3, math.cos(h)), min(1.55, max(.05, h + j * w))) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
+        got += judge(near)
+    got.sort(key=lambda t: t[0])
+    bad, d, amb, sun = got[0]
+    alike_ = [t[1] for t in got if t[0] < bad * 1.06 + .002]      # others that explain it as well: how sure the direction is
+    return {"to": d.tolist(), "sun": sun.tolist(), "ambient": amb.tolist(), "left": float(bad), "doubt": float(max(math.degrees(math.acos(min(1, max(-1, d @ o)))) for o in alike_))}
+
+
 class Seen:
     def __init__(self, im, back=None):
         self.im = im.convert("RGB")
@@ -314,7 +385,7 @@ def sheet(a, b, maps, found, out, size=460):
 
     def grey(im):
         l = nd.gaussian_filter(oklab(im)[..., 0], size / 90)
-        steps = np.percentile(oklab(A)[..., 0], (30, 60, 85))
+        steps = np.percentile(a.lab[..., 0][a.fig] if a.fig.any() else a.lab[..., 0], (25, 50, 75))      # of the thing: a large background would take all the greys
         return Image.fromarray((np.digitize(l, steps) * 75 + 15).astype(np.uint8)).convert("RGB")
 
     g = nd.gaussian_filter(oklab(A)[..., 0], 1.0)
@@ -380,13 +451,15 @@ def main():
     w, h = im.size
     mid = ask["middle"]
 
-    def shoot(l, large=False):
+    light = ask.get("light")
+
+    def shoot(l, large=False, how=None, lit=None, suns=None):
         z = 1.0 if large else min(1.0, SIDE * 14 / max(w, h))
         size = (round(w * z), round(h * z))
         cams = [cameras.save(lens((q[0], q[1], q[2] * z, q[3] * z, q[4] * z), *size, mid), size) for q in l]
-        print(json.dumps({"shoot": cams, "size": size}), file=out, flush=True)
+        print(json.dumps({"shoot": cams, "size": size, "how": how, "light": lit, "suns": suns}), file=out, flush=True)
         got = json.loads(sys.stdin.readline())
-        return [on_paper(p, back) for p in got["pictures"]]
+        return [Image.open(p).copy() if how or suns else on_paper(p, back) for p in got["pictures"]]
 
     if ask.get("known"):
         q, v = ask["known"], None
@@ -398,14 +471,18 @@ def main():
         d = [a - b for a, b in zip(at, mid)]
         start = (ask["yaw"], ask["up"], s, w / 2 - s * sum(a * b for a, b in zip(m[0], d)), h / 2 + s * sum(a * b for a, b in zip(m[1], d)))
         q, v = refine(ref, start, shoot, mask, level, ask.get("flat", False))
-    photo = shoot([q], True)[0]
+    if ask.get("relight") and light is None:
+        m = cameras.looking(q[0], q[1])
+        small = im.resize((round(w * z), round(h * z)), Image.LANCZOS) if (z := min(1.0, SIDE * 14 / max(w, h))) < 1 else im
+        light = light_of(small, None if mask is None else np.asarray(Image.fromarray(mask).resize(small.size)), m[2], lambda l: shoot([q], False, "albedo") if l == [None] else shoot([q] * len(l), False, None, None, l))
+    photo = shoot([q], True, None, light if ask.get("relight") else None)[0]
     ref = Seen(full)
     mine = Seen(photo)
     maps, score = compare(ref, mine)
     found = zones(maps, ref.on)
     weak = [t for t in lamps(ref, mine) if t[2] < .55]
     sheet(ref, mine, maps, found, ask["out"])
-    print(json.dumps({"done": {"camera": q, "like": alike(ref, mine.f), "outline": None if mask is None else float((mask & (o := outline(photo, level))).sum() / (mask | o).sum()), "score": score, "total": total(score),
+    print(json.dumps({"done": {"camera": q, "light": light, "like": alike(ref, mine.f), "outline": None if mask is None else float((mask & (o := outline(photo, level))).sum() / (mask | o).sum()), "score": score, "total": total(score),
         "spots": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in spots(ref, mine) if t[2] < .6], "lamps": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in weak], "zones": [{"at": [round((z[1] + .5) / SIDE * w / k), round((z[0] + .5) / SIDE * h / k)], "much": z[2], "say": words(ref, mine, z, float(maps["meaning"][ref.on].mean()))} for z in found]}}), file=out, flush=True)
 
 

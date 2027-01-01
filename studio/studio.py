@@ -6,7 +6,7 @@ By hand:                              python3 studio.py show TARGET [PIECE] [STA
 
 Only needs Python 3.9 and Godot 4.8. On Linux it draws inside a virtual screen if KWin or Xvfb are installed; otherwise a small window opens.
 """
-import atexit, base64, hashlib, json, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import atexit, base64, hashlib, json, math, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -209,11 +209,30 @@ TOOLS = [
     {"name": "critique", "description": "The strictest look at a piece against a picture, or against one panel of a sheet of details (zone). It finds the exact framing by itself, photographs the piece in it and says where they differ and in what: shape, colour, light, small lights (eyes, runes) and fine detail, zone by zone, enlarged in pairs. Call it again after each change: it keeps the framing and says whether you got closer. For the light of the scene to count, give as target a scene or a piece with its own WorldEnvironment. The first time takes 15 to 90 seconds and downloads a vision model of 88 MB; needs uv.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "reference": {"type": "string"}, "zone": ZONE, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name: for a picture that shows a head and not the whole body"}, 
         "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"},
+        "light": {"type": "string", "enum": ["picture", "again", "studio"], "description": "picture (default): finds the light of the picture once, remembers it and puts it on yours. again: finds it again, after repainting a lot. studio: neutral light. A piece with its own WorldEnvironment always keeps its own"},
         "flat": {"type": "boolean", "description": "The first time: the picture is an exact flat view (front, side, top) and from is its exact angle. Only size and place are looked for"},
         "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
     {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "animals", "styles", "optimize"]}}}}]
+
+
+def tell_light(l, yaw):
+    if not l:
+        return "Light of the picture: not found (few flat faces in view). Yours is seen with the light of the studio"
+    sun, far = l["sun"], l["ambient"]
+    power = lambda c: .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    up = math.degrees(math.asin(max(-1, min(1, l["to"][1]))))
+    side = (math.degrees(math.atan2(l["to"][0], l["to"][2])) - yaw + 180) % 360 - 180
+    both = [a + b for a, b in zip(sun, far)]
+    tint = max(both) / max(min(both), .001)
+    soft = lambda c: "#" + "".join("%02x" % round(255 * (v / max(max(c), .001)) ** (1 / 2.2)) for v in c)
+    text = f"Light of the picture, put on yours to compare: sun {power(sun):.2f} {soft(sun)}, from {abs(side):.0f} degrees to the {'right' if side > 0 else 'left'} of the camera and {up:.0f} up; from everywhere {power(far):.2f} {soft(far)}. So what differs is paint or shape, and not light. In Godot: DirectionalLight3D rotation_degrees ({-up:.0f}, {math.degrees(math.atan2(l['to'][0], l['to'][2])):.0f}, 0), light_energy {max(sun):.2f}; ambient_light_energy {max(far):.2f}; those colours"
+    if l.get("doubt", 0) > 30:
+        text += f". Direction not sure: others up to {l['doubt']:.0f} degrees away explain it as well"
+    if tint > 2.5:
+        text += f". CAREFUL: it is very coloured (x{tint:.1f}). A piece painted all of it in a wrong tone looks the same as this: if the background or the whites of the picture are neutral, the fault is in your paint. light: \"studio\" shows it without this"
+    return text
 
 
 def plain_env():
@@ -421,6 +440,9 @@ class Server:
                 say["middle"] = got["middle"]
             else:
                 say["known"] = past["camera"]
+            say["relight"] = not got.get("own") and a.get("light") != "studio"
+            if a.get("light") != "again" and not a.get("from"):
+                say["light"] = past.get("light")
             eye = subprocess.Popen(eye_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=plain_env())
             noise = []
             threading.Thread(target=lambda: noise.extend(eye.stderr), daemon=True).start()
@@ -433,7 +455,7 @@ class Server:
                     if "done" in d:
                         end = d["done"]
                         break
-                    shot = s.ask({**ask, "cams": d["shoot"], "size": d["size"], "into": into})
+                    shot = s.ask({**ask, "cams": d["shoot"], "size": d["size"], "into": into, **{k: d[k] for k in ("how", "light", "suns") if d.get(k)}})
                     if not shot["ok"]:
                         return shot["text"], None, False
                     eye.stdin.write(json.dumps({"pictures": [f"{into}{i}.png" for i in range(len(d["shoot"]))]}) + "\n")
@@ -455,12 +477,14 @@ class Server:
             lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .6 else ". FURTHER: consider undoing it" if more < -.6 else ". Too little to say: look at the pairs"))
         q = end["camera"]
         lines.append(f"Framing found: {q[0]:.0f} degrees to its left, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (f", outline {end['outline'] * 100:.0f} %" if end["outline"] is not None else "") + (". LOW: check in the picture that it is the same side; if not, call again with another from" if end["like"] < .6 else ""))
+        if say["relight"]:
+            lines.append(tell_light(end["light"], q[0]))
         lines += [f"  {i + 1}. around pixel {z['at']}: " + "; ".join(z["say"]) for i, z in enumerate(end["zones"])]
         lines += [f"  Small light at pixel {z['at']} of the reference: yours has {z['has'] * 100:.0f} % of it" for z in end["lamps"][:6]]
         lines += [f"  Small spot of colour at pixel {z['at']} of the reference: yours has {max(0, z['has']) * 100:.0f} % of it" for z in end["spots"][:6]]
         lines.append("The number only serves to compare two versions of your piece in this same picture: 100 is never reached. LOOK at the pairs and name each thing that is different before touching anything")
         note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool}))
+        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "light": end.get("light") or past.get("light")}))
         return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
 
     def call(self, name, args):
@@ -575,7 +599,7 @@ def main():
     p.add_argument("--zone", nargs=4, type=float, help="part of the picture, in its pixels: left top right bottom")
     p.add_argument("--focus", nargs="+", help="name of a part, or X Y Z RADIUS")
     p.add_argument("--from", nargs=2, type=float, dest="seen", metavar=("TURN", "HEIGHT"), help="critique, the first time: from where the picture is seen, in degrees")
-    p.add_argument("--light", choices=("studio", "own", "night"))
+    p.add_argument("--light", choices=("studio", "own", "night", "picture", "again"))
     p.add_argument("--views", nargs="+", metavar="NAME=X0,Y0,X1,Y1", help="blueprint: front, back, left, right, top, top_head_up")
     p.add_argument("--cube", type=float, help="blueprint: pixels of a cube")
     p.add_argument("--split", type=int)
@@ -615,7 +639,7 @@ def main():
     elif a.what[0] == "critique":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
-        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("flat", a.flat), ("only", a.only), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("light", a.light), ("flat", a.flat), ("only", a.only), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
     elif a.what[0] in ("trace", "compare"):
         names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})

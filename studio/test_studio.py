@@ -308,7 +308,8 @@ Image.fromarray(im).save(sys.argv[1])""")
         s = studio.Studio(self.dir)
         try:
             cam = cameras.save((cameras.looking(-35, 18), 520.0, 0.0, -.47, 0.0), (480, 560))
-            got = s.ask({"op": "shots", "target": "res://seen.gd", "piece": "robot", "state": "parts", "cams": [cam], "size": [480, 560], "into": str(self.dir / "ref")})
+            got = s.ask({"op": "shots", "target": "res://seen.gd", "piece": "robot", "state": "parts", "cams": [cam], "size": [480, 560], "into": str(self.dir / "ref"),
+                "light": {"to": [-.683, .707, .183], "sun": [1.0, .8, .6], "ambient": [.35, .4, .5]}})      # 40 degrees to the left of that camera, 45 up
             self.assertTrue(got["ok"], got)
         finally:
             s.stop()
@@ -323,6 +324,10 @@ Image.fromarray(im).save(sys.argv[1])""")
         turn, up = map(int, re.search(r"Framing found: (-?\d+) degrees to its left, (-?\d+) from above", text).groups())
         self.assertLess(abs(turn + 35), 5, text)
         self.assertLess(abs(up - 18), 5, text)
+        side, high = map(int, re.search(r"from (\d+) degrees to the left of the camera and (\d+) up", text).groups())
+        self.assertLess(abs(side - 40), 12, text)
+        self.assertLess(abs(high - 45), 12, text)
+        self.assertNotIn("CAREFUL", text)
         self.assertNotIn("Small light", text)
         self.assertGreaterEqual(int(re.search(r"outline (\d+) %", text)[1]), 90, text)      # dark parts on a dark background count too
         (self.dir / "seen.gd").write_text(good.replace("const LIGHT := Color(.55, .95, 1.0)", "const LIGHT := Color(.10, .11, .13)"))

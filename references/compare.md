@@ -15,7 +15,9 @@ Tested on a voxel tortoise: an old version the user rejected, a new one the user
 | What each patch shows (DINOv2) | Yes: 7 of 7 | Missing or wrong shapes |
 | All together (`critique`, shape counts double) | Yes, but by little where only details change: see below | Deciding if a change helps |
 
-Checked afterwards on two cases that were not used to choose the measures, with the same judge: a matte character (old version 77.8, the better one 82.2) and a head (70.0, then 74.8, better in its 6 views). It is still one judge and three pieces: a hint, not a law.
+The numbers that follow are with neutral light or with the light of its own scene. Checked afterwards on two cases that were not used to choose the measures, with the same judge: a matte character (old version 77.8, the better one 82.2) and a head (70.0, then 74.8, better in its 6 views). It is still one judge and three pieces: a hint, not a law.
+
+**Do not compare numbers of different pieces or pictures.** The same person gave 8.5 to the head with 74.8 and 7 to the character with 77.8. In each piece, the better version always had the higher number.
 
 **Differences under 1 point decide nothing.** Look at the pairs. Planted faults on the matte character: without the orange of eyes and buckles, -1.6; blue coat, -0.6; without blush on the cheeks, -0.2, which is not seen in the number.
 
@@ -37,6 +39,18 @@ critique(target, piece, state, reference, zone: [745, 159, 1318, 762])          
 ```
 
 `from` is the turn and the height in degrees. Turn: 0 front; 90 its left side, and its head points to the left of the picture; -90 its right side; 180 its back.
+
+## The light of the picture
+
+A white wall at sunset is orange, and it is not badly painted. So `critique` finds the light of the picture, puts it on your piece and then compares. It photographs the piece under about 70 suns, with their shadows, and solves which one, mixed with a light from everywhere, looks like the picture.
+
+- It is found the first time and remembered: all your versions are seen under the same light. After repainting a lot, `light: "again"`. For neutral light, `light: "studio"`.
+- It gives the values for Godot. Use them in your scene if you want the look of the picture.
+- `CAREFUL`: the light came out very coloured. A piece painted all of it in a wrong tone looks the same as a coloured light. Look at something that should be white, or at the background.
+- `Direction not sure`: several suns explain it as well. The comparison is still good; the direction is not a fact.
+- A piece that brings its own `WorldEnvironment` keeps its light.
+
+Tested with 30 known lights on three pieces: direction wrong by 2 degrees (median; worst, 7) and tint by 1 %. With a real picture of another author there is no true value to check it.
 
 ## Flat views and parts
 

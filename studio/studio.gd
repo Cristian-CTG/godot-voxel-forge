@@ -1622,7 +1622,16 @@ func _shots(ask: Dictionary) -> Dictionary:
 	var own := not n.find_children("*", "WorldEnvironment", true, false).is_empty()
 	_lights.visible = not own
 	_grid.visible = false
-	for i in ask.cams.size(): (await _through(ask.cams[i], Vector2i(int(ask.size[0]), int(ask.size[1])), "own" if own else "real", see)).save_png("%s%d.png" % [ask.into, i])
+	var how: String = ask.get("how", "own" if own else "real")
+	var sun := _lit(ask.light) if ask.get("light") and not own else null
+	if sun: how = "lit"
+	for i in ask.cams.size():
+		if ask.get("suns"):      # the same place under many suns
+			if sun: sun.free()
+			sun = _lit(ask.suns[i])
+			how = "lit"
+		(await _through(ask.cams[i], Vector2i(int(ask.size[0]), int(ask.size[1])), how, see)).save_png("%s%d.png" % [ask.into, i])
+	if sun: sun.free()
 	_lights.visible = true
 	var parts := {}
 	for q: Array in see.named: parts[q[0]] = [q[1].get_center().x, q[1].get_center().y, q[1].get_center().z, q[1].get_longest_axis_size()]
@@ -1630,7 +1639,31 @@ func _shots(ask: Dictionary) -> Dictionary:
 	n.queue_free()
 	await process_frame
 	var err := _errors(ask)
-	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts}
+	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts, "own": own}
+var _sky: Environment
+## The light of a picture, as critique found it: one sun and what comes from everywhere. Colours in linear light
+func _lit(q: Dictionary) -> DirectionalLight3D:
+	_lights.visible = false
+	var tone := func(a: Array) -> Array:      # colour and energy
+		var m: float = maxf(maxf(a[0], a[1]), maxf(a[2], .0001))
+		return [Color(a[0] / m, a[1] / m, a[2] / m).linear_to_srgb(), m]
+	_sky = Environment.new()
+	_sky.background_mode = Environment.BG_CLEAR_COLOR
+	_sky.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var far: Array = tone.call(q.ambient)
+	_sky.ambient_light_color = far[0]
+	_sky.ambient_light_energy = far[1]
+	_sky.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	var l := DirectionalLight3D.new()
+	var near: Array = tone.call(q.sun)
+	l.light_color = near[0]
+	l.light_energy = near[1]
+	l.light_specular = 0.0
+	l.shadow_enabled = q.get("shadow", true)
+	_stage.add_child(l)
+	var to := Vector3(q.to[0], q.to[1], q.to[2]).normalized()      # from the piece to the sun
+	l.look_at_from_position(Vector3.ZERO, -to, Vector3.RIGHT if absf(to.y) > .99 else Vector3.UP)
+	return l
 func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Image:
 	if _eye == null:
 		_eye = SubViewport.new()
@@ -1642,9 +1675,9 @@ func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Im
 	var c: Camera3D = _eye.get_child(0)
 	_eye.size = px
 	_eye.transparent_bg = how != "own"
-	_eye.msaa_3d = Viewport.MSAA_4X if how in ["real", "own"] else Viewport.MSAA_DISABLED
+	_eye.msaa_3d = Viewport.MSAA_4X if how in ["real", "own", "lit"] else Viewport.MSAA_DISABLED
 	_eye.debug_draw = Viewport.DEBUG_DRAW_UNSHADED if how == "albedo" else Viewport.DEBUG_DRAW_DISABLED
-	c.environment = null if how == "own" else _env if how == "real" else _tiny_env()
+	c.environment = null if how == "own" else _env if how == "real" else _sky if how == "lit" else _tiny_env()
 	var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
 	c.global_transform = Transform3D(Basis(v.call(cam.right), v.call(cam.up), v.call(cam.back)).orthonormalized(), v.call(cam.at))
 	if cam.flat:
@@ -1668,7 +1701,7 @@ func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Im
 			was[see.parts[i][0]] = see.parts[i][0].material_override
 			see.parts[i][0].material_override = k
 	_eye.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	for i in 2 if how != "real" else 3: await process_frame
+	for i in 2 if how not in ["real", "lit"] else 3: await process_frame
 	await RenderingServer.frame_post_draw
 	var im := _eye.get_texture().get_image()
 	_eye.render_target_update_mode = SubViewport.UPDATE_DISABLED
