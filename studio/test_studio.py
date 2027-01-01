@@ -33,6 +33,24 @@ INSIDE_OUT = """var t := SurfaceTool.new()
 	for v in f: t.add_vertex(v)
 	o.mesh = t.commit()"""
 
+TANGENTS = """extends SceneTree
+const L := preload("res://lighten.gd")
+func squares(many: int) -> Mesh:
+	var t := SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in many: for c: Vector2 in [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(1, 0)]:
+		t.set_normal(Vector3.BACK)
+		t.set_uv(Vector2(i + c.x, c.y))
+		t.add_vertex(Vector3(i + c.x, c.y, 0))
+	t.generate_tangents()
+	return t.commit()
+func _init() -> void:
+	var two: Array = L.mesh(squares(2))
+	var g: Variant = two[0].surface_get_arrays(0)[Mesh.ARRAY_TANGENT]
+	var one := squares(1)
+	print("LIGHT ", two[2], " ", g != null, " ", [snappedf(g[0], .01), snappedf(g[1], .01), snappedf(g[2], .01)], " same ", one.surface_get_arrays(0) == L.mesh(one)[0].surface_get_arrays(0))
+	quit()
+"""
 FACE = """extends SceneTree
 const Rig := preload("res://voxel_forge/rig.gd")
 func lid(y: float) -> Mesh:
@@ -150,6 +168,15 @@ class Studio(unittest.TestCase):
                     break
                 __import__("time").sleep(.1)
             got = json.loads((self.dir / "got.json").read_text())["result"]
+            self.assertEqual(os.stat(where).st_mode & 0o777, 0o600)
+            # a second one does not take its place, and a file of the user is never deleted
+            mine = self.dir / "mine.txt"
+            mine.write_text("of the user")
+            for at, why in ((where, "already listens"), (str(mine), "not a socket")):
+                r = subprocess.run([sys.executable, str(HERE / "studio.py"), "--project", str(self.dir), "--listen", at], capture_output=True, text=True, timeout=20)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(why, r.stderr)
+            self.assertEqual(mine.read_text(), "of the user")
             self.assertIn("post a: OK", got["content"][0]["text"])
             self.assertEqual(got["content"][1]["type"], "image")
             import ask as client
@@ -254,6 +281,14 @@ class Studio(unittest.TestCase):
         text, pic, bad = self.show(piece="post", view="lighter")
         self.assertIn("Lighter: 8 triangles -> 2 (75 % less)", text)
         self.assertTrue(pic and not bad)
+        # the tangents of a normal map are made again, and what gains nothing comes back as it was
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "project.godot").write_text("config_version=5\n")
+            shutil.copy(HERE.parent / "project/voxel_forge/lighten.gd", tmp)
+            (Path(tmp) / "t.gd").write_text(TANGENTS)
+            r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=60, env={**os.environ, "VOXEL_FORGE_LIGHTEN": str(exe)})
+            self.assertNotIn("ERROR", r.stdout + r.stderr)
+            self.assertIn("LIGHT 2 true [1.0, 0.0, 0.0] same true", r.stdout)
 
     def test_brief(self):
         lib = LIB.replace('"tris": 100,', '"tris": 100, "size": [0.3, 1.2, 0.3], "parts": ["lid"], "must": ["Is it a post?"],')

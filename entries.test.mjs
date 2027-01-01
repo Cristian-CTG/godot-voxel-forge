@@ -1,7 +1,7 @@
 // node --test entries.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import entries, { pieces, slug, verdict } from "./entries.mjs";
 
@@ -31,4 +31,16 @@ test("every studio tool is a command, and tools.json is what studio.py offers no
   for (const entry of entries) assert.ok(entry.summary, `${entry.name} has no summary`);
   const now = JSON.parse(execFileSync("python3", [new URL("./studio/studio.py", import.meta.url).pathname, "tools"], { encoding: "utf8" }));
   assert.deepEqual(tools, now, "run: python3 studio/studio.py tools > studio/tools.json");
+});
+
+test("every guide that the Skill names exists and is offered", () => {
+  const topics = entries.find((entry) => entry.name === "guide").input.properties.topic.enum;
+  for (const topic of topics) assert.ok(existsSync(new URL(`./references/${topic}.md`, import.meta.url)), topic);
+  const skill = readFileSync(new URL("./skills/voxel-forge/SKILL.md", import.meta.url), "utf8");
+  for (const [, topic] of skill.matchAll(/`guide ([a-z]+)/g)) assert.ok(topics.includes(topic), topic);
+});
+
+test("the plugin and the studio have the same version", () => {
+  const plugin = JSON.parse(readFileSync(new URL("./omg-plugin.json", import.meta.url), "utf8"));
+  assert.ok(readFileSync(new URL("./studio/studio.py", import.meta.url), "utf8").includes(`"version": "${plugin.version}"`));
 });

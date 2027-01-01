@@ -721,7 +721,7 @@ def answer(server, m):
         return None
     what, a = m["method"], m.get("params") or {}
     if what == "initialize":
-        result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.2.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
+        result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.3.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
     elif what == "tools/list":
         result = {"tools": TOOLS}
     elif what == "ping":
@@ -756,10 +756,21 @@ def listen(server, where):
     """The same protocol at a socket of this computer, one message per connection, for a program that cannot keep
     this one open (studio/ask.py). `stop` closes it at once, even in the middle of a look; alone, it closes after IDLE."""
     sys.stdout = sys.stderr
-    Path(where).unlink(missing_ok=True)
+    if os.path.lexists(where):
+        if not Path(where).is_socket():
+            sys.exit(f"{where} exists and is not a socket: it was left as it is")
+        with socket.socket(socket.AF_UNIX) as c:
+            try:
+                c.connect(where)
+                sys.exit("Another studio already listens there")
+            except OSError:      # left by one that was cut short
+                Path(where).unlink(missing_ok=True)
     door = socket.socket(socket.AF_UNIX)
-    door.bind(where)
-    os.chmod(where, 0o600)
+    was = os.umask(0o177)      # only for this user, from the first moment
+    try:
+        door.bind(where)
+    finally:
+        os.umask(was)
     door.listen(4)
     door.settimeout(5)
     atexit.register(lambda: Path(where).unlink(missing_ok=True))

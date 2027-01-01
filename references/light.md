@@ -65,7 +65,7 @@ Before making a piece again, try the step that costs nothing: `show TARGET PIECE
 
 In a game: `Lighten.node(piece, 50.0, .08)` from `lighten.gd`, then save the meshes with `ResourceSaver` and load those. It is an offline step: the work is done by a small Rust program, `native/lighten` (`cargo build --release` once), some 15 to 35 ms for a piece of 2500 to 6700 triangles, files and start included. Do not call it from the running game.
 
-What it gave on a kit of cubes: cable trays 45 % less, a wall lamp 41 %, railings 36 to 38 %, a hanging lamp 32 %, an elbow 20 %, a pipe 13 %, with pictures that changed less than 0.5 %. It does not reach a tight budget by itself (the elbow stays at 5388; made again by parts, 2226): it is the first thing to try, and what is still over goes to the section above.
+What it gave on a kit of cubes: cable trays 45 % less, a wall lamp 41 %, railings 36 to 38 %, a hanging lamp 32 %, an elbow 20 %, a pipe 13 %, with pictures that changed less than 0.5 %. In the 15 pieces of this kit's demo: pipes 34 %, fan 28 %, hanging lamp 19 %, generator 13 %, and nothing in half of them. It gains nothing in hand tools of `carve.gd` or in characters and animals of `cubes.gd`: their faces are already joined. It does not reach a tight budget by itself (the elbow stays at 5388; made again by parts, 2226): it is the first thing to try, and what is still over goes to the section above.
 
 ## The order: cheapest trick that keeps the look
 

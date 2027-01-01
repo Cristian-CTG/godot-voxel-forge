@@ -64,7 +64,7 @@ Other styles do not need the kit:
 | `feel.gd` | Effects of a blow: stop, flash, dust, shake, squash |
 | `beast.gd`, `cubes.gd` | Animals with any number of legs and their gaits, made of cubes |
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
-| `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust: a third fewer triangles on pieces of cubes, side by side in the studio (`--view lighter`) |
+| `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust, and shows both side by side in the studio (`--view lighter`). In the 15 pieces of the demo, 17 % fewer triangles: from none to 34 % |
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |

@@ -64,7 +64,7 @@ Otros estilos no necesitan el kit:
 | `feel.gd` | Efectos de un golpe: pausa, destello, polvo, sacudida, aplastamiento |
 | `beast.gd`, `cubes.gd` | Animales con cualquier número de patas y sus pasos, hechos de cubos |
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
-| `lighten.gd`, `native/lighten` | Une caras planas que se ven casi igual, en Rust: un tercio menos de triángulos en piezas de cubos, lado a lado en el estudio (`--view lighter`) |
+| `lighten.gd`, `native/lighten` | Une caras planas que se ven casi igual, en Rust, y muestra las dos versiones lado a lado en el estudio (`--view lighter`). En las 15 piezas de la demo, 17 % menos de triángulos: desde nada hasta 34 % |
 | `native/simplify` | El trabajo de `simplify`, en Rust: unas diez veces más rápido. Sin él, Python hace lo mismo |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |

@@ -57,6 +57,11 @@ static func unpack(b: PackedByteArray, like: Array) -> Array:
 	if like[Mesh.ARRAY_COLOR] != null: ar[Mesh.ARRAY_COLOR] = c
 	if like[Mesh.ARRAY_TEX_UV] != null: ar[Mesh.ARRAY_TEX_UV] = uv
 	if like[Mesh.ARRAY_TEX_UV2] != null: ar[Mesh.ARRAY_TEX_UV2] = uv2
+	if like[Mesh.ARRAY_TANGENT] != null and like[Mesh.ARRAY_TEX_UV] != null:      # without them, a normal map shades wrong
+		var t := SurfaceTool.new()
+		t.create_from_arrays(ar)
+		t.generate_tangents()
+		ar = t.commit_to_arrays()
 	return ar
 ## [lighter mesh, triangles before, triangles after, what was said]. The same mesh comes back if the program is missing or a surface is not of cubes
 static func mesh(m: Mesh, smooth := 0.0, uv := 0.0) -> Array:
@@ -74,7 +79,9 @@ static func mesh(m: Mesh, smooth := 0.0, uv := 0.0) -> Array:
 		before += tris
 		var data := pack(ar)
 		var now := ar
-		if data and ar[Mesh.ARRAY_BONES] == null:
+		# what the program does not carry would be lost. The tangents are made again from the uv
+		var more := [Mesh.ARRAY_BONES, Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3].any(func(k: int) -> bool: return ar[k] != null)
+		if data and not more:
 			var a := dir.path_join("in.bin")
 			var b := dir.path_join("out.bin")
 			var f := FileAccess.open(a, FileAccess.WRITE)
@@ -82,12 +89,13 @@ static func mesh(m: Mesh, smooth := 0.0, uv := 0.0) -> Array:
 			f.close()
 			var got := []
 			if OS.execute(exe, [a, b, "--smooth", str(smooth), "--uv", str(uv)], got, true) == 0 and FileAccess.file_exists(b):
-				now = unpack(FileAccess.get_file_as_bytes(b), ar)
+				var less := unpack(FileAccess.get_file_as_bytes(b), ar)
+				if (less[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3 < tris: now = less      # nothing to gain: it stays exactly as it was
 				said.append("".join(got).strip_edges())
 				DirAccess.remove_absolute(b)
 			else: said.append("surface %d: the program failed: %s" % [i, "".join(got).strip_edges()])
 			DirAccess.remove_absolute(a)
-		else: said.append("surface %d: left as it is (indexed, skinned or without normals)" % i)
+		else: said.append("surface %d: left as it is (indexed, skinned, with data of its own or without normals)" % i)
 		after += (now[Mesh.ARRAY_INDEX].size() if now[Mesh.ARRAY_INDEX] != null else (now[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, now)
 		out.surface_set_material(i, m.surface_get_material(i))

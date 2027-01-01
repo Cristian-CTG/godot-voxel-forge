@@ -171,14 +171,15 @@ const studioEntries = TOOLS.filter((tool) => tool.name !== "guide").map((tool) =
   };
 });
 
-const TOPICS = ["method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "optimize", "studio"];
+// what the studio's own guide offers; "start" is for agents without this plugin: here its Skill says it
+const TOPICS = [...TOOLS.find((tool) => tool.name === "guide").inputSchema.properties.topic.enum.filter((topic) => topic !== "start"), "studio"];
 
 export default [
   ...studioEntries,
   {
     name: "guide",
     summary: SUMMARY.guide,
-    description: "method (how to design and how to look), picture (working from a reference), blueprint (flat views to cubes), compare (what still differs), pieces (voxel functions, materials, mistakes), characters, joints, motion, animals, styles (low poly, smooth and imported models), simplify, optimize, studio.",
+    description: "method (how to design and how to look), picture (working from a reference), blueprint (flat views to cubes), compare (what still differs), pieces (voxel functions, materials, mistakes), characters, joints, motion, animals, styles (low poly, smooth and imported models), simplify, light (fewer triangles with the same look), optimize, studio.",
     risk: "read",
     positional: ["topic"],
     input: { type: "object", properties: { topic: { type: "string", enum: TOPICS, default: "method" } } },
