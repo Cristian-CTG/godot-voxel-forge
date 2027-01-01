@@ -225,6 +225,30 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("look", pictures=["view0.png", "view1.png"], zone=[100, 50, 220, 200])
         self.assertFalse(bad, text)
 
+    def test_flat_camera_of_a_scene(self):
+        """view: camera ignored that a camera had no perspective: it changed its size, and the photo stayed the same."""
+        show = """extends RefCounted
+const LIST := {"s": {"states": ["a"]}}
+static func make(_k: String, _s: String) -> Node3D:
+	var n := Node3D.new()
+	var o := MeshInstance3D.new()
+	o.mesh = BoxMesh.new()
+	n.add_child(o)
+	var c := Camera3D.new()
+	c.projection = Camera3D.PROJECTION_ORTHOGONAL
+	c.size = %s
+	c.position.z = 5
+	c.current = true
+	n.add_child(c)
+	return n
+"""
+        seen = []
+        for size in ("2.0", "8.0"):
+            (self.dir / "flat.gd").write_text(show % size)
+            r = self.ask("tools/call", {"name": "show", "arguments": {"target": "flat.gd", "view": "camera"}})
+            seen.append(next(c["data"] for c in r["content"] if c["type"] == "image"))
+        self.assertNotEqual(*seen)
+
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
         import studio

@@ -935,6 +935,8 @@ func _photo(list: Array) -> Array:
 			c.global_transform = q.camera.global_transform
 			c.projection = q.camera.projection
 			c.fov = q.camera.fov
+			c.size = q.camera.size
+			c.keep_aspect = q.camera.keep_aspect
 			c.near = q.camera.near
 			c.far = q.camera.far
 		else:
