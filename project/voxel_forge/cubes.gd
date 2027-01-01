@@ -114,7 +114,9 @@ func socket(part: RefCounted, room := 1, only := Callable()) -> void:
 		if cells.has(q) and (not only.is_valid() or only.call(q)): cells.erase(q)
 ## Splits a limb in two at a joint. Each half keeps, inside the other, a ball that fills the hole when it bends and that nobody sees at rest.
 ## mine: which cells are of the first half. Returns [first, second]
-func split(mine: Callable, joint: Vector3, r: float) -> Array:
+## hinge: for a knee or an elbow, the axis it turns around (0 is x). Then it is an axle from side to side in steps of `step` cells, and not a ball: it closes as well
+## with a fifth of the triangles. Leave it out where it turns every way
+func split(mine: Callable, joint: Vector3, r: float, hinge := -1, step := 4) -> Array:
 	var out := [get_script().new(size), get_script().new(size)]
 	var all := kin.merged(cells)
 	for o: RefCounted in out:
@@ -126,7 +128,11 @@ func split(mine: Callable, joint: Vector3, r: float) -> Array:
 	for p: Vector3i in cells:
 		var i := 0 if mine.call(p) else 1
 		out[i].cells[p] = cells[p]
-		if Vector3(p).distance_to(joint) <= r and DIRS.all(func(d: Vector3i) -> bool: return cells.has(p + d)): out[1 - i].cells[p] = cells[p]
+		var far := Vector3(p) - joint
+		if hinge >= 0:
+			far = ((far / step).floor() + Vector3(.5, .5, .5)) * step
+			far[hinge] = 0.0
+		if far.length() <= r and DIRS.all(func(d: Vector3i) -> bool: return cells.has(p + d)): out[1 - i].cells[p] = cells[p]
 	return out
 var _ink := {}
 static var made: Variant = null      # the studio puts a list here to know from which cubes each mesh comes (simplify)

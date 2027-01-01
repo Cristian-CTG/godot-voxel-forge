@@ -2882,7 +2882,7 @@ func _filled(see: Dictionary, c: Vector3, r: float) -> Array:
 					near.append(far * see.box.size.y * .004)
 					break
 		near.sort()
-		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else 0.0) * .95
+		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else see.box.size.y * .156) * .95      # none: the limb is thicker than what was looked at
 	var full := 0
 	for i in 60: if _in_any(m, c + _spread(i, 60) * r * (.55 if i % 3 == 0 else .95)): full += 1
 	return [full / 60.0, r]

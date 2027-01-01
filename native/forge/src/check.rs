@@ -246,7 +246,7 @@ fn joints(m: &Model, l: &[Solid], tall: f32, out: &mut Report) {
         // the ball that fits in the limb
         let mut near: Vec<f32> = (0..24).filter_map(|i| (1..40).map(|k| k as f32 * tall * 0.004).find(|r| !inside(&rest, add(c, mul(way(i, 24), *r))))).collect();
         near.sort_by(f32::total_cmp);
-        let r = near.get(near.len() / 4).copied().unwrap_or(0.0).max(tall * 0.012) * 0.95;
+        let r = near.get(near.len() / 4).copied().unwrap_or(tall * 0.156).max(tall * 0.012) * 0.95;
         let full = |now: &[Place], c: V3| (0..60).filter(|i| inside(now, add(c, mul(way(*i, 60), r * if i % 3 == 0 { 0.55 } else { 0.95 })))).count() as f32 / 60.0;
         let (was, is) = (full(&rest, c), full(&now, now[b].at));
         let n = [0.9, 0.15, 0.3];

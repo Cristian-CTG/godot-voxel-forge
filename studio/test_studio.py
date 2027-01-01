@@ -913,6 +913,29 @@ static func make(_k: String, state: String) -> Node3D:
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    def test_hinge(self):
+        """An axle instead of a ball inside a knee: it closes as well, with much less than half of the triangles."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for k in ("rig", "cubes"): (self.dir / f"voxel_forge/{k}.gd").write_text((HERE.parent / f"project/voxel_forge/{k}.gd").read_text())
+        (self.dir / "knee.gd").write_text("""extends RefCounted
+const Rig := preload("res://voxel_forge/rig.gd")
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"knee": {"states": ["ball", "axle", "none"]}}
+static func make(_k: String, state: String) -> Node3D:
+\tvar r := Rig.new({"Hips": ["", Vector3(0, .6, 0)], "LeftLowerLeg": ["Hips", Vector3(0, .3, 0)]})
+\tvar c := Cubes.new(.015)
+\tc.box(Vector3i(-12, 0, -12), Vector3i(12, 40, 12), Color(.5, .4, .7))
+\tvar two: Array = c.split(func(p: Vector3i) -> bool: return p.y >= 20, Vector3(0, 20, 0), 0.0 if state == "none" else 9.5, 0 if state == "axle" else -1)
+\tfor i in 2: r.add(["Hips", "LeftLowerLeg"][i], two[i].mesh(), ["upper", "lower"][i])
+\treturn r.build(StandardMaterial3D.new())
+""")
+        cost = {}
+        for state in ("ball", "axle", "none"):
+            text, _, bad = self.show(target="knee.gd", piece="knee", state=state, view="joints")
+            self.assertEqual("Closed when bending: knee" in text, state != "none", text)
+            cost[state] = int(re.search(r"(\d+) triangles", text)[1])
+        self.assertLess(cost["axle"] * 4, cost["ball"], cost)
+
     @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_blueprint(self):
         """Three views drawn from a known body: it must give back that body, cube by cube."""

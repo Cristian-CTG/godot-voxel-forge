@@ -26,6 +26,8 @@ Do not mix: a cube that stretches at the elbow stops being a cube.
 
 `Rig.disc(z, y, radius)` gives the outline of the disc.
 
+With `cubes.gd`, `split(mine, joint, radius)` leaves a hidden ball in each half. In small cubes a ball is expensive: it was 85 % of the triangles of a leg, and nobody saw it. For an elbow or a knee, which turn around one axis, give that axis: `split(mine, joint, radius, 0)`. It leaves an axle in large steps, closes as well, and took a whole character from 15,646 to 10,364 triangles. When a plain limb costs more than a detailed head, look inside it first.
+
 ## 3. Where the joint goes
 
 - In the middle of the volume, not on its edge. In a rigid part this is what keeps it closed.
