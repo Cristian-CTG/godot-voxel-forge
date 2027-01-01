@@ -66,4 +66,5 @@ Then run the weight check on the scene:
 - Do not merge or simplify meshes by hand: the shelf and the baker already join what can be joined without changing the shape.
 - Measure before and after any optimization, and undo what does not improve.
 - Changes to a look the user already approved are the user's decision: show both versions.
-- `shoot.gd` needs a display. On a Linux server or to avoid opening a window: `dbus-run-session kwin_wayland --virtual --width 1200 --height 900 --exit-with-session <script>`, or `xvfb-run` if there is a Vulkan driver.
+- `shoot.gd` needs a display. On Linux, to avoid opening a window: `sh voxel_forge/shoot.sh res://my_pieces.gd NAME` (needs KWin), or `xvfb-run` if there is a Vulkan driver.
+- **Never start `kwin_wayland --virtual` by yourself without its own `XDG_CONFIG_HOME`**: on a KDE desktop it can overwrite the resolution, frequency and position of the user's monitors. `shoot.sh` already avoids it.

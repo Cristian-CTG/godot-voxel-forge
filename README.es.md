@@ -69,7 +69,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 ## Requisitos
 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
-- `shoot.gd` necesita pantalla. Las revisiones, no.
+- `shoot.gd` necesita pantalla. En Linux con KWin, `sh voxel_forge/shoot.sh` usa una virtual sin abrir ninguna ventana. Las revisiones no la necesitan.
 
 ## Límites
 

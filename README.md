@@ -69,7 +69,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 ## Requirements
 
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
-- `shoot.gd` needs a display. The checks do not.
+- `shoot.gd` needs a display. On Linux with KWin, `sh voxel_forge/shoot.sh` uses a virtual one without opening a window. The checks do not need it.
 
 ## Limits
 
