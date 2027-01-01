@@ -13,7 +13,7 @@ A model names what it sees in a picture very well, and measures it badly. So do 
 ## 1. Choose or prepare the picture
 
 - Best: one flat view (front or side), whole, with a plain background of another colour. A front and a side together fix the three measures.
-- A 3/4 picture is good for recognizing the thing and for the final comparison (`view: "fit"`), not for reading measures: width and depth are mixed in it.
+- In a 3/4 picture width and depth are mixed: `trace` gives its colours and heights, roughly, and nothing else. The measures come from `camera`.
 - If there are other things in the picture, leave them out: `crop` in `trace` (from 0 to 1), `zone` in `compare` and `critique` (pixels: left, top, right, bottom). Use the same `zone` always: numbers of different zones are not comparable.
 - Get one **real** measure: a door is 2.0-2.1 m, a table 0.72-0.76, a seat 0.45, a worktop 0.90. Say that you assumed it.
 
@@ -42,10 +42,10 @@ Do not compare them by eye. Find the camera, and if there are several pictures, 
 1. `look` at each picture, enlarged and with its grid of pixels, to read the corners.
 2. Give the same name to the same corner in every picture where it is seen.
 3. **Always mark edges in `axes`**: two for each of x, y and z. In our tests with invented cameras, marking edges gave no wrong camera in 48 cases; without edges, 6 of 48 were wrong.
-4. In `known`, two or three corners whose place you decide, **in the coordinates of your model**. If you mark the foot of a post, give the x, y and z where that post is in your code: with another origin, everything looks out of place and nothing warns you.
+4. In `known`, **only two or three** corners whose place you decide, in the coordinates of your model. Do not invent the place of the others: each one is taken as the truth and bends the camera. Mark them without `known`, and the answer tells you where they are: those are the measures to build with. If you mark the foot of a post, give the x, y and z where that post is in your code: with another origin, everything looks out of place and nothing warns you.
    With a single picture, `mirror` gives the depth: pairs of corners that are the same on both sides.
 5. For a drawing seen flat, say `view`: `front`, `left`, `back`, `right` or `top`.
-6. Read the answer. `NOT RELIABLE` means more edges are needed. `LOOK AGAIN` names the mark that disagrees. A large margin means that no picture shows that number: decide it and write it down as supposed.
+6. Read the answer. `THE CAMERA IS WRONG`: nothing else counts until it is right, and `compare` refuses it. An edge in `axes` must be really parallel to the axis: the eave of a roof is, its slope is not. `NOT RELIABLE` means more edges are needed. `LOOK AGAIN` names the mark that disagrees. A large margin means that no picture shows that number: decide it and write it down as supposed.
 7. `compare` with `references`: the model is seen through each of those cameras, with what is missing, what is left over and the colour of each part.
 
 By hand, `camera` reads a file: `python3 studio.py camera marks.json --project GAME --out cameras.png`
@@ -58,7 +58,7 @@ By hand, `camera` reads a file: `python3 studio.py camera marks.json --project G
  "mirror": [["wheel front L", "wheel front R"], ["box top L", "box top R"]]}
 ```
 
-Each edge goes from its smaller to its larger coordinate: x grows to the left of the thing, y up, z to its front.
+Marks are remembered: send only what changes, `null` to remove one, or `"fresh": true` to start again. Each edge goes from its smaller to its larger coordinate: x grows to the left of the thing (if you look at its front, the right of the picture), y up, z to its front.
 
 Pictures of the same thing made by an AI often do not agree with each other. Then the front one rules, and the others only tell what there is behind.
 

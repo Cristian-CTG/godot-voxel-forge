@@ -225,6 +225,29 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("look", pictures=["view0.png", "view1.png"], zone=[100, 50, 220, 200])
         self.assertFalse(bad, text)
 
+    def test_bad_camera_is_refused(self):
+        """An agent invented the place of every corner and marked the slope of a roof as level: it compared for 8 rounds through a camera that was wrong."""
+        m = cameras.looking(35, 24)
+        cam = (m, 85.0, -1.3 * m[0][1], -1.3 * m[1][1], .05)
+        at = lambda p: [q + s / 2 for q, s in zip(cameras.look_pixel(cam, p), (320, 400))]
+        real = {"foot": [-1, 0, 1], "foot R": [1, 0, 1], "back": [1, 0, -1], "eave": [-1, 2, 1], "eave R": [1, 2, 1], "eave back": [1, 2, -1], "ridge": [0, 3, 1]}
+        edge = lambda a, b: [*at(real[a]), *at(real[b])]
+        (self.dir / "seen.png").write_bytes(Path(self.picture()).read_bytes() + b"slope")
+        good = {"x": [edge("foot", "foot R"), edge("eave", "eave R")], "y": [edge("foot", "eave"), edge("back", "eave back")], "z": [edge("back", "foot R"), edge("eave back", "eave R")]}
+        points = {k: at(v) for k, v in real.items()}
+        text, _ = self.call_tool("camera", pictures=[{"reference": "seen.png", "points": points, "axes": good}], known={"foot": real["foot"], "eave": real["eave"]}, fresh=True)
+        self.assertNotIn("CAMERA IS WRONG", text)
+        self.assertNotIn("LOOK AGAIN", text)
+        # guessed places, and a slope marked as level
+        guess = {**real, "ridge": [0, 2, 1], "eave back": [1, 2, -2.2], "foot R": [1.6, 0, 1]}
+        text, _ = self.call_tool("camera", pictures=[{"reference": "seen.png", "points": points, "axes": {**good, "x": [edge("eave", "ridge")]}}], known=guess, fresh=True)
+        self.assertIn("THE CAMERA IS WRONG", text)
+        self.assertIn("complete place of 7 points", text)
+        self.assertRegex(text, "marked as x, is turned")
+        text, bad = self.call_tool("compare", target="lib.gd", piece="post", reference="seen.png")
+        self.assertTrue(bad, text)
+        self.assertIn("every number would lie", text)
+
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")
         self.assertTrue(bad)

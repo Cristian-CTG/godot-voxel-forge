@@ -308,6 +308,38 @@ class Set:
             out.append(math.sqrt(max(0.0, x[i])) * wide if x else 9e9)
         return out
 
+    def edges(self):
+        """How many degrees each marked edge is turned from where its axis runs in the solved camera: [(degrees, picture, axis, edge)], worst first"""
+        out = []
+        for i, p in enumerate(self.pics):
+            m, s, _, _, k = self.cams[i]
+            w, h = p["size"]
+            g = k / s
+            for ax, lines in p.get("axes", {}).items():
+                c = "xyz".index(ax)
+                for q in lines:
+                    x1, y1, x2, y2 = q
+                    long = math.hypot(x2 - x1, y2 - y1)
+                    if long < 8:
+                        continue
+                    x, y = (x1 + x2) / 2 - w / 2, h / 2 - (y1 + y2) / 2
+                    ex, ey = m[0][c] - x * g * m[2][c], m[1][c] - y * g * m[2][c]
+                    n = math.hypot(ex, ey) or 1e-9
+                    turn = math.degrees(math.acos(max(-1.0, min(1.0, (ex * (x2 - x1) - ey * (y2 - y1)) / n / long))))
+                    out.append((turn, i, ax, list(q)))
+        return sorted(out, key=lambda t: -t[0])
+
+    def bad(self, i):
+        """Why the camera of this picture is not good enough to compare through it, or nothing"""
+        big = max(self.pics[i]["size"])
+        far = sorted(e for e, j, _ in self.errors if j == i)
+        why = []
+        if far and far[len(far) // 2] > max(6.0, big * .012):
+            why.append(f"half of its marks are more than {far[len(far) // 2]:.0f} pixels away")
+        if far and far[-1] > max(20.0, big * .045):
+            why.append(f"one mark is {far[-1]:.0f} pixels away")
+        return ", ".join(why)
+
     def weak(self):
         """No edges, no flat drawing and few known points: another camera may fit just as well, and the margins do not show it"""
         full = sum(1 for n in self.names if None not in self.known.get(n, (None,) * 3))

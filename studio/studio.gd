@@ -436,7 +436,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 		var k: Material = o.get_active_material(0) if o is MeshInstance3D else null
 		if fill < box.get_volume() * -.05 and not (k is BaseMaterial3D and k.cull_mode != BaseMaterial3D.CULL_BACK):
 			see.bad += 1
-			lines.append("FIX: the faces around %s look inwards (%s). Reverse the order of their corners" % [_v(c), o.name])
+			lines.append("FIX: the faces around %s look inwards (%s). Reverse the order of their corners, or its Basis is mirrored (negative determinant): swap one of its axes" % [_v(c), o.name])
 	if facts.has("size"):
 		var want := Vector3(facts.size[0], facts.size[1], facts.size[2]) if facts.size is Array else facts.size as Vector3
 		var off := []

@@ -322,7 +322,7 @@ def solve(args, project):
     for i, p in enumerate(pics):
         yaw, up = cameras.angles(s.cams[i])
         cam = cameras.save(s.cams[i], p["size"])
-        lines.append(f"{p['path'].name}: camera {abs(yaw):.0f} degrees to the {'left' if yaw > 0 else 'right'} of the thing, {up:.0f} from above, " + ("flat" if cam["flat"] else f"lens of {cam['fov']:.0f} degrees") + f" (within {min(99, s.turned[i]):.1f} degrees)")
+        lines.append(f"{p['path'].name}: camera {abs(yaw):.0f} degrees to the {'left' if yaw > 0 else 'right'} of the thing, {up:.0f} from above, " + ("without perspective" if cam["flat"] else f"lens of {cam['fov']:.0f} degrees") + f" (within {min(99, s.turned[i]):.1f} degrees)")
         if s.turned[i] > 6:
             lines.append("  NOT FIXED: give more edges of each axis, or more points")
         if i in s.other:
@@ -332,7 +332,7 @@ def solve(args, project):
         found = {n: at(s.points[n][0]) for n in p["points"] if n in s.points}
         zero, long = at([0, 0, 0]), s.big * .35
         cross = [[*zero, *at(q), c] for q, c in (([long, 0, 0], "#ff5050"), ([0, long, 0], "#60ff60"), ([0, 0, long], "#5090ff"))]
-        keep = {"points": p["points"], "axes": p["axes"], "view": p["view"], "known": known, "mirror": pairs, "with": [str(q["path"]) for q in pics if q is not p], "cam": cam, "found": found, "lines": cross}
+        keep = {"points": p["points"], "axes": p["axes"], "view": p["view"], "known": known, "mirror": pairs, "with": [str(q["path"]) for q in pics if q is not p], "cam": cam, "found": found, "lines": cross, "bad": s.bad(i)}
         d = drawer(p["path"])
         d.parent.mkdir(parents=True, exist_ok=True)
         d.write_text(json.dumps(keep), encoding="utf-8")
@@ -347,8 +347,16 @@ def solve(args, project):
     worst = [e for e in s.errors if e[0] > max(5.0, 3 * s.typical)][:6]
     for e, i, n in worst:
         lines.append(f"  LOOK AGAIN: '{n}' in {pics[i]['path'].name} is {e:.0f} pixels from where the rest puts it: a wrong mark, another corner, or pictures that do not agree")
+    for turn, i, ax, q in [e for e in s.edges() if e[0] > 8][:5]:
+        lines.append(f"  LOOK AGAIN: the edge {q} in {pics[i]['path'].name}, marked as {ax}, " + ("runs the other way: give first its end with the smaller coordinate" if turn > 150 else f"is turned {turn:.0f} degrees from where {ax} runs. Is it really parallel to that axis? The slope of a roof, a brace or a ramp is not"))
+    full = [k for k in whole if k in names]
+    if any(s.bad(i) for i in range(len(pics))):
+        lines.insert(0, "THE CAMERA IS WRONG, and compare will not use it: " + "; ".join(f"{p['path'].name}: {s.bad(i)}" for i, p in enumerate(pics) if s.bad(i)))
+        if len(full) > 3:
+            lines.insert(1, f"  You gave the complete place of {len(full)} points ({', '.join(full[:8])}). Each one is taken as the truth: if they are guesses, they bend the camera. Leave only the two or three that you are sure of (put null in the others) and read here where the rest are")
+        lines.insert(2 if len(full) > 3 else 1, "  Correct what LOOK AGAIN says, and call again. fresh: true forgets the earlier marks")
     loose = []
-    lines.append("Points in metres, x to the left of the thing, y up, z to its front:")
+    lines.append("Points in metres, x to the left of the thing (seen from its front, the right of the picture), y up, z to its front:")
     for n, (q, m) in s.points.items():
         if n not in names:
             continue
@@ -527,10 +535,13 @@ class Server:
                 if any("cam" in k for k in kept):
                     if not all("cam" in k for k in kept):
                         raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use camera on it, or leave it out")
+                    wrong = [f"{p.name}: {k['bad']}" for p, k in zip(paths, kept) if k.get("bad")]
+                    if wrong:
+                        raise Trouble("The camera found for this picture is wrong, and through it every number would lie: " + "; ".join(wrong) + ". Correct its marks with camera (its answer says LOOK AGAIN where), or give view for a flat picture")
                     args["refs"] = [{"path": str(p), "cam": k["cam"], "zone": zone} for p, k in zip(paths, kept)]
                     name = "match"
                 elif len(paths) > 1 or zone:
-                    raise Trouble("Use camera on the pictures first: without it there is only the outline of one picture, from a view")
+                    raise Trouble("zone and several references need the camera of each picture: use camera on them first. Without it there is only the outline of one whole picture, from a view (crop leaves things out)")
         say = args.pop("say", "")
         if name == "camera":
             name = "look"
