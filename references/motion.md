@@ -1,4 +1,4 @@
-# Motion: weight, character and impact
+# Motion: weight, character, impact and face
 
 For characters on `rig.gd`. Joints first (guide `joints`); this is what they do with them.
 
@@ -88,7 +88,25 @@ Feel.squash(body, .09)           # when landing
 
 Use the stop and one or two more, not all. Push the one who is hit from the game, or arms go through bodies. For the trail of a weapon, Godot 4.8 brings `Trail3D` (not tried here).
 
-## 7. Check it
+## 7. The face
+
+`Rig.face()` takes eyes, brows and mouth as one mesh, plus the same mesh in other positions. `face.gd` blinks and changes expression.
+
+```gdscript
+var looks := {"blink": features({"lid": 1.0}), "smile": features({"corner": .6}), "angry": features({"inner": -.5})}
+r.face("Head", features({}), looks, {"happy": 1.0}, {"punch": "angry", "wave": "smile"})
+body.get_node("Face").express("smile", 2.0)
+```
+
+- Draw all of them with one function and other numbers. The points must match one by one, so never let a piece disappear: leave it thin.
+- No eyelid is needed: the top of the eye comes down with its lash, and the skin behind shows.
+- Curve of a shut eye: downwards it blinks, upwards it laughs, straight it hurts. With one curve for all, every blink looks like a laugh.
+- Brows say more than the mouth. Both inner ends down: anger. Up, with the outer ends down: sadness. All high: surprise.
+- Blink: .06 s to shut, .03 still, .11 to open, every 2 to 5 seconds and never at an even pace.
+- `closed` says how shut each expression leaves the eyes, so that a blink does not shut them twice.
+- Keep the face that was approved as the base, and compare it with the old one pixel by pixel. It costs one more mesh.
+
+## 8. Check it
 
 1. `show(..., clip: NAME)` with each one, from the left and from the front. It measures sinking, speed and weight.
 2. Film it at play speed. Six pictures do not show a head that looks away during the blow, or an effect that falls two frames early.

@@ -12,6 +12,13 @@ func add(bone: String, mesh: Mesh, name := "") -> void:
 	assert(bones.has(bone), "No such bone: " + bone)
 	parts.append([bone, mesh, name if name else bone])
 
+## Eyes, brows and mouth, drawn on the head as one mesh of their own. `shapes`: {"blink": mesh, "smile": mesh...}: the same drawing with its points
+## in another place, so build them all with the same function and only other numbers. `closed` and `during`: see face.gd
+func face(bone: String, mesh: Mesh, shapes: Dictionary, closed := {}, during := {}) -> void:
+	for k: String in shapes: assert(shapes[k].surface_get_array_len(0) == mesh.surface_get_array_len(0), "The expression '%s' has other points than the face" % k)
+	_look = [bone, mesh, shapes, closed, during]
+var _look := []
+
 ## Side view of a limb end that turns without opening: a disc around the joint. Both halves of an elbow or a knee end in one, with the same
 ## radius and one a little narrower. [[z, y], ...] around (z, y); sides: 8 for boxes, more for smooth shapes
 static func disc(z: float, y: float, r: float, sides := 8) -> Array:
@@ -55,6 +62,37 @@ func build(look: Material, joined := false) -> Node3D:
 		if joined: all.append_from(m, 0, Transform3D())
 		else: _wear(sk, m, skin, look, p[2])
 	if joined: _wear(sk, all.commit(), skin, look, "body")
+	if _look:
+		var m := ArrayMesh.new()
+		m.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+		var others: Array[Array] = []
+		for k: String in _look[2]:
+			m.add_blend_shape(k)
+			var o: Array = _look[2][k].surface_get_arrays(0)
+			var only := []
+			only.resize(Mesh.ARRAY_MAX)
+			only[Mesh.ARRAY_VERTEX] = o[Mesh.ARRAY_VERTEX]
+			only[Mesh.ARRAY_NORMAL] = o[Mesh.ARRAY_NORMAL]
+			others.append(only)
+		var ar: Array = _look[1].surface_get_arrays(0)
+		var n: int = ar[Mesh.ARRAY_VERTEX].size()
+		var who := PackedInt32Array()
+		var much := PackedFloat32Array()
+		who.resize(n * 4)
+		much.resize(n * 4)
+		for i in n:
+			who[i * 4] = at[_look[0]]
+			much[i * 4] = 1.0
+		ar[Mesh.ARRAY_BONES] = who
+		ar[Mesh.ARRAY_WEIGHTS] = much
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar, others)
+		_wear(sk, m, skin, look, "features")
+		var f: Node = load("res://voxel_forge/face.gd").new()      # only who has a face needs that file
+		f.name = "Face"
+		f.mesh = sk.get_node("features")
+		f.closed = _look[3]
+		f.during = _look[4]
+		body.add_child(f)
 	var play := AnimationPlayer.new()
 	play.name = "AnimationPlayer"
 	body.add_child(play)

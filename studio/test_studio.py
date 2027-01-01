@@ -33,6 +33,56 @@ INSIDE_OUT = """var t := SurfaceTool.new()
 	for v in f: t.add_vertex(v)
 	o.mesh = t.commit()"""
 
+FACE = """extends SceneTree
+const Rig := preload("res://voxel_forge/rig.gd")
+func lid(y: float) -> Mesh:
+	var t := SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v: Vector3 in [Vector3(-.1, 1, .1), Vector3(0, y, .1), Vector3(.1, 1, .1)]:
+		t.set_normal(Vector3.BACK)
+		t.set_color(Color.RED)
+		t.add_vertex(v)
+	return t.commit()
+func _init() -> void: run.call_deferred()
+func run() -> void:
+	seed(3)
+	var r := Rig.new({"Hips": ["", Vector3(0, .5, 0)], "Head": ["Hips", Vector3(0, .9, 0)]})
+	r.moves = ["idle"]
+	r.add("Head", BoxMesh.new())
+	r.face("Head", lid(1.1), {"blink": lid(1.01), "laugh": lid(1.02)}, {"laugh": 1.0}, {"idle": "laugh"})
+	var b := r.build(StandardMaterial3D.new(), true)
+	root.add_child(b)
+	await process_frame
+	var f := b.get_node("Face")
+	f.set_process(false)
+	b.get_node("AnimationPlayer").stop()
+	var n := 0
+	var deep := 0.0
+	var long := 0.0
+	var now := 0.0
+	for i in 60 * 40:
+		f._process(1.0 / 60)
+		var v: float = f.mesh.get_blend_shape_value(0)
+		if v > 0.0 and now == 0.0: n += 1
+		now = now + 1.0 / 60 if v > 0.0 else 0.0
+		deep = maxf(deep, v)
+		long = maxf(long, now)
+	f.express("laugh", 1.0)
+	var shut := 0.0
+	for i in 30: f._process(1.0 / 60)
+	var laugh: float = f.mesh.get_blend_shape_value(1)
+	f.blink()
+	for i in 12:
+		f._process(1.0 / 60)
+		shut = maxf(shut, f.mesh.get_blend_shape_value(0) + f.mesh.get_blend_shape_value(1))
+	for i in 60: f._process(1.0 / 60)
+	var after: float = f.mesh.get_blend_shape_value(1)
+	b.get_node("AnimationPlayer").play("idle")
+	for i in 30: f._process(1.0 / 60)
+	print("FACE ", JSON.stringify({"blinks": n, "deepest": deep, "longest": long, "laugh": laugh, "after": after, "clip": f.mesh.get_blend_shape_value(1), "shut": shut}))
+	quit()
+"""
+
 
 class Studio(unittest.TestCase):
     @classmethod
@@ -374,6 +424,24 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
         self.assertIn("no weight", self.call_tool("show", target="mover.gd", piece="floats", clip="walk")[0])
         self.assertIn("a fast walk, not a run", self.call_tool("show", target="mover.gd", piece="floats", clip="run")[0])
         self.assertRegex(self.call_tool("show", target="mover.gd", piece="firm", clip="walk")[0], r"feet go at 0.8[4-8]")      # its own normal walk
+
+    def test_face(self):
+        """Blinks by itself, goes to an expression and back, follows the clip, and a shut eye does not shut twice."""
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "voxel_forge").mkdir()
+            (d / "project.godot").write_text("config_version=5\n")
+            for f in ("rig.gd", "face.gd"):
+                shutil.copy(HERE.parent / "project/voxel_forge" / f, d / "voxel_forge" / f)
+            (d / "t.gd").write_text(FACE)
+            r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=60)
+            self.assertNotIn("ERROR", r.stdout + r.stderr)
+            got = json.loads(re.search(r"FACE (.*)", r.stdout)[1])
+            self.assertTrue(6 <= got["blinks"] <= 30, got)
+            self.assertGreater(got["deepest"], .9)
+            self.assertLess(got["longest"], .3)
+            self.assertEqual((got["laugh"], got["after"], got["clip"]), (1, 0, 1), got)
+            self.assertLessEqual(got["shut"], 1.001)
 
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
