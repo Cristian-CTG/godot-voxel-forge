@@ -10,6 +10,8 @@ var grain := 1.0           # .5 in the half cubes that fine() makes, for faces a
 var move := Vector3.ZERO
 var cells := {}      # Vector3i: Color. Alpha over 1 is light of its own
 var kin := {}        # the whole limb, in the halves that split() gives: a cut is not an edge, and must not shine like one
+## How each colour gets old, for worn.gdshader: {Color: [stains 0..7, difference of tone between cubes 0..3, rust or only dirt]}. It is drawn by the shader: it costs no triangles
+var wear := {}
 var drawn := {}      # side: {Vector3i: Color}, what is painted on one face only
 func _init(s: float) -> void: size = s
 func put(p: Vector3i, c: Color) -> void: cells[p] = c
@@ -17,6 +19,7 @@ func put(p: Vector3i, c: Color) -> void: cells[p] = c
 func fine() -> RefCounted:
 	var out: RefCounted = get_script().new(size * .5)
 	out.grain = grain * .5
+	out.wear = wear
 	out.move = Vector3(.5, 0, .5)
 	for p: Vector3i in cells: for i in 8: out.cells[Vector3i(p.x * 2 - 1 + (i & 1), p.y * 2 + ((i >> 1) & 1), p.z * 2 - 1 + (i >> 2))] = cells[p]
 	return out
@@ -70,6 +73,7 @@ func part(keep: Callable) -> RefCounted:
 	var out: RefCounted = get_script().new(size)
 	out.grain = grain
 	out.move = move
+	out.wear = wear
 	out.drawn = drawn
 	for p: Vector3i in cells: if keep.call(p): out.cells[p] = cells[p]
 	return out
@@ -115,6 +119,7 @@ func split(mine: Callable, joint: Vector3, r: float) -> Array:
 	var all := kin.merged(cells)
 	for o: RefCounted in out:
 		o.drawn = drawn
+		o.wear = wear
 		o.kin = all
 		o.grain = grain
 		o.move = move
@@ -143,6 +148,7 @@ func _mesh() -> ArrayMesh:
 			var c: Color = _ink.get(p, cells[p])
 			var up := _step(p, v, n)
 			var down := _step(p, -v, n)
+			_walls = Vector2i(_wall(p, -v, n), _wall(p, v, n))
 			var a := p      # the longest row of equal faces
 			while _same(a, -u, n, v, c, up, down): a -= u
 			var b := p
@@ -155,7 +161,7 @@ func _mesh() -> ArrayMesh:
 				if q == b: break
 				q += u
 			var edges := (1 if _step(a, -u, n) else 0) + (2 if _step(b, u, n) else 0) + (4 if down else 0) + (8 if up else 0) + (16 if c.a > 1.0 else 0)
-			rows[a] = [long, c, edges]
+			rows[a] = [long, c, edges, Vector2i(_wall(a, -u, n) + 2 * _wall(b, u, n), _walls.x + 2 * _walls.y)]
 		for a: Vector3i in rows.keys():      # and equal rows, one over the other
 			if not rows.has(a) or (rows.has(a - v) and _over(rows[a - v], rows[a])): continue
 			var q: Array = rows[a]
@@ -165,17 +171,23 @@ func _mesh() -> ArrayMesh:
 				last = rows[a + v * high]
 				rows.erase(a + v * high)
 				high += 1
-			_face(t, a, n, u, v, q[0], high, Color(q[1].r, q[1].g, q[1].b).srgb_to_linear(), (q[2] & 23) | (last[2] & 8))
+			_face(t, a, n, u, v, q[0], high, Color(q[1].r, q[1].g, q[1].b).srgb_to_linear(), (q[2] & 23) | (last[2] & 8), _old(q[1]), Vector2i(q[3].x, (q[3].y & 1) | (last[3].y & 2)))
 	return t.commit()
-static func _over(low: Array, up: Array) -> bool: return low[0] == up[0] and low[1] == up[1] and not (low[2] & 8) and not (up[2] & 4) and (low[2] & 19) == (up[2] & 19)
+## A corner: another cube rises from that side of the face. With `wear`, the shader darkens it
+var _walls := Vector2i.ZERO
+func _wall(p: Vector3i, d: Vector3i, n: Vector3i) -> int: return int(not wear.is_empty() and cells.has(p + d + n))
+func _old(c: Color) -> int:
+	var w: Array = wear.get(c, [])
+	return clampi(w[0], 0, 7) + clampi(w[1], 0, 3) * 8 + (32 if w[2] else 0) if w else 0
+static func _over(low: Array, up: Array) -> bool: return low[0] == up[0] and low[1] == up[1] and not (low[2] & 8) and not (up[2] & 4) and (low[2] & 19) == (up[2] & 19) and low[3].x == up[3].x
 func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool:
 	if cells.has(p + d + n): return true
 	if cells.has(p + d): return kin.has(p + d + n) and not kin.has(p + n)
 	return not kin.has(p + d) or kin.has(p + d + n) or kin.has(p + n)
 func _same(p: Vector3i, d: Vector3i, n: Vector3i, v: Vector3i, c: Color, up: bool, down: bool) -> bool:
 	# seen from both: at a cut, one cell may end where the other goes on, and a row that joins only one way is drawn twice
-	return cells.has(p + d) and not _step(p, d, n) and not _step(p + d, -d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
-func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int) -> void:
+	return cells.has(p + d) and not _step(p, d, n) and not _step(p + d, -d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down and (wear.is_empty() or _walls == Vector2i(_wall(p + d, -v, n), _wall(p + d, v, n)))
+func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int, old := 0, walls := Vector2i.ZERO) -> void:
 	var o := Vector3(a) + move + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
 	var l := Vector3(u) * long
 	var h := Vector3(v) * high
@@ -183,10 +195,10 @@ func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, l
 	var uv := [Vector2(0, 0), Vector2(long, 0), Vector2(long, high), Vector2(0, high)]
 	c.a = edges / 31.0
 	# whole numbers for the shader: size and side of the face, and where it is with the body at rest
-	var pack := Vector2(long + high * 128 + DIRS.find(n) * 16384 + (131072 if grain < 1.0 else 0), (a.x + 128) + (a.y + 64) * 256 + (a.z + 128) * 65536)
+	var pack := Vector2(long + high * 128 + DIRS.find(n) * 16384 + (131072 if grain < 1.0 else 0) + old * 262144, (a.x + 128) + (a.y + 64) * 256 + (a.z + 128) * 65536)
 	for i: int in [0, 2, 1, 0, 3, 2] if Vector3(u).cross(Vector3(v)).dot(Vector3(n)) > 0 else [0, 1, 2, 0, 2, 3]:
 		t.set_normal(Vector3(n))
 		t.set_color(c)
-		t.set_uv(uv[i])
+		t.set_uv(uv[i] + Vector2(walls) * 256.0)
 		t.set_uv2(pack)
 		t.add_vertex(w[i] * size)

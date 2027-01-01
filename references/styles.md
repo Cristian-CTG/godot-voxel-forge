@@ -49,3 +49,19 @@ Seen in [How AAA Studios Texture Huge Worlds, Class Creatives](https://youtu.be/
 - **One grain.** One size of cube for everything, and half of it for small details. `show` measures it, also in joined, scaled and skinned meshes, and says `uneven detail` when a part or a piece of the set has another one. With textures it compares pixels per metre. If it is on purpose, put `"mixed": true` in the facts of the piece.
 - **A cause for every detail.** How it opens, what holds it, where its cable goes.
 - Work from a reference: `reference` puts the image next to your piece.
+
+## Worn cubes: cloth, leather, rust and dirt
+
+A sheet with stains and a tone for each cube tempts to paint cube by cube. Do not: each spot of colour breaks the faces, and the triangles multiply. `worn.gdshader` draws them.
+
+```gdscript
+var c := Cubes.new(.017).fine()
+c.wear = {CLOTH: [4, 1, false], LEATHER: [1, 2, true], SKIN: [0, 0, false]}      # colour: [stains 0..7, tone between cubes 0..3, rust or only dirt]
+material.shader = preload("res://voxel_forge/worn.gdshader")
+```
+
+- Give `wear` before `mesh()`. Every colour of the piece by its name: what is not in the list stays clean.
+- Skin and lamps clean, or they look ill. Cloth 3 or 4, leather 1 or 2, rubber only tone.
+- It also darkens the corners where another cube rises (`corner`). Without it, a character of one colour looks flat.
+- Parts that lie over others (goggles, straps, scarf) go a quarter of a cube aside: no two faces share a plane, and nothing flickers.
+- In your scene, `directional_shadow_max_distance` of 100 m leaves small steps without shadow. For a close view, 6 to 12 m.

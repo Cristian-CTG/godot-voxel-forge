@@ -21,7 +21,7 @@ void vertex() {
 	int a = int(UV2.x + .5);
 	int b = int(UV2.y + .5);
 	int d = (a >> 14) & 7;
-	float g = (a >> 17) > 0 ? .5 : 1.0;
+	float g = ((a >> 17) & 1) > 0 ? .5 : 1.0;
 	full = vec2(float(a & 127), float((a >> 7) & 127)) * g;
 	p = boxed ? COLOR.rg * full : UV * g;
 	an = vec3(d == 0 ? 1.0 : d == 1 ? -1.0 : 0.0, d == 2 ? 1.0 : d == 3 ? -1.0 : 0.0, d == 4 ? 1.0 : d == 5 ? -1.0 : 0.0);

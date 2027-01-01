@@ -508,7 +508,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 			see.bad += 1
 			lines.append("FIX: size: " + "; ".join(off))
 	see.named = _named(see)
-	for w: String in ([] if see.parts.size() == 1 and see.parts[0][0] is MeshInstance3D and see.parts[0][0].skin else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
+	for w: String in ([] if _joined(see) else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
 		see.bad += 1
 		lines.append("FIX: the part '%s' is in the brief and not in the piece. Names of the nodes with a mesh count, by their start%s" % [w, "; '%s' exists, but it only groups others" % w if (see.root as Node).find_children(w + "*", "Node3D", true, false).any(func(o: Node) -> bool: return not o is GeometryInstance3D) else ""])
 	if facts.get("mirror", false):
@@ -2604,6 +2604,10 @@ func _gait(n: Node3D, play: AnimationPlayer, clip: String, lines: Array) -> void
 			var down: float = both.find(both.min()) / (MANY * .5)
 			if down < .08 or down > .45: lines.append("Note: no weight: the body is lowest at %d %% of the step, and it should be between 15 and 35 %%, just after the heel lands, when the knee gives" % roundi(down * 100))
 		return
+## The version for the game: one mesh on its skeleton, and perhaps a face that moves. Its parts have no names any more
+func _joined(see: Dictionary) -> bool:
+	var rest: Array = see.parts.filter(func(p: Array) -> bool: return not (p[0] is MeshInstance3D and p[0].name == "features" and p[0].mesh.get_blend_shape_count() > 0))
+	return rest.size() == 1 and rest[0][0] is MeshInstance3D and rest[0][0].skin != null
 const BENDS := [["LowerArm", Vector3(-95, 0, 0), "elbow"], ["LowerLeg", Vector3(95, 0, 0), "knee"], ["UpperArm", Vector3(-90, 0, 0), "shoulder, forward"], ["UpperArm", Vector3(0, 0, 80), "shoulder, to the side"], ["UpperLeg", Vector3(-75, 0, 0), "hip"], ["Head", Vector3(25, 35, 0), "neck"]]
 ## Bends each joint as far as it will go in a game, and looks for daylight in it
 func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) -> Array:
@@ -2632,7 +2636,10 @@ func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) 
 			var was := _measure(n)
 			var c := (sk.global_transform * sk.get_bone_global_pose(b)).origin
 			var before := _filled(was, c, INF)
-			sk.set_bone_pose_rotation(b, Quaternion.from_euler(turn * PI / 180.0))
+			var bent := Quaternion.from_euler(turn * PI / 180.0)
+			sk.set_bone_pose_rotation(b, sk.get_bone_rest(b).basis.get_rotation_quaternion() * bent)      # from how it stands
+			var follow: Dictionary = sk.get_meta("follow", {})
+			for f: String in follow: if follow[f][0] == side + q[0]: sk.set_bone_pose_rotation(sk.find_bone(f), Quaternion.IDENTITY.slerp(bent, follow[f][1]))
 			sk.force_update_all_bone_transforms()
 			await process_frame
 			var now := _measure(n)

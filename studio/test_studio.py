@@ -33,6 +33,49 @@ INSIDE_OUT = """var t := SurfaceTool.new()
 	for v in f: t.add_vertex(v)
 	o.mesh = t.commit()"""
 
+STANDS = """extends SceneTree
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const Rig := preload("res://voxel_forge/rig.gd")
+func area(m: Mesh) -> float:
+	var f := m.get_faces()
+	var a := 0.0
+	for i in range(0, f.size(), 3): a += (f[i + 1] - f[i]).cross(f[i + 2] - f[i]).length() * .5
+	return a
+func _init() -> void:
+	print("ANIMALS load ", load("res://voxel_forge/beast.gd").can_instantiate())      # they extend rig.gd: a repeated name breaks them
+	var m := []
+	for w: Dictionary in [{}, {Color.RED: [4, 2, true]}]:
+		var c := Cubes.new(.1)
+		c.wear = w
+		c.box(Vector3i(-2, 0, -2), Vector3i(2, 1, 2), Color.RED)
+		c.box(Vector3i(0, 2, 0), Vector3i(0, 4, 0), Color.RED)
+		m.append(c.mesh())
+	var big := func(k: int) -> bool: return Array(m[k].surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]).all(func(v: Vector2) -> bool: return v.x >= 262144.0)
+	var plain := Array(m[0].surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]).all(func(v: Vector2) -> bool: return v.x < 256.0 and v.y < 256.0)
+	print("WEAR same shape ", is_equal_approx(area(m[0]), area(m[1])), ", marked ", big.call(1), ", plain untouched ", plain and not big.call(0))
+	var r := Rig.new({"Hips": ["", Vector3(0, 1, 0)], "Spine": ["Hips", Vector3(0, 1.1, 0)], "LeftUpperArm": ["Spine", Vector3(.2, 1.5, 0)], "LeftLowerArm": ["LeftUpperArm", Vector3(.2, 1.2, 0)], "LeftPad": ["LeftUpperArm", Vector3(.2, 1.2, 0)]})
+	r.stand = {"LeftUpperArm": Vector3(0, 0, PI / 2)}      # drawn straight down, and it stands open
+	r.follow = {"LeftPad": ["LeftLowerArm", .5]}
+	r.moves = ["crouch"]
+	var b := BoxMesh.new()
+	b.size = Vector3(.02, .02, .02)
+	r.add("LeftLowerArm", _put(b, Vector3(.2, 1.0, 0)), "forearm")
+	var n := r.build(null)
+	root.add_child(n)
+	var sk: Skeleton3D = n.get_node("Skeleton3D")
+	var at: Vector3 = sk.get_node("forearm").mesh.get_aabb().get_center()
+	var a: Animation = n.get_node("AnimationPlayer").get_animation("crouch")
+	var t := a.find_track("Skeleton3D:LeftUpperArm", Animation.TYPE_ROTATION_3D)
+	print("STAND mesh %.2f clip %.2f" % [at.distance_to(Vector3(.7, 1.5, 0)), a.rotation_track_interpolate(t, 0.0).angle_to(Quaternion(Vector3.BACK, PI / 2))])
+	var half := a.rotation_track_interpolate(a.find_track("Skeleton3D:LeftPad", Animation.TYPE_ROTATION_3D), 1.2).get_angle()
+	print("FOLLOW half %.2f" % (half / a.rotation_track_interpolate(a.find_track("Skeleton3D:LeftLowerArm", Animation.TYPE_ROTATION_3D), 1.2).get_angle()))
+	n.free()
+	quit()
+func _put(m: Mesh, p: Vector3) -> Mesh:
+	var s := SurfaceTool.new()
+	s.append_from(m, 0, Transform3D(Basis(), p))
+	return s.commit()
+"""
 TWICE = """extends SceneTree
 const Cubes := preload("res://cubes.gd")
 func _init() -> void:
@@ -793,6 +836,17 @@ static func make(_k: String, _s: String) -> Node3D:
             r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=90)
             self.assertNotIn("ERROR", r.stdout + r.stderr)
             self.assertIn("TWICE 0 of 80", r.stdout)
+
+    def test_wear_stand_and_follow(self):
+        """Wear costs nothing to who does not use it; a character stands as told, and its movements start there."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "project.godot").write_text("config_version=5\n")
+            shutil.copytree(HERE.parent / "project/voxel_forge", Path(tmp) / "voxel_forge")
+            (Path(tmp) / "t.gd").write_text(STANDS)
+            r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=90)
+            self.assertNotIn("ERROR", r.stdout + r.stderr)
+            for what in ("ANIMALS load true", "WEAR same shape true, marked true, plain untouched true", "STAND mesh 0.00 clip 0.05", "FOLLOW half 0.50"):
+                self.assertIn(what, r.stdout)
 
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")
