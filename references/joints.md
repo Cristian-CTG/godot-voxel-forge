@@ -55,7 +55,7 @@ return r.build(material, state == "game")      # true: one single mesh, for the 
 
 - Bone names are those of `SkeletonProfileHumanoid`: `LeftUpperArm`, `LeftLowerArm`, `LeftHand`, `LeftUpperLeg`, `LeftLowerLeg`, `LeftFoot`...
 - It faces +z and its left is +x. Around x, negative brings an arm or a thigh forward and positive folds a knee.
-- It comes with `idle`, `walk`, `wave` and `crouch`. The legs are solved so the foot stays on the ground.
+- It comes with `idle`, `walk`, `wave` and `crouch`, and on request `run`, `jump`, `punch`, `hurt` and walks with character: guide `motion`. The legs are solved so the foot stays on the ground.
 - Whoever moves the node must use `speed`, or the feet slide.
 - Full example: `demo/robot.gd`.
 
@@ -68,7 +68,7 @@ return r.build(material, state == "game")      # true: one single mesh, for the 
 ## Limits
 
 - `view: "joints"` measures holes, not parts that go through each other.
-- The ready movements are simple and the same for everyone. Animations from other files have not been tested.
+- Animations from other files have not been tested.
 - There are no fingers, no face and no cloth.
 
 ## Sources

@@ -325,6 +325,51 @@ static func make(k: String, _s: String) -> Node3D:
         text, _ = self.call_tool("show", target="family.gd")
         self.assertIn("cubes of 3.0 cm (2 of 4), and these not: lamp 1.1 cm.", text)
 
+    def test_motion(self):
+        """Every movement keeps the feet on the ground, goes at the speed it says and has its weight in place; an old floating walk is caught."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        (self.dir / "voxel_forge/rig.gd").write_text((HERE.parent / "project/voxel_forge/rig.gd").read_text())
+        (self.dir / "mover.gd").write_text("""extends RefCounted
+const Rig := preload("res://voxel_forge/rig.gd")
+const LIST := {"good": {"states": ["a"]}, "floats": {"states": ["a"]}}
+class Old extends Rig:
+	func pose(name: String, t: float) -> Dictionary:
+		var q := super(name, t)
+		q["_"].y = -.05 - .02 * cos(t * TAU * 2.0)
+		return q
+static func make(k: String, _s: String) -> Node3D:
+	var b := {"Hips": ["", Vector3(0, .8, 0)], "Spine": ["Hips", Vector3(0, .9, 0)], "Head": ["Spine", Vector3(0, 1.3, 0)], "Tail": ["Hips", Vector3(0, .8, -.1)]}
+	for s: String in ["Left", "Right"]:
+		var x := .1 if s == "Left" else -.1
+		b.merge({s + "UpperArm": ["Spine", Vector3(x * 2, 1.2, 0)], s + "LowerArm": [s + "UpperArm", Vector3(x * 2, .95, 0)], s + "UpperLeg": ["Hips", Vector3(x, .78, 0)], s + "LowerLeg": [s + "UpperLeg", Vector3(x, .44, .01)], s + "Foot": [s + "LowerLeg", Vector3(x, .09, 0)]})
+	var r: Rig = Old.new(b) if k == "floats" else Rig.new(b)
+	r.moves = ["walk", "walk_tired", "walk_heavy", "run", "jump", "punch", "hurt"]
+	r.loose = {"Tail": [Vector3(0, -.3, -.1), 2.0, .3, .4]}
+	for s: String in ["Left", "Right"]:
+		var x := .1 if s == "Left" else -.1
+		_part(r, s + "Foot", Vector3(.1, .1, .28), Vector3(x, .05, .05))
+		_part(r, s + "UpperLeg", Vector3(.1, .34, .1), Vector3(x, .61, 0))
+		_part(r, s + "LowerLeg", Vector3(.09, .34, .09), Vector3(x, .27, 0))
+	_part(r, "Spine", Vector3(.3, .5, .2), Vector3(0, 1.05, 0))
+	_part(r, "Tail", Vector3(.04, .3, .04), Vector3(0, .65, -.15))
+	return r.build(StandardMaterial3D.new())
+static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
+	var m := BoxMesh.new()
+	m.size = s
+	var t := SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	t.append_from(m, 0, Transform3D(Basis(), at))
+	r.add(b, t.commit())
+""")
+        for clip, speed in (("walk", "0.7[3-7]"), ("walk_tired", "0.2[7-9]"), ("walk_heavy", "0.4[7-9]|0.5[01]"), ("run", "2.0|1.9"), ("jump", ""), ("punch", ""), ("hurt", "")):
+            text, _ = self.call_tool("show", target="mover.gd", piece="good", clip=clip)
+            self.assertNotIn("sinks", text, clip)
+            self.assertNotIn("slides", text, clip)
+            self.assertNotIn("no weight", text, clip)
+            if speed:
+                self.assertRegex(text, r"feet go at (%s)" % speed)
+        self.assertIn("no weight", self.call_tool("show", target="mover.gd", piece="floats", clip="walk")[0])
+
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
         import studio

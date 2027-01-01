@@ -1,5 +1,5 @@
 extends "res://voxel_forge/rig.gd"
-## Animals of rigid parts, with any number of legs. Same skeleton and parts as rig.gd; what changes is how it moves.
+## Animals of rigid parts, with any number of legs. Same skeleton and parts as rig.gd; what changes is how it shifts.
 ##     var r := Beast.new(bones)          # the first bone is the body
 ##     r.leg(["LeftUpperArm", "LeftLowerArm", "LeftHand"], .25)                      # flat foot: hip, knee, ankle
 ##     r.leg(["LeftUpperLeg", "LeftLowerLeg", "LeftHock", "LeftFoot"], 0.0)          # on its toes or hoof: hip, knee, hock, toe
@@ -45,7 +45,7 @@ func clip(name: String) -> Animation:
 	a.length = stride() / (duty * speed) if name == "walk" else {"idle": 4.0, "rest": 5.0, "hide": 5.0}[name]
 	a.loop_mode = Animation.LOOP_LINEAR
 	var turns := {}
-	var moves := {}
+	var shifts := {}
 	for i in STEPS + 1:
 		var q := beast_pose(name, i / float(STEPS))
 		for b: String in bones:
@@ -53,10 +53,10 @@ func clip(name: String) -> Animation:
 				turns[b] = a.add_track(Animation.TYPE_ROTATION_3D)
 				a.track_set_path(turns[b], "Skeleton3D:" + b)
 				if b == bones.keys()[0] or pull.has(b):
-					moves[b] = a.add_track(Animation.TYPE_POSITION_3D)
-					a.track_set_path(moves[b], "Skeleton3D:" + b)
+					shifts[b] = a.add_track(Animation.TYPE_POSITION_3D)
+					a.track_set_path(shifts[b], "Skeleton3D:" + b)
 			a.rotation_track_insert_key(turns[b], a.length * i / STEPS, (q.turn as Dictionary).get(b, Quaternion.IDENTITY))
-			if moves.has(b): a.position_track_insert_key(moves[b], a.length * i / STEPS, _from(b) + (q.move as Dictionary).get(b, Vector3.ZERO))
+			if shifts.has(b): a.position_track_insert_key(shifts[b], a.length * i / STEPS, _from(b) + (q.move as Dictionary).get(b, Vector3.ZERO))
 	return a
 func _from(b: String) -> Vector3: return bones[b][1] - (bones[bones[b][0]][1] if bones[b][0] else Vector3.ZERO)
 

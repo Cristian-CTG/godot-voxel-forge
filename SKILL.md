@@ -45,6 +45,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Voxel hand tools | `carve.gd` and `bake.gd`. Same guide |
 | Voxel people | `figure.gd`. [references/characters.md](references/characters.md) |
 | Characters that move, any hard style | `rig.gd`. [references/joints.md](references/joints.md) |
+| Walks with character, actions, effects of a blow | `rig.gd`, `feel.gd`. [references/motion.md](references/motion.md) |
 | Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. [references/animals.md](references/animals.md) |
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |

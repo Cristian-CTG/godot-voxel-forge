@@ -2311,7 +2311,46 @@ func _photo_clip(n: Node3D, ask: Dictionary, one: Dictionary, lines: Array) -> A
 	lines.append("%s: %.2f s. Its lowest point goes from %.1f to %.1f cm" % [ask.clip, long, low.min() * 100.0, low.max() * 100.0])
 	if low.min() < -.015: lines.append("FIX: it sinks %.1f cm into the ground" % (low.min() * -100.0))
 	if low.min() > .015: lines.append("Note: it is never on the ground")
+	await _gait(n, play, ask.clip, lines)
 	return out
+## Of a walk or run on two feet: the speed its feet ask for, if they slide, and if the weight falls when it should
+func _gait(n: Node3D, play: AnimationPlayer, clip: String, lines: Array) -> void:
+	var a := play.get_animation(clip)
+	if a.loop_mode == Animation.LOOP_NONE or not (clip.to_lower().contains("walk") or clip.to_lower().contains("run")): return
+	for sk: Skeleton3D in n.find_children("*", "Skeleton3D", true, false):
+		var ids := ["LeftFoot", "RightFoot", "Hips"].map(func(b: String) -> int: return sk.find_bone(b))
+		if ids.has(-1): continue
+		const MANY := 48
+		var at := [[], [], []]
+		for i in MANY:
+			play.seek(a.length * i / MANY, true)
+			await process_frame
+			for j in 3: at[j].append((sk.global_transform * sk.get_bone_global_pose(ids[j])).origin)
+		var span: float = at[0].map(func(p: Vector3) -> float: return p.z).max() - at[0].map(func(p: Vector3) -> float: return p.z).min()
+		if span < .02: return      # it does not walk along z
+		var going := []      # speed of each foot while it goes back on the ground
+		for f in 2:
+			var ys: Array = at[f].map(func(p: Vector3) -> float: return p.y)
+			for i in MANY:
+				var p: Vector3 = at[f][i]
+				var q: Vector3 = at[f][(i + 1) % MANY]
+				if p.y < ys.min() + (ys.max() - ys.min()) * .06 and q.y < ys.min() + (ys.max() - ys.min()) * .06 and q.z < p.z: going.append((p.z - q.z) * MANY / a.length)
+		if going.size() < 6: return
+		going.sort()
+		var usual: float = going[going.size() / 2]
+		lines.append("Speed: its feet go at %.2f m/s. Whoever moves it must use that one, or they slide" % usual)
+		var bad := going.filter(func(v: float) -> bool: return absf(v - usual) > usual * .25).size()
+		if bad > going.size() * .25: lines.append("Note: the foot on the ground does not go back at an even pace (%.2f to %.2f m/s): it slides in every step" % [going[0], going[-1]])
+		if clip.to_lower().contains("run"): return
+		var land := 0      # the heel lands when that foot is furthest ahead
+		for i in MANY: if at[0][i].z > at[0][land].z: land = i
+		var both := []
+		for i in MANY / 2: both.append(at[2][(land + i) % MANY].y + at[2][(land + i + MANY / 2) % MANY].y)
+		if both.max() - both.min() < .004: lines.append("Note: the hips do not go up and down: it floats")
+		else:
+			var down: float = both.find(both.min()) / (MANY * .5)
+			if down < .08 or down > .45: lines.append("Note: no weight: the body is lowest at %d %% of the step, and it should be between 15 and 35 %%, just after the heel lands, when the knee gives" % roundi(down * 100))
+		return
 const BENDS := [["LowerArm", Vector3(-95, 0, 0), "elbow"], ["LowerLeg", Vector3(95, 0, 0), "knee"], ["UpperArm", Vector3(-90, 0, 0), "shoulder, forward"], ["UpperArm", Vector3(0, 0, 80), "shoulder, to the side"], ["UpperLeg", Vector3(-75, 0, 0), "hip"], ["Head", Vector3(25, 35, 0), "neck"]]
 ## Bends each joint as far as it will go in a game, and looks for daylight in it
 func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) -> Array:

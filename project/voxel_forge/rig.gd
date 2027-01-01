@@ -2,7 +2,7 @@ extends RefCounted
 ## A character of rigid parts on a standard skeleton: cubes and boxes never stretch, and it takes humanoid animations.
 ##     var r := Rig.new({"Hips": ["", Vector3(0, .5, 0)], "Spine": ["Hips", Vector3(0, .6, 0)], ...})      # bone: [parent, joint in metres, in the body as built]
 ##     r.add("LeftLowerArm", mesh, "forearm")      # the part, drawn where it goes with the character standing
-##     var body := r.build(material)               # Node3D with Skeleton3D and AnimationPlayer: idle, walk, wave, crouch
+##     var body := r.build(material)               # Node3D with Skeleton3D and AnimationPlayer: the movements of `moves`
 ## Use the names of SkeletonProfileHumanoid (Hips, Spine, Chest, Neck, Head, LeftUpperArm, LeftLowerArm, LeftHand, LeftUpperLeg, LeftLowerLeg, LeftFoot...).
 ## The left of the character is +x and it faces +z. Joints bend around x: negative brings an arm or a thigh forward, positive folds a knee.
 var bones: Dictionary
@@ -72,32 +72,98 @@ static func _wear(sk: Skeleton3D, m: Mesh, skin: Skin, look: Material, name: Str
 	o.skeleton = NodePath("..")
 
 # --- movements ----------------------------------------------------------------------------------------------------------
-const CLIPS := {"idle": 3.2, "walk": 0.0, "wave": 1.6, "crouch": 2.4}      # seconds. walk: from the length of the step
+const CLIPS := {"idle": 3.2, "walk": 0.0, "run": 0.0, "wave": 1.6, "crouch": 2.4, "jump": 0.0, "punch": .60, "hurt": .60}      # seconds. 0: it is calculated
+const ONCE := ["jump", "punch", "hurt"]      # the others repeat
 const STEPS := 24
-var speed := .75      # metres per second of walk, for whoever moves the node: at another one the feet slide
+func _steps(name: String) -> int: return 30 if name.get_slice("_", 0) in ONCE else STEPS      # in actions the exact instant of the blow must be there
+var moves := ["idle", "walk", "wave", "crouch"]      # which ones this character gets. A mood goes after the name: "walk_tired", "idle_firm"
+var speed := .75      # metres per second of walk, for whoever moves the node: at another one the feet slide. pace() gives that of each movement
+var hop := .30        # metres that "jump" goes up. 0 if the game moves the node
+## What hangs: {"Hair": [Vector3(0, -.3, 0), 2.2, .35, .5]}: from its joint to its tip, in metres; swings per second; damping (1: does not swing back);
+## and how far it may turn. It is calculated from the movement of the body, and comes late like a real one
+var loose := {}
+## The same walk with other numbers is another person. All are times the plain one, except lean and head (turns: + forward, down), low (bent legs) and elbow
+const PLAIN := {"pace": 1.0, "step": 1.0, "bounce": 1.0, "sway": 1.0, "lift": 1.0, "arms": 1.0, "twist": 1.0, "lean": 0.0, "head": 0.0, "low": 0.0, "elbow": 0.0}
+var moods := {
+	"firm": {"pace": 1.15, "step": 1.12, "bounce": .8, "sway": .6, "arms": 1.05, "twist": 1.25, "lean": -.05, "head": -.02, "elbow": .12},
+	"happy": {"pace": 1.15, "step": .95, "bounce": 2.0, "lift": 1.6, "arms": 1.5, "sway": 1.3, "lean": -.05, "head": -.07, "elbow": .25},
+	"tired": {"pace": .38, "step": .72, "bounce": .8, "lift": .45, "arms": .45, "sway": 1.8, "twist": .6, "lean": .20, "head": .22, "low": .02},
+	"sneak": {"pace": .55, "step": .9, "bounce": .35, "lift": 1.5, "arms": .35, "twist": .5, "lean": .30, "head": -.26, "low": .11, "elbow": .9},
+	"heavy": {"pace": .65, "step": .95, "bounce": 1.7, "sway": 3.2, "arms": .8, "twist": 1.5, "lean": .07, "head": .02, "low": .03}}
+func _mood(name: String) -> Dictionary: return PLAIN.merged(moods.get(name.get_slice("_", 1), {}), true)
+## Metres per second of a movement: the node must go at this one
+func pace(name: String) -> float:
+	return speed * _mood(name).pace * {"walk": 1.0, "run": 2.7}.get(name.get_slice("_", 0), 0.0)
 ## Half a step, in metres: what these legs reach without stretching
 func stride() -> float:
 	var a := _leg("Left")
 	return (a[3] + a[4]) * .27 if a else .1
-func clips() -> Array: return CLIPS.keys()
+func clips() -> Array: return moves
+func _long(name: String) -> float:
+	var k := name.get_slice("_", 0)
+	if k == "walk": return stride() * _mood(name).step * 4.0 / pace(name)
+	if k == "run": return stride() * 1.15 * _mood(name).step * 2.0 / RUN_FLOOR / pace(name)
+	if k == "jump": return JUMP[0] + JUMP[1] + 2.0 * sqrt(2.0 * hop / 9.8) if hop > 0.0 else JUMP[0] + JUMP[1] + .4
+	return CLIPS[k]
 func clip(name: String) -> Animation:
+	var k := name.get_slice("_", 0)
 	var a := Animation.new()
-	a.length = CLIPS[name] if CLIPS[name] > 0.0 else stride() * 4.0 / speed
-	a.loop_mode = Animation.LOOP_LINEAR
+	a.length = _long(name)
+	var n := _steps(name)
+	a.loop_mode = Animation.LOOP_NONE if k in ONCE else Animation.LOOP_LINEAR
+	a.set_meta("speed", pace(name))
+	var all := []
+	for i in n + 1: all.append(pose(name, i / float(n)))
+	if loose: _swing(all, a.length, pace(name), not k in ONCE)
 	var track := {}
-	for i in STEPS + 1:
-		var q := pose(name, i / float(STEPS))
+	for i in n + 1:
+		var q: Dictionary = all[i]
 		for b: String in q:
 			if not bones.has(b): continue
 			if not track.has(b):
 				track[b] = a.add_track(Animation.TYPE_ROTATION_3D)
 				a.track_set_path(track[b], "Skeleton3D:" + b)
-			a.rotation_track_insert_key(track[b], a.length * i / STEPS, Quaternion.from_euler(q[b]))
+			a.rotation_track_insert_key(track[b], a.length * i / n, q[b] if q[b] is Quaternion else Quaternion.from_euler(q[b]))
 		if not track.has("_"):
 			track["_"] = a.add_track(Animation.TYPE_POSITION_3D)
 			a.track_set_path(track["_"], "Skeleton3D:Hips")
-		a.position_track_insert_key(track["_"], a.length * i / STEPS, bones.Hips[1] + q.get("_", Vector3.ZERO))
+		a.position_track_insert_key(track["_"], a.length * i / n, bones.Hips[1] + q.get("_", Vector3.ZERO))
+	# moments for sounds, dust and blows: they travel with the clip, so changing its speed does not leave them behind
+	var when := {"walk": {"step_left": 0.0, "step_right": .5}, "run": {"step_left": 0.0, "step_right": .5}, "punch": {"hit": PUNCH_HIT}, "jump": {"off": JUMP[0] / a.length, "land": 1.0 - JUMP[1] / a.length}}
+	for m: String in when.get(k, {}): a.add_marker(m, when[k][m] * a.length)
 	return a
+## Hangs the loose bones from the movement already made: a weight on a spring that runs after its place. In a loop it goes round until it repeats
+func _swing(all: Array, long: float, ahead: float, again: bool) -> void:
+	var n := all.size() - 1
+	var rounds := 5 if again else 1
+	var dt := long / n / 8.0
+	for b: String in loose:
+		var tip: Vector3 = loose[b][0]
+		var w: float = TAU * loose[b][1]
+		var at := all.map(func(q: Dictionary) -> Transform3D: return _place(b, q))
+		var p: Vector3 = at[0] * tip
+		var v := Vector3.ZERO
+		if again: p.z -= 2.0 * loose[b][2] / w * ahead
+		for r in rounds: for i in n + 1:
+			if i or r == 0:
+				if i: for s in 8:
+					var goal: Vector3 = (at[i - 1] as Transform3D).interpolate_with(at[i], (s + 1) / 8.0) * tip
+					v += ((goal - p) * w * w - (v + Vector3(0, 0, ahead)) * 2.0 * loose[b][2] * w) * dt      # the air brakes it: walking leaves it behind
+					p += v * dt
+			if r < rounds - 1: continue
+			var to: Vector3 = (at[i] as Transform3D).affine_inverse() * p
+			var turn := Quaternion(tip.normalized(), to.normalized())
+			var much := turn.get_angle()
+			turn = Quaternion(turn.get_axis().normalized(), loose[b][3] * tanh(much / loose[b][3])) if much > .002 else Quaternion.IDENTITY      # soft limit
+			all[i][b] = turn
+	if again: for b: String in loose: all[n][b] = all[0][b]
+## Where a joint is in that pose, without its own turn
+func _place(b: String, q: Dictionary) -> Transform3D:
+	var up: String = bones[b][0]
+	if not up: return Transform3D(Basis(), bones[b][1] + q.get("_", Vector3.ZERO))
+	var t := _place(up, q)
+	var e: Variant = q.get(up, Vector3.ZERO)
+	return t * Transform3D(Basis(e) if e is Quaternion else Basis.from_euler(e), bones[b][1] - bones[up][1])
 ## Turns of each bone at that moment, 0..1, and "_": how much the hips move
 func pose(name: String, t: float) -> Dictionary:
 	var w := t * TAU
@@ -106,29 +172,52 @@ func pose(name: String, t: float) -> Dictionary:
 	var tall := 0.0
 	var leg := _leg("Left")
 	if leg: tall = leg[3] + leg[4]
-	match name:
+	var m := _mood(name)
+	match name.get_slice("_", 0):
 		"idle":
 			q["_"] = Vector3(0, -tall * (.012 + .008 * sin(w)), 0)
-			q.Spine = Vector3(.018 * sin(w), 0, .010 * sin(w))
-			q.Head = Vector3(-.02 * sin(w - .5), .10 * sin(w), 0)
+			q["_"].y -= tall * m.low
+			q.Spine = Vector3(.018 * sin(w) + m.lean, 0, .010 * sin(w))
+			q.Head = Vector3(-.02 * sin(w - .5) - m.lean * .6 + m.head, .10 * sin(w), 0)
 			for s: float in [1, -1]:
 				q[_side(s) + "UpperArm"] = Vector3(-.03 + .02 * sin(w - .4), 0, s * (.02 + .02 * sin(w)))
-				q[_side(s) + "LowerArm"] = Vector3(-.10 - .03 * sin(w - .7), 0, 0)
+				q[_side(s) + "LowerArm"] = Vector3(-.10 - .03 * sin(w - .7) - m.elbow, 0, 0)
 		"walk":
-			var reach := stride()
-			q["_"] = Vector3(tall * .02 * sin(w), -tall * (.055 - .022 * cos(w * 2.0 + PI)), 0)
+			var reach: float = stride() * m.step
+			# lowest just after the heel lands, when the knee gives, and highest after the legs cross: 1/8 later than contact and crossing. That is the weight
+			var low: float = .055 + .022 * m.bounce + m.low
+			q["_"] = Vector3(tall * .02 * m.sway * sin(w), -tall * (low - .022 * m.bounce * (1.0 - cos((t - .09) * TAU * 2.0))), 0)
 			for s: float in [1, -1]:
 				var p := fposmod(t + (0.0 if s > 0 else .5), 1.0)
-				if p < .5: feet[_side(s)] = Vector3(0, 0, reach * (1.0 - p * 4.0))      # on the ground: goes back at an even pace
+				if p < .5: feet[_side(s)] = Vector3(-.30 * maxf(0.0, 1.0 - p / .07) * minf(1.0, m.lift), 0, reach * (1.0 - p * 4.0))      # lands on the heel, and goes back at an even pace
 				else:
 					var u := (p - .5) * 2.0
-					feet[_side(s)] = Vector3(.55 * sin(PI * minf(1.0, u * 1.6)) * (1.0 - u), tall * .17 * sin(PI * u), reach * -cos(PI * u))
-				var swing := -cos(TAU * p)      # each arm against its leg
-				q[_side(s) + "UpperArm"] = Vector3(-.42 * swing, 0, s * .04)
-				q[_side(s) + "LowerArm"] = Vector3(-.30 - .22 * swing, 0, 0)
-			q.Hips = Vector3(0, -.08 * cos(w), 0)
-			q.Spine = Vector3(.05, .16 * cos(w), -.02 * sin(w))
-			q.Head = Vector3(-.03, -.08 * cos(w), .02 * sin(w))
+					feet[_side(s)] = Vector3(.55 * sin(PI * minf(1.0, u * 1.6)) * (1.0 - u) - .30 * minf(1.0, m.lift) * smoothstep(.6, 1.0, u), tall * .17 * m.lift * sin(PI * u), reach * -cos(PI * u))
+				var swing := -cos(TAU * (p - .035))      # each arm against its leg, a little late; and the forearm later still
+				var late := -cos(TAU * (p - .10))
+				q[_side(s) + "UpperArm"] = Vector3(-.42 * swing * m.arms - m.lean * .5, 0, s * .04 * (1.0 + m.sway * .3))
+				q[_side(s) + "LowerArm"] = Vector3(-.30 - m.elbow - .22 * late * m.arms, 0, 0)
+			q.Hips = Vector3(0, -.08 * m.twist * cos(w), -.025 * m.sway * sin(w))
+			q.Spine = Vector3(.05 + m.lean + .02 * m.bounce * cos((t - .12) * TAU * 2.0), .16 * m.twist * cos(w - .15), .005 * m.sway * sin(w))
+			q.Head = Vector3(-.03 - m.lean * .6 + m.head - .015 * m.bounce * cos((t - .16) * TAU * 2.0), -.08 * m.twist * cos(w - .15), .02 * m.sway * sin(w))
+		"run":
+			var reach: float = stride() * 1.15 * m.step
+			q["_"] = Vector3(tall * .008 * m.sway * sin(w), -tall * (.085 + m.low + .035 * m.bounce * cos((t - RUN_FLOOR * .5) * TAU * 2.0)), 0)      # lowest with the foot under the body, highest with both in the air
+			for s: float in [1, -1]:
+				var p := fposmod(t + (0.0 if s > 0 else .5), 1.0)
+				if p < RUN_FLOOR: feet[_side(s)] = Vector3(0, 0, reach * (1.0 - p / RUN_FLOOR * 2.0))
+				else:
+					var u := (p - RUN_FLOOR) / (1.0 - RUN_FLOOR)
+					feet[_side(s)] = Vector3(.95 * sin(PI * minf(1.0, u * 1.35)) * (1.0 - u), tall * .30 * m.lift * sin(PI * pow(u, .8)), reach * -cos(PI * u))
+				var swing := -cos(TAU * (p - .03))
+				q[_side(s) + "UpperArm"] = Vector3(.10 - .75 * swing * m.arms, 0, s * .08)
+				q[_side(s) + "LowerArm"] = Vector3(-1.25 - .25 * -cos(TAU * (p - .09)) * m.arms, 0, 0)
+			q.Hips = Vector3(.05, -.12 * m.twist * cos(w), 0)
+			q.Spine = Vector3(.17 + m.lean, .26 * m.twist * cos(w - .12), 0)
+			q.Head = Vector3(-.14 - m.lean * .6 + m.head, -.14 * m.twist * cos(w - .12), 0)
+		"jump": _jump(t, tall, q, feet)
+		"punch": _keys(PUNCH, t * CLIPS.punch, tall, q, feet, true)
+		"hurt": _keys(HURT, t * CLIPS.hurt, tall, q, feet)
 		"wave":
 			q["_"] = Vector3(-tall * .03, -tall * .015, 0)
 			q.RightUpperArm = Vector3(-1.45, 0, -.62)
@@ -148,6 +237,67 @@ func pose(name: String, t: float) -> Dictionary:
 				q[_side(s) + "LowerArm"] = Vector3(-.12 - .75 * d, 0, 0)
 	for side: String in feet: _step(side, feet[side], q)
 	return q
+# --- actions: poses with their time --------------------------------------------------------------------------------------
+## An action is four or five poses and the time between them, not a wave: prepare (short, or the player feels a delay), strike (the fastest, and stops dead),
+## hold a moment, and come back slowly. Each row: [second, way of arriving, {bone: turns}]. "_": hips, in lengths of leg. "L", "R": feet [toe, up, ahead], the same.
+## Ways: "ease" slows at both ends, "hit" speeds up until the end, "out" starts fast and settles
+const PUNCH_HIT := .16 / .60      # the fist arrives a little after the hips: this is the instant of the blow
+const PUNCH := [
+	[0.0, "ease", {}],
+	[.08, "out", {"_": Vector3(0, -.06, -.05), "L": Vector3(0, 0, .12), "R": Vector3(0, 0, -.10), "Hips": Vector3(0, -.30, 0), "Spine": Vector3(-.03, -.45, 0), "Head": Vector3(.05, .65, 0), "RightUpperArm": Vector3(.55, 0, -.30), "RightLowerArm": Vector3(-1.75, 0, 0), "LeftUpperArm": Vector3(-.95, 0, .15), "LeftLowerArm": Vector3(-1.45, 0, 0)}],
+	[.14, "hit", {"_": Vector3(0, -.09, .13), "L": Vector3(0, 0, .24), "R": Vector3(.45, .05, -.16), "Hips": Vector3(0, .35, 0), "Spine": Vector3(.14, .55, 0), "Head": Vector3(-.10, -.80, 0), "RightUpperArm": Vector3(-1.52, .25, 0), "RightLowerArm": Vector3(-.06, 0, 0), "LeftUpperArm": Vector3(.25, 0, .25), "LeftLowerArm": Vector3(-1.65, 0, 0)}],
+	[.24, "out", {"_": Vector3(0, -.10, .15), "L": Vector3(0, 0, .24), "R": Vector3(.50, .06, -.16), "Hips": Vector3(0, .42, 0), "Spine": Vector3(.18, .65, 0), "Head": Vector3(-.12, -.92, 0), "RightUpperArm": Vector3(-1.45, .30, 0), "RightLowerArm": Vector3(-.16, 0, 0), "LeftUpperArm": Vector3(.35, 0, .28), "LeftLowerArm": Vector3(-1.60, 0, 0)}],
+	[.60, "ease", {}]]
+const HURT := [
+	[0.0, "ease", {}],
+	[.06, "out", {"_": Vector3(0, -.05, -.12), "L": Vector3(-.20, .03, .04), "R": Vector3(0, 0, -.20), "Spine": Vector3(-.38, .20, .06), "Head": Vector3(.42, 0, .10), "RightUpperArm": Vector3(-.85, 0, -.45), "LeftUpperArm": Vector3(-.65, 0, .55), "RightLowerArm": Vector3(-.55, 0, 0), "LeftLowerArm": Vector3(-.75, 0, 0)}],
+	[.22, "ease", {"_": Vector3(0, -.11, -.10), "L": Vector3(0, 0, 0), "R": Vector3(0, 0, -.20), "Spine": Vector3(.24, .10, .03), "Head": Vector3(.16, 0, .04), "RightUpperArm": Vector3(-.25, 0, -.16), "LeftUpperArm": Vector3(-.20, 0, .20), "RightLowerArm": Vector3(-.65, 0, 0), "LeftLowerArm": Vector3(-.65, 0, 0)}],
+	[.60, "ease", {}]]
+## Hips go first, and what hangs from them comes behind: seconds that each one is late. Not the head of who strikes: the eyes never leave the target
+const LATE := {"Spine": .010, "Head": .035, "UpperArm": .010, "LowerArm": .020, "Hand": .04}
+static func _at(rows: Array, s: float, what: String) -> Vector3:
+	var i := 0
+	while i < rows.size() - 2 and s >= rows[i + 1][0]: i += 1
+	var u := clampf((s - rows[i][0]) / (rows[i + 1][0] - rows[i][0]), 0.0, 1.0)
+	var k: float = {"ease": smoothstep(0.0, 1.0, u), "hit": u * u, "out": 1.0 - pow(1.0 - u, 3.0)}[rows[i + 1][1]]
+	return (rows[i][2].get(what, Vector3.ZERO) as Vector3).lerp(rows[i + 1][2].get(what, Vector3.ZERO), k)
+func _keys(rows: Array, s: float, tall: float, q: Dictionary, feet: Dictionary, looks := false) -> void:
+	q["_"] = _at(rows, s, "_") * tall
+	feet.Left = _at(rows, s, "L") * Vector3(1, tall, tall)
+	feet.Right = _at(rows, s, "R") * Vector3(1, tall, tall)
+	var all := {}
+	for r: Array in rows: all.merge(r[2])
+	for b: String in all: if bones.has(b): q[b] = _at(rows, s - (0.0 if looks and b == "Head" else LATE.get(b.trim_prefix("Left").trim_prefix("Right"), 0.0)) * (1.0 - smoothstep(.8, 1.0, s / (rows[-1][0] as float))), b)
+const RUN_FLOOR := .34      # part of the turn that each foot is on the ground: less than half, so there is a moment in the air
+const JUMP := [.10, .30]      # seconds of crouching before, and of settling after
+func _jump(t: float, tall: float, q: Dictionary, feet: Dictionary) -> void:
+	var s := t * _long("jump")
+	var air := _long("jump") - JUMP[0] - JUMP[1]
+	var bend := 0.0      # how much the legs give
+	var arms := 0.0      # + back, - up
+	var up := 0.0
+	var f := 0.0
+	if s < JUMP[0]:
+		bend = .20 * (1.0 - pow(1.0 - s / JUMP[0], 2.0))
+		arms = .55 * bend / .20
+	elif s < JUMP[0] + air:
+		f = (s - JUMP[0]) / air
+		up = hop * 4.0 * f * (1.0 - f)
+		bend = .20 * (1.0 - smoothstep(0.0, .12, f)) + .02
+		arms = lerpf(.55, -1.9, smoothstep(0.0, .30, f)) + 1.1 * smoothstep(.45, 1.0, f)
+	else:
+		var u := (s - JUMP[0] - air) / JUMP[1]
+		bend = .24 * sin(PI * pow(u, .45)) + .02 * (1.0 - u)      # the knees give at once, and come back slowly
+		arms = -.8 * (1.0 - smoothstep(0.0, .45, u)) + .22 * sin(PI * u)
+	q["_"] = Vector3(0, up - tall * bend, -tall * bend * .25)
+	var tuck := sin(PI * f) if f > 0.0 and f < 1.0 else 0.0
+	feet.Left = Vector3(.50 * tuck, up + tall * .16 * tuck, tall * .10 * tuck)
+	feet.Right = Vector3(.60 * tuck, up + tall * .05 * tuck, -tall * .12 * tuck)      # one more than the other: two equal legs look like a doll
+	q.Spine = Vector3(1.3 * bend - .06 * tuck, 0, 0)
+	q.Head = Vector3(-.9 * bend - .05 * tuck, 0, 0)
+	for e: float in [1, -1]:
+		q[_side(e) + "UpperArm"] = Vector3(arms * (1.0 if e > 0 else .88), 0, e * (.10 + .25 * tuck))
+		q[_side(e) + "LowerArm"] = Vector3(-.25 - .5 * bend / .2 * .6 - .2 * tuck, 0, 0)
 static func _side(s: float) -> String: return "Left" if s > 0 else "Right"
 ## [hip, knee, ankle, length of thigh, length of shin], seen from the side
 func _leg(side: String) -> Array:
@@ -156,25 +306,39 @@ func _leg(side: String) -> Array:
 	var k: Vector3 = bones[side + "LowerLeg"][1]
 	var a: Vector3 = bones[side + "Foot"][1]
 	return [h, k, a, Vector2(k.y - h.y, k.z - h.z).length(), Vector2(a.y - k.y, a.z - k.z).length()]
-## Bends hip and knee so that the ankle goes to its place: the foot stays on the ground whatever the hips do
+## Bends hip and knee so that the ankle goes to its place: the foot stays on the ground whatever the hips do, also when they turn or lean
 func _step(side: String, to: Vector3, q: Dictionary) -> void:
 	var l := _leg(side)
 	if l.is_empty(): return
-	var move: Vector3 = q.get("_", Vector3.ZERO)
-	var h := Vector2(l[0].z + move.z, l[0].y + move.y)
-	var a := Vector2(_middle(l).z + to.z, l[2].y + to.y)
+	var turn := Basis.from_euler(q.get("Hips", Vector3.ZERO))
+	var hip: Vector3 = bones.Hips[1] + q.get("_", Vector3.ZERO) + turn * (l[0] - bones.Hips[1])
+	var goal := Vector3(l[2].x, l[2].y + maxf(to.y, _tiptoe(side, to.x)), _middle(l).z + to.z)
+	var out := atan2(goal.x - hip.x, hip.y - goal.y)      # the leg opens to a side
+	var out0: float = atan2(l[2].x - l[0].x, l[0].y - l[2].y)
+	var h := Vector2(hip.z, 0)
+	var a := Vector2(goal.z, -Vector2(goal.x - hip.x, goal.y - hip.y).length())
 	var d := clampf(h.distance_to(a), absf(l[3] - l[4]) + .001, (l[3] + l[4]) * .9995)
 	var way: float = atan2(a.x - h.x, h.y - a.y)      # forward from straight down
 	var open: float = acos(clampf((l[3] * l[3] + d * d - l[4] * l[4]) / (2.0 * l[3] * d), -1.0, 1.0))
 	var thigh: float = way + open
 	var knee: Vector2 = h + Vector2(sin(thigh), -cos(thigh)) * l[3]
 	var shin: float = atan2(a.x - knee.x, knee.y - a.y)
-	var thigh0: float = atan2(l[1].z - l[0].z, l[0].y - l[1].y)
-	var shin0: float = atan2(l[2].z - l[1].z, l[1].y - l[2].y)
-	var one := -(thigh - thigh0)
-	var two := -(shin - shin0)
-	q[side + "UpperLeg"] = Vector3(one, 0, 0)
+	var one: float = atan2(l[1].z - l[0].z, l[0].y - l[1].y) - thigh
+	var two: float = atan2(l[2].z - l[1].z, l[1].y - l[2].y) - shin
+	var side_way := Basis(Vector3.BACK, out - out0)
+	q[side + "UpperLeg"] = (turn.inverse() * side_way * Basis(Vector3.RIGHT, one)).get_euler()
 	q[side + "LowerLeg"] = Vector3(two - one, 0, 0)
-	q[side + "Foot"] = Vector3(-two + to.x, 0, 0)
+	q[side + "Foot"] = ((side_way * Basis(Vector3.RIGHT, two)).inverse() * Basis(Vector3.RIGHT, to.x)).get_euler()
+## How much the ankle rises when the foot tilts, so that the toe or the heel does not go into the ground. It looks at the real foot
+var _soles := {}
+func _tiptoe(side: String, tilt: float) -> float:
+	if not _soles.has(side):
+		var box := AABB()
+		for p: Array in parts: if p[0] == side + "Foot": box = p[1].get_aabb() if box.size == Vector3.ZERO else box.merge(p[1].get_aabb())
+		_soles[side] = box
+	var b: AABB = _soles[side]
+	if b.size == Vector3.ZERO: return 0.0
+	var at: Vector3 = b.position - bones[side + "Foot"][1]
+	return maxf(0.0, at.y - minf(at.y * cos(tilt) - at.z * sin(tilt), at.y * cos(tilt) - (at.z + b.size.z) * sin(tilt)))
 ## Where the ankle of a walking leg passes: a character may be built with one foot ahead, and walks with both in line
 func _middle(l: Array) -> Vector3: return Vector3(l[2].x, l[2].y, l[0].z) if absf(l[2].z - l[0].z) < (l[3] + l[4]) * .2 else l[2]
