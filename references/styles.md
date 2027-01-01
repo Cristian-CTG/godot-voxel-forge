@@ -9,6 +9,16 @@ The studio does not care how a mesh was made. `project/demo/lowpoly.gd` is a com
 - One colour per material or per face, without textures. Few sides: 5 to 9 for a trunk, 8 to 12 for a column.
 - `BoxMesh`, `PrismMesh`, `CylinderMesh` with few `radial_segments` and `SphereMesh` solve most pieces. Vary sizes and angles a little, always from a fixed seed.
 
+### Faces
+
+A low poly nose with one light per plane leaves creases in the shape of a star, and the character looks old. Keep the shape, so that the nose shows in profile, and change only its light: in the triangles of the face that look ahead, give each corner a normal taken from its **place** and not from its plane.
+
+```gdscript
+t.set_normal(Vector3(p.x * k, 0, 1).normalized())      # p.x from the middle of the face; k so that p.x * k is about .45 at the cheek
+```
+
+Corners in the same place then share their light, and no crease can show. Leave the sides of the head, the hair and the body with flat faces. Check it from the front, in 3/4 and in profile, and with a light from one side, which is the one that shows creases.
+
 ## Smooth and mechanical
 
 - Godot's `CSGBox3D`, `CSGCylinder3D` and `CSGPolygon3D` cut and join solids. Good for trying; bake to a mesh before using many.
