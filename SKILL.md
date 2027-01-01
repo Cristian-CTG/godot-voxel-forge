@@ -47,6 +47,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Characters that move, any hard style | `rig.gd`. [references/joints.md](references/joints.md) |
 | Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. [references/animals.md](references/animals.md) |
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
+| Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
 | A slow scene | [references/optimize.md](references/optimize.md) |
 
 For the voxel kit, copy `<skill>/project/voxel_forge/` to `res://voxel_forge/` (the path matters) and add `voxel_forge/cache/` to `.gitignore`. Other styles do not need to copy anything.

@@ -104,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -1583,6 +1583,34 @@ func _pixels(font: Font, q: Dictionary) -> void:
 		if r.has_point(p): for d: Vector2 in [Vector2(5, 5), Vector2(5, -5)]: _paper.draw_line(p - d, p + d, Color(1, .15, .75), 2.0, true)
 
 ## The piece seen by that camera, in a picture of size px. how: real, id, normal, albedo
+## The piece as it is, through many cameras, each to its own file: for critique, that looks for the framing of a picture
+func _shots(ask: Dictionary) -> Dictionary:
+	_changed()
+	var got := _open(ask)
+	if got[2]: return _fail(got[2], ask)
+	if got[1].size() > 1 and not ask.get("piece", ""): return _fail("Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return q[0])), ask)
+	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1]) if got[1] else got[0]
+	if n == null: return _fail("make() returned nothing", ask)
+	for p: AnimationPlayer in n.find_children("*", "AnimationPlayer", true, false): p.autoplay = ""
+	_stage.add_child(n)
+	await process_frame
+	var see := _measure(n)
+	if see.parts.is_empty():
+		n.free()
+		return _fail("There is nothing to see: no mesh was found", ask)
+	see.named = _named(see)
+	var own := not n.find_children("*", "WorldEnvironment", true, false).is_empty()
+	_lights.visible = not own
+	_grid.visible = false
+	for i in ask.cams.size(): (await _through(ask.cams[i], Vector2i(int(ask.size[0]), int(ask.size[1])), "own" if own else "real", see)).save_png("%s%d.png" % [ask.into, i])
+	_lights.visible = true
+	var parts := {}
+	for q: Array in see.named: parts[q[0]] = [q[1].get_center().x, q[1].get_center().y, q[1].get_center().z, q[1].get_longest_axis_size()]
+	var c: Vector3 = see.box.get_center()
+	n.queue_free()
+	await process_frame
+	var err := _errors(ask)
+	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts}
 func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Image:
 	if _eye == null:
 		_eye = SubViewport.new()
@@ -1593,9 +1621,10 @@ func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Im
 		root.add_child(_eye)
 	var c: Camera3D = _eye.get_child(0)
 	_eye.size = px
-	_eye.msaa_3d = Viewport.MSAA_4X if how == "real" else Viewport.MSAA_DISABLED
+	_eye.transparent_bg = how != "own"
+	_eye.msaa_3d = Viewport.MSAA_4X if how in ["real", "own"] else Viewport.MSAA_DISABLED
 	_eye.debug_draw = Viewport.DEBUG_DRAW_UNSHADED if how == "albedo" else Viewport.DEBUG_DRAW_DISABLED
-	c.environment = _env if how == "real" else _tiny_env()
+	c.environment = null if how == "own" else _env if how == "real" else _tiny_env()
 	var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
 	c.global_transform = Transform3D(Basis(v.call(cam.right), v.call(cam.up), v.call(cam.back)).orthonormalized(), v.call(cam.at))
 	if cam.flat:

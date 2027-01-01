@@ -54,3 +54,5 @@ Red: missing in yours. Blue: too much in yours.
 - It reads one figure on a quiet background. A crowded photo, glass or white on white will fail; the picture `WHAT WAS UNDERSTOOD` shows it.
 - A flat view of a photo taken close has perspective: what is nearer looks larger.
 - A picture made by an AI may contradict itself between views. If front and side do not agree, follow the front and tell the user.
+
+When the large shapes are there, go on with [compare.md](compare.md).

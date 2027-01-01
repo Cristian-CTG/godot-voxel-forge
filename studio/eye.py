@@ -1,0 +1,314 @@
+"""Second look at a picture and a photo of the piece: finds the exact framing and says where, and in what, they still differ.
+
+It runs apart from the studio because it needs libraries: uv run --with numpy,pillow,scipy,onnxruntime eye.py
+What each measure is for (tested on planted faults): meaning sees shapes that are missing or wrong; colour, tones; light, how bright;
+sparks, small lights such as eyes and runes; detail, how much fine drawing there is. No single one sees everything.
+"""
+import json
+import math
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage as nd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cameras
+
+MODEL = "https://huggingface.co/onnx-community/dinov2-small/resolve/main/onnx/model.onnx"      # DINOv2 small, Apache 2.0, 88 MB
+SIDE = 32      # patches in each direction
+KINDS = ("meaning", "colour", "light", "sparks", "detail")
+TELL = {"meaning": "another shape or drawing", "colour": "another tone", "light": "", "sparks": "", "detail": ""}
+_net = None
+
+
+def net():
+    global _net
+    if _net is None:
+        import onnxruntime as ort
+        try:
+            ort.preload_dlls()
+        except Exception:
+            pass
+        home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "godot-voxel-forge"
+        path = Path(os.environ.get("VOXEL_FORGE_EYE") or home / "dinov2-small.onnx")
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(".part")
+            urllib.request.urlretrieve(MODEL, part)
+            part.rename(path)
+        o = ort.SessionOptions()
+        o.log_severity_level = 3
+        _net = ort.InferenceSession(str(path), o, providers=[p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()])
+    return _net
+
+
+def patches(im):
+    """What each patch shows, as a direction: two patches that show the same thing point the same way, whatever their pixels."""
+    n = SIDE * 14
+    x = (np.asarray(im.resize((n, n), Image.BICUBIC), np.float32) / 255 - [.485, .456, .406]) / [.229, .224, .225]
+    f = net().run(None, {net().get_inputs()[0].name: x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0][1:]
+    return f / np.linalg.norm(f, axis=1, keepdims=True)
+
+
+def oklab(im):
+    a = np.asarray(im, float) / 255
+    a = np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
+    l, m, s = np.cbrt(a @ np.array([[.4122214708, .2119034982, .0883024619], [.5363325363, .6806995451, .2817188376], [.0514459929, .1073969566, .6299787005]])).transpose(2, 0, 1)
+    return np.stack([.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s], -1)
+
+
+class Seen:
+    def __init__(self, im, back=None):
+        self.im = im.convert("RGB")
+        self.f = patches(self.im)
+        q = SIDE * 12
+        self.lab = oklab(self.im.resize((q, q), Image.LANCZOS))
+        if back is None:      # the plain colour of the border
+            edge = np.concatenate([self.lab[:6].reshape(-1, 3), self.lab[-6:].reshape(-1, 3), self.lab[:, :6].reshape(-1, 3), self.lab[:, -6:].reshape(-1, 3)])
+            near = [(np.linalg.norm(edge - c, axis=1) < .035).sum() for c in edge[::7]]
+            back = edge[::7][int(np.argmax(near))]
+        self.back = back
+        self.fig = nd.binary_opening(np.linalg.norm(self.lab - back, axis=-1) > .06, np.ones((3, 3)))
+        cut = lambda a: a.reshape(SIDE, 12, SIDE, 12, *a.shape[2:]).swapaxes(1, 2).reshape(SIDE * SIDE, 144, *a.shape[2:])
+        self.on = cut(self.fig).mean(1) > .5
+        t = cut(self.lab)
+        self.tone = np.median(t, axis=1)
+        self.spark = np.percentile(t[..., 0], 94, axis=1)
+        fine = np.abs(self.lab[..., 0] - nd.gaussian_filter(self.lab[..., 0], 2.5))
+        self.fine = cut(fine).mean(1)
+
+
+def alike(a, b):
+    return float((a.f * b).sum(1)[a.on].mean())
+
+
+def compare(a, b):
+    """Maps SIDE x SIDE, 0 the same and 1 quite different, and one number for each measure."""
+    n = SIDE
+    yy, xx = np.divmod(np.arange(n * n), n)
+    near = np.maximum(np.abs(yy[:, None] - yy), np.abs(xx[:, None] - xx)) <= 1      # a patch may be one place away
+    s = np.where(near, a.f @ b.f.T, -1).max(1)
+    both = a.on & b.on
+    d = {"meaning": np.clip((.92 - s) / .55, 0, 1), "colour": np.clip(np.linalg.norm(a.tone[:, 1:] - b.tone[:, 1:], axis=1) / .10, 0, 1) * both,
+         "light": np.clip(np.abs(a.tone[:, 0] - b.tone[:, 0]) / .25, 0, 1) * both}
+    soft = lambda v, how: how(v.reshape(n, n)).ravel()
+    # small lights: the brightest around, so that being one patch away is not a fault
+    top = lambda v: soft(v, lambda q: nd.maximum_filter(q, 3))
+    d["sparks"] = np.clip(np.abs(top(a.spark - a.tone[:, 0]) - top(b.spark - b.tone[:, 0])) / .30, 0, 1) * both
+    blur = lambda v: soft(v, lambda q: nd.gaussian_filter(q, 1.2))
+    d["detail"] = np.clip(np.abs(np.log((blur(a.fine) + .004) / (blur(b.fine) + .004))) / 1.2, 0, 1) * both
+    any_ = a.on | b.on
+    for k in d:
+        d[k] = d[k] * any_
+    score = {k: 100 * (1 - float(d[k][any_].mean())) for k in d}
+    l = lamps(a, b)      # an average of the brightness said that a face without eyes was closer: each light counts for itself
+    score["sparks"] = 100 * sum(min(t[2], 1) * t[3] for t in l) / sum(t[3] for t in l) if l else 100.0
+    return d, score
+
+
+def refine(ref, start, shoot, say=lambda t: None):
+    """start: (yaw, up, pixels per metre, x, y of the middle of the piece). shoot([q]) -> pictures. Returns the best and its likeness."""
+    w, h = ref.im.size
+    look = lambda l: [alike(ref, patches(im)) for im in shoot(l)]
+    here = [tuple(start)]
+    # first the size and the place, around what was said
+    yaw, up, s, x, y = start
+    first = [(yaw, up, s * z, w / 2 + (x - w / 2) * z + i * w * .16, h / 2 + (y - h / 2) * z + j * h * .16) for z in (.72, .85, 1.0, 1.18, 1.4) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+    v = look(first)
+    order = np.argsort(v)[::-1][:3]
+    pool = [(v[i], first[i]) for i in order]
+    for dy, du, dz, dp in ((12, 8, 1.12, .07), (7, 5, 1.06, .04), (4, 3, 1.03, .02), (2, 1.5, 1.015, .01)):
+        for again in range(2):
+            trial = []
+            for _, q in pool:
+                for a, b, z, i, j in ((dy, 0, 1, 0, 0), (-dy, 0, 1, 0, 0), (0, du, 1, 0, 0), (0, -du, 1, 0, 0), (0, 0, dz, 0, 0), (0, 0, 1 / dz, 0, 0), (0, 0, 1, dp, 0), (0, 0, 1, -dp, 0), (0, 0, 1, 0, dp), (0, 0, 1, 0, -dp)):
+                    trial.append((q[0] + a, max(-60, min(88, q[1] + b)), q[2] * z, w / 2 + (q[3] - w / 2) * z + i * w, h / 2 + (q[4] - h / 2) * z + j * h))
+            v = look(trial)
+            pool = sorted(pool + list(zip(v, trial)), key=lambda t: -t[0])
+            pool = pool[:2 if dy > 5 else 1]
+        say(f"{pool[0][0]:.3f}")
+    return pool[0][1], pool[0][0]
+
+
+def lens(q, w, h, mid):
+    """Camera of cameras.py from those five numbers."""
+    m = cameras.looking(q[0], q[1])
+    return (m, q[2], (q[3] - w / 2) / q[2] - sum(a * b for a, b in zip(m[0], mid)), (h / 2 - q[4]) / q[2] - sum(a * b for a, b in zip(m[1], mid)), 0.0)
+
+
+def lamps(a, b):
+    """Small lights of the reference (eyes, runes, sparks), one by one: an average hides them. [(x, y, share that yours has)], of 0 to 1"""
+    n = a.lab.shape[0]
+    over = lambda s: s.lab[..., 0] - nd.gaussian_filter(s.lab[..., 0], n / 24)
+    ra, rb = over(a), over(b)
+    names, many = nd.label(ra > max(.14, np.percentile(ra[a.fig], 97) * .8 if a.fig.any() else 1))
+    out = []
+    for i, cut in enumerate(nd.find_objects(names)):
+        here = names[cut] == i + 1
+        if here.sum() < (n / 90) ** 2 or max(here.shape) > n / 5:
+            continue
+        r = n // 26
+        wide = tuple(slice(max(0, c.start - r), c.stop + r) for c in cut)
+        want = np.percentile(ra[cut][here], 80)
+        k = min(here.sum(), rb[wide].size)
+        have = np.sort(rb[wide].ravel())[-int(k):].mean()
+        cy, cx = [(c.start + c.stop) / 2 / n for c in cut]
+        out.append((cx, cy, float(np.clip(have / want, 0, 1.5)), float(want * here.sum())))
+    return sorted(out, key=lambda t: -t[3])[:12]
+
+
+def zones(maps, on, many=4):
+    """The places with most difference, apart from each other: [(row, column, sum, {kind: how much})], in patches."""
+    n, r = SIDE, 4
+    total = sum(maps[k] for k in KINDS).reshape(n, n)
+    box = nd.uniform_filter(total, 2 * r + 1, mode="constant")
+    out = []
+    for _ in range(many):
+        i, j = np.unravel_index(int(np.argmax(box)), box.shape)
+        if box[i, j] < .35:
+            break
+        i, j = min(max(i, r), n - r - 1), min(max(j, r), n - r - 1)
+        cut = (slice(i - r, i + r + 1), slice(j - r, j + r + 1))
+        out.append((i, j, float(box[i, j]), {k: float(maps[k].reshape(n, n)[cut].mean()) for k in KINDS}))
+        box[max(0, i - 2 * r):i + 2 * r + 1, max(0, j - 2 * r):j + 2 * r + 1] = -1
+    return out
+
+
+def words(a, b, z, usual):
+    """What is different there, in words and numbers."""
+    n, r = SIDE, 4
+    i, j, _, much = z
+    cell = [y * n + x for y in range(i - r, i + r + 1) for x in range(j - r, j + r + 1)]
+    cell = [c for c in cell if a.on[c] and b.on[c]]
+    out = []
+    if much["meaning"] > max(.16, usual * 1.25):
+        out.append("another shape or drawing")
+    if not cell:
+        return out + ["only one of them has something here"]
+    ta, tb = np.median(a.tone[cell], 0), np.median(b.tone[cell], 0)
+    if abs(ta[0] - tb[0]) > .035:
+        out.append(f"yours is {'darker' if tb[0] < ta[0] else 'lighter'} ({tb[0]:.2f} against {ta[0]:.2f})")
+    ca, cb = np.hypot(*ta[1:]), np.hypot(*tb[1:])
+    if abs(ca - cb) > .018:
+        out.append(f"yours is {'greyer' if cb < ca else 'more vivid'} ({cb:.2f} against {ca:.2f})")
+    turn = math.degrees(math.atan2(tb[2], tb[1]) - math.atan2(ta[2], ta[1]))
+    turn = (turn + 180) % 360 - 180
+    if min(ca, cb) > .03 and abs(turn) > 12:
+        out.append(f"another hue: median {hexed(tb)}, the reference {hexed(ta)}")
+    sa, sb = a.spark[cell].max(), b.spark[cell].max()
+    if abs(sa - sb) > .07:
+        out.append("its brightest point is " + ("missing or weaker" if sb < sa else "stronger") + f" ({sb:.2f} against {sa:.2f})")
+    fa, fb = a.fine[cell].mean(), b.fine[cell].mean()
+    if max(fa, fb) / (min(fa, fb) + 1e-6) > 1.35:
+        out.append(f"{'less' if fb < fa else 'more'} fine detail (x{fb / max(fa, 1e-6):.2f})")
+    return out or ["small differences of everything"]
+
+
+def hexed(lab):
+    l, a, b = lab
+    q = np.array([l + .3963377774 * a + .2158037573 * b, l - .1055613458 * a - .0638541728 * b, l - .0894841775 * a - 1.291485548 * b]) ** 3
+    c = np.array([[4.0767416621, -3.3077115913, .2309699292], [-1.2684380046, 2.6097574011, -.3413193965], [-.0041960863, -.7034186147, 1.707614701]]) @ q
+    c = np.clip(c, 0, 1)
+    c = np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055)
+    return "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in c)
+
+
+def sheet(a, b, maps, found, out, size=460):
+    """Top: reference, yours, edges of the reference over yours, where they differ. Middle: the same squinting, in 4 greys. Below: each zone, enlarged."""
+    w, h = a.im.size
+    k = size / max(w, h)
+    one = (int(w * k), int(h * k))
+    A, B = a.im.resize(one, Image.LANCZOS), b.im.resize(one, Image.LANCZOS)
+    font = ImageFont.load_default(15)
+
+    def grey(im):
+        l = nd.gaussian_filter(oklab(im)[..., 0], size / 90)
+        steps = np.percentile(oklab(A)[..., 0], (30, 60, 85))
+        return Image.fromarray((np.digitize(l, steps) * 75 + 15).astype(np.uint8)).convert("RGB")
+
+    g = nd.gaussian_filter(oklab(A)[..., 0], 1.0)
+    e = np.hypot(*np.gradient(g))
+    line = e > np.percentile(e, 91)
+    over = (np.asarray(B, float) * .62).astype(np.uint8)
+    over[line] = (90, 255, 140)
+    heat = sum(maps[q] for q in KINDS).reshape(SIDE, SIDE)
+    low, high = np.percentile(heat[heat > 0], (35, 97)) if (heat > 0).any() else (0, 1)      # only what stands out
+    heat = np.asarray(Image.fromarray((np.clip((heat - low) / max(high - low, .2), 0, 1) * 255).astype(np.uint8)).resize(one, Image.BICUBIC), float) / 255
+    hot = np.asarray(B.convert("L").convert("RGB"), float) * .45
+    hot = hot + heat[..., None] * np.array([255, 120, 20])
+    hot = Image.fromarray(np.clip(hot, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(hot)
+    for i, z in enumerate(found):
+        x0, y0, x1, y1 = ((z[1] - 4) / SIDE * one[0], (z[0] - 4) / SIDE * one[1], (z[1] + 5) / SIDE * one[0], (z[0] + 5) / SIDE * one[1])
+        d.rectangle((x0, y0, x1, y1), outline=(255, 255, 255), width=2)
+        d.text((x0 + 5, y0 + 2), str(i + 1), font=font, fill=(255, 255, 255))
+    small = one[0] * 2 // 4
+    rows = [[("REFERENCE", A), ("YOURS, same framing", B)], [("edges of the reference over yours", Image.fromarray(over)), ("where they differ", hot)]]
+    paper = Image.new("RGB", (one[0] * 4 + 30, 24 + one[1] + 24 + small * 2 + 16), (24, 24, 28))
+    p = ImageDraw.Draw(paper)
+    for i, (t, im) in enumerate(rows[0] + rows[1]):
+        paper.paste(im, (i * (one[0] + 10), 24))
+        p.text((i * (one[0] + 10) + 4, 3), t, font=font, fill=(235, 235, 235))
+    y = 24 + one[1] + 24
+    q = one[0] // 2
+    ga, gb = grey(A).resize((q * 2 // 2, int(q * one[1] / one[0]))), grey(B).resize((q, int(q * one[1] / one[0])))
+    p.text((4, y - 21), "squinting: reference, yours", font=font, fill=(235, 235, 235))
+    paper.paste(ga, (0, y))
+    paper.paste(gb, (q + 4, y))
+    x = one[0] + 10
+    for i, z in enumerate(found):      # reference above, yours below
+        c = (int((z[1] - 4) / SIDE * w), int((z[0] - 4) / SIDE * h), int((z[1] + 5) / SIDE * w), int((z[0] + 5) / SIDE * h))
+        p.text((x + 4, y - 21), f"{i + 1}: reference / yours", font=font, fill=(235, 235, 235))
+        paper.paste(a.im.crop(c).resize((small, small), Image.LANCZOS), (x, y))
+        paper.paste(b.im.crop(c).resize((small, small), Image.LANCZOS), (x, y + small + 6))
+        x += small + 10
+    paper.save(out)
+
+
+def main():
+    """Talks with the studio in lines of JSON: it asks for photos and ends with the answer."""
+    out = sys.stdout
+    ask = json.loads(sys.stdin.readline())
+    im = Image.open(ask["reference"]).convert("RGB")
+    if ask.get("zone"):
+        im = im.crop(tuple(int(v) for v in ask["zone"]))
+    k = min(1.0, 900 / max(im.size))
+    if k < 1:
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    ref = Seen(im)
+    w, h = im.size
+    mid = ask["middle"]
+
+    def shoot(l, large=False):
+        z = 1.0 if large else min(1.0, SIDE * 14 / max(w, h))
+        size = (round(w * z), round(h * z))
+        cams = [cameras.save(lens((q[0], q[1], q[2] * z, q[3] * z, q[4] * z), *size, mid), size) for q in l]
+        print(json.dumps({"shoot": cams, "size": size}), file=out, flush=True)
+        got = json.loads(sys.stdin.readline())
+        return [Image.open(p).convert("RGB") for p in got["pictures"]]
+
+    if ask.get("known"):
+        q, v = ask["known"], None
+    else:
+        s = h * .62 / ask["tall"] * ask.get("closer", 1.0)
+        # what is in the middle of the picture, seen from there
+        m = cameras.looking(ask["yaw"], ask["up"])
+        at = ask.get("at") or mid
+        d = [a - b for a, b in zip(at, mid)]
+        start = (ask["yaw"], ask["up"], s, w / 2 - s * sum(a * b for a, b in zip(m[0], d)), h / 2 + s * sum(a * b for a, b in zip(m[1], d)))
+        q, v = refine(ref, start, shoot)
+    mine = Seen(shoot([q], True)[0])
+    maps, score = compare(ref, mine)
+    found = zones(maps, ref.on)
+    weak = [t for t in lamps(ref, mine) if t[2] < .55]
+    sheet(ref, mine, maps, found, ask["out"])
+    print(json.dumps({"done": {"camera": q, "like": v if v is not None else alike(ref, mine.f), "score": score,
+        "lamps": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in weak], "zones": [{"at": [round((z[1] + .5) / SIDE * w / k), round((z[0] + .5) / SIDE * h / k)], "much": z[2], "say": words(ref, mine, z, float(maps["meaning"][ref.on].mean()))} for z in found]}}), file=out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

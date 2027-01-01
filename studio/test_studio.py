@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks the studio through the same door an agent uses. Needs Godot:   python3 studio/test_studio.py"""
-import json, math, struct, subprocess, sys, tempfile, unittest, zlib
+import json, math, os, re, struct, subprocess, sys, tempfile, unittest, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -263,6 +263,37 @@ static func make(_k: String, state: String) -> Node3D:
         self.assertIn("From (-0.105, 0.000, -0.105) to (0.105, 0.630, 0.105)", text)
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
+
+    @unittest.skipUnless(os.environ.get("EYE"), "slow, and downloads 88 MB: EYE=1 to run it")
+    def test_critique(self):
+        """A picture taken from a known place: it finds the framing, and knows that a robot without eyes is further from it."""
+        import studio
+        kit = HERE.parent / "project"
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        (self.dir / "voxel_forge/rig.gd").write_text((kit / "voxel_forge/rig.gd").read_text())
+        good = (kit / "demo/robot.gd").read_text()
+        (self.dir / "seen.gd").write_text(good)
+        s = studio.Studio(self.dir)
+        try:
+            cam = cameras.save((cameras.looking(-35, 18), 520.0, 0.0, -.47, 0.0), (480, 560))
+            got = s.ask({"op": "shots", "target": "res://seen.gd", "piece": "robot", "state": "parts", "cams": [cam], "size": [480, 560], "into": str(self.dir / "ref")})
+            self.assertTrue(got["ok"], got)
+        finally:
+            s.stop()
+        ask = {"target": "seen.gd", "piece": "robot", "state": "parts", "reference": "ref0.png"}
+        text, bad = self.call_tool("critique", **ask)
+        self.assertTrue(bad)
+        self.assertIn("say from where", text)
+        text, bad = self.call_tool("critique", **ask, **{"from": [-22, 28]})
+        self.assertFalse(bad, text)
+        turn, up = map(int, re.search(r"Framing found: (-?\d+) degrees to its left, (-?\d+) from above", text).groups())
+        self.assertLess(abs(turn + 35), 5, text)
+        self.assertLess(abs(up - 18), 5, text)
+        self.assertNotIn("Small light", text)
+        (self.dir / "seen.gd").write_text(good.replace("const LIGHT := Color(.55, .95, 1.0)", "const LIGHT := Color(.10, .11, .13)"))
+        text, bad = self.call_tool("critique", **ask)
+        self.assertIn("FURTHER", text)
+        self.assertIn("Small light", text)
 
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()

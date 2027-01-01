@@ -6,6 +6,9 @@ uniform float inner : hint_range(0.0, 1.0) = .20;
 uniform float cloud : hint_range(0.0, 2.0) = .9;
 uniform vec3 core : source_color = vec3(.62, .20, .86);
 uniform float rune : hint_range(0.0, 8.0) = 1.5;
+uniform vec3 tint = vec3(1.0);            // over every colour, without touching the piece
+uniform float milk : hint_range(0.0, 1.0) = 0.0;      // light scattered inside the glass: paler and less vivid
+uniform float crisp : hint_range(.02, .3) = .08;      // width of the edges, in cubes
 varying vec2 p;
 varying vec3 rest;
 varying flat vec2 full;
@@ -42,7 +45,7 @@ void fragment() {
 	vec4 on = vec4(float(f & 1), float((f >> 1) & 1), float((f >> 2) & 1), float((f >> 3) & 1));
 	vec4 w = max(fwidth(p), vec2(.0001)).xxyy;
 	float far = clamp(1.5 - max(w.x, w.z) * 1.4, 0.0, 1.0);
-	vec4 l = (1.0 - smoothstep(vec4(.08) - w * .5, vec4(.08) + w, d)) * on;
+	vec4 l = (1.0 - smoothstep(vec4(crisp) - w * .5, vec4(crisp) + w, d)) * on;
 	float line = max(max(l.x, l.y), max(l.z, l.w)) * far;
 	vec4 h = exp(-d * 2.6) * on;
 	float soft = max(max(h.x, h.y), max(h.z, h.w));
@@ -63,7 +66,8 @@ void fragment() {
 	}
 	glow = min(glow * .55, 1.0) * cloud;
 	float dark = smoothstep(.35, .75, noise((rest + into * 2.6) * .16));      // thicker glass
-	vec3 c = COLOR.rgb;
+	vec3 c = COLOR.rgb * tint;
+	c = mix(c, vec3(dot(c, vec3(.3, .5, .2))) + vec3(.06, .05, .08), milk * min(dot(c, vec3(.3, .4, .3)) * 8.0, 1.0));
 	float vivid = dot(c, vec3(.3, .4, .3));
 	vec3 mist = mix(c * 1.7, core, .34) * min(vivid * 5.0, 1.0);
 	vec3 rim = c * 1.9 + vec3(.05, .05, .10) * min(vivid * 8.0, 1.0);

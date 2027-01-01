@@ -201,9 +201,21 @@ TOOLS = [
     {"name": "compare", "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "references": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Several pictures with their camera found"}, "zone": ZONE,
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "view": {"type": "string", "enum": ["front", "back", "left", "right", "top", "fit"]}, **REF, "project": {"type": "string"}}}},
+    {"name": "critique", "description": "The strictest look at a piece against a picture, or against one panel of a sheet of details (zone). It finds the exact framing by itself, photographs the piece in it and says where they differ and in what: shape, colour, light, small lights (eyes, runes) and fine detail, zone by zone, enlarged in pairs. Call it again after each change: it keeps the framing and says whether you got closer. For the light of the scene to count, give as target a scene or a piece with its own WorldEnvironment. The first time takes 15 to 90 seconds and downloads a vision model of 88 MB; needs uv.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
+        "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "reference": {"type": "string"}, "zone": ZONE,
+        "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"},
+        "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "pieces", "characters", "joints", "animals", "styles", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "compare", "pieces", "characters", "joints", "animals", "styles", "optimize"]}}}}]
+
+
+def eye_command():
+    """The second look needs libraries. uv brings them apart, without installing anything in the system."""
+    if not shutil.which("uv"):
+        raise Trouble("critique needs uv (https://docs.astral.sh/uv). Without it, use compare")
+    run = "onnxruntime-gpu[cuda,cudnn]" if os.environ.get("VOXEL_FORGE_GPU") else "onnxruntime"      # the card is faster, and 1.4 GB to download
+    return ["uv", "run", "--quiet", "--no-project", "--python", "3.12", "--with", "numpy", "--with", "pillow", "--with", "scipy", "--with", run, "python", "-u", str(HERE / "eye.py")]
 
 
 def find(path, project):
@@ -348,6 +360,82 @@ class Server:
             return project_of(target)
         return project_of(given or os.getcwd())
 
+    def critique(self, a, project):
+        pic = find(a["reference"], project)
+        zone = [int(v) for v in a["zone"]] if a.get("zone") else None
+        key = hashlib.sha1(pic.read_bytes() + repr((zone, a.get("piece"))).encode()).hexdigest()[:20]
+        note = HOME / "framing" / (key + ".json")
+        past = json.loads(note.read_text()) if note.is_file() else {}
+        if not past and not a.get("from"):
+            raise Trouble("The first time say from where the picture is seen: from: [turn, height], for example [-40, 20]")
+        ask = {"op": "shots", "target": a["target"], "piece": a.get("piece"), "state": a.get("state")}
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else project / full).resolve()
+        ask["target"] = "res://" + full.relative_to(project).as_posix() if full.is_relative_to(project) else str(full)
+        ask = {k: v for k, v in ask.items() if v is not None}
+        with self.lock:
+            if project not in self.studios:
+                self.studios[project] = Studio(project)
+            s = self.studios[project]
+            t = time.time()
+            got = s.ask({**ask, "cams": [], "size": [8, 8], "into": ""})
+            if not got["ok"]:
+                return got["text"], None, False
+            into, out = str(s.dir / "shot"), s.dir / "critique.png"
+            say = {"reference": str(pic), "zone": zone, "middle": past.get("middle", got["middle"]), "tall": got["tall"], "out": str(out)}
+            if a.get("from"):
+                say.update(yaw=a["from"][0], up=a["from"][1])
+                at = a.get("focus")
+                if isinstance(at, str):
+                    hit = [v for k, v in got["parts"].items() if k.startswith(at)]
+                    if not hit:
+                        raise Trouble(f"No part called '{at}'. There are: " + ", ".join(got["parts"]))
+                    at = hit[0]
+                if at:
+                    say.update(at=at[:3], tall=at[3])
+                say["middle"] = got["middle"]
+            else:
+                say["known"] = past["camera"]
+            eye = subprocess.Popen(eye_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME")})
+            noise = []
+            threading.Thread(target=lambda: noise.extend(eye.stderr), daemon=True).start()
+            try:
+                eye.stdin.write(json.dumps(say) + "\n")
+                eye.stdin.flush()
+                end = None
+                for line in eye.stdout:
+                    d = json.loads(line)
+                    if "done" in d:
+                        end = d["done"]
+                        break
+                    shot = s.ask({**ask, "cams": d["shoot"], "size": d["size"], "into": into})
+                    if not shot["ok"]:
+                        return shot["text"], None, False
+                    eye.stdin.write(json.dumps({"pictures": [f"{into}{i}.png" for i in range(len(d["shoot"]))]}) + "\n")
+                    eye.stdin.flush()
+            finally:
+                eye.stdin.close()
+                if eye.poll() is None:
+                    eye.terminate()
+                eye.wait()
+            if end is None:
+                raise Trouble("The second look stopped: " + "".join(noise)[-600:])
+        was, now = (past.get("score") if not a.get("from") else None), end["score"]
+        total = sum(now.values()) / len(now)
+        lines = [f"{pic.name}{' ' + str(zone) if zone else ''}: {total:.1f} of 100. " + ", ".join(f"{k} {v:.0f}" for k, v in now.items())]
+        if was:
+            d = {k: now[k] - was[k] for k in now if abs(now[k] - was[k]) >= .3}
+            more = total - sum(was.values()) / len(was)
+            lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .2 else ". FURTHER: consider undoing it" if more < -.2 else ". Nothing that it can measure"))
+        q = end["camera"]
+        lines.append(f"Framing found: {q[0]:.0f} degrees to its left, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (". LOW: check in the picture that it is the same side; if not, call again with another from" if end["like"] < .6 else ""))
+        lines += [f"  {i + 1}. around pixel {z['at']}: " + "; ".join(z["say"]) for i, z in enumerate(end["zones"])]
+        lines += [f"  Small light at pixel {z['at']} of the reference: yours has {z['has'] * 100:.0f} % of it" for z in end["lamps"][:6]]
+        lines.append("The number only serves to compare two versions of your piece in this same picture: 100 is never reached. LOOK at the pairs and name each thing that is different before touching anything")
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now}))
+        return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
+
     def call(self, name, args):
         """(text, picture or None, ok)"""
         args = dict(args)
@@ -364,11 +452,13 @@ class Server:
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name not in ("show", "trace", "compare", "look", "camera"):
+        if name not in ("show", "trace", "compare", "look", "camera", "critique"):
             raise Trouble(f"Unknown tool: {name}")
         for key, rule in next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"].items():
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
                 raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
+        if name == "critique":
+            return self.critique(args, project)
         if name == "look":
             args = {"refs": [{"path": str(find(p, project)), "zone": args.get("zone"), **marks_of(find(p, project))} for p in args["pictures"]]}
         elif name == "camera":
@@ -448,13 +538,14 @@ def serve(server):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--view")
     p.add_argument("--mode", default="shaded")
     p.add_argument("--reference", action="append", help="for compare it can be given several times")
     p.add_argument("--zone", nargs=4, type=float, help="part of the picture, in its pixels: left top right bottom")
     p.add_argument("--focus", nargs="+", help="name of a part, or X Y Z RADIUS")
+    p.add_argument("--from", nargs=2, type=float, dest="seen", metavar=("TURN", "HEIGHT"), help="critique, the first time: from where the picture is seen, in degrees")
     p.add_argument("--light", choices=("studio", "own", "night"))
     p.add_argument("--clip", help="moments of this animation")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
@@ -479,6 +570,10 @@ def main():
         names = {"pictures": a.what[1:], "zone": a.zone}
     elif a.what[0] == "camera":
         names = json.loads(Path(a.what[1]).read_text(encoding="utf-8"))
+    elif a.what[0] == "critique":
+        focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
     elif a.what[0] in ("trace", "compare"):
         names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})
