@@ -315,6 +315,7 @@ func _all(ask: Dictionary, lib: GDScript, l: Array) -> Dictionary:
 	var bad := 0
 	var row := []
 	var doubts := 0
+	var cubes := {}      # piece: size of most of its cubes
 	_lights.visible = true
 	for q: Array in l:
 		_ear.lock.lock()
@@ -331,6 +332,7 @@ func _all(ask: Dictionary, lib: GDScript, l: Array) -> Dictionary:
 			await _judge(n, see, q[2], notes, marks)
 			_relations(see, [])
 			doubts += int(see.get("doubts", 0) > 0)
+			if see.get("grain", {}).has("cubes"): cubes[q[0]] = see.grain.cubes[0][0]
 			var wrong: bool = marks or see.get("bad", 0) or _ear.heard.slice(before).any(func(e: Dictionary) -> bool: return not e.warning)
 			bad += int(wrong)
 			_floor(see.box)
@@ -350,6 +352,15 @@ func _all(ask: Dictionary, lib: GDScript, l: Array) -> Dictionary:
 	_title = (ask.target as String).get_file()
 	var err := _errors(ask)
 	_row = row
+	var usual := 0.0
+	var most := 0
+	for k: String in cubes:
+		var n: int = cubes.values().filter(func(x: float) -> bool: return maxf(x, cubes[k]) < minf(x, cubes[k]) * 1.13).size()
+		if n > most:
+			most = n
+			usual = cubes[k]
+	var strange := cubes.keys().filter(func(k: String) -> bool: return maxf(usual, cubes[k]) >= minf(usual, cubes[k]) * 1.13 and absf(usual / cubes[k] - 2.0) > .25)
+	if strange and most > 1: lines.append("Note: uneven detail: most pieces have cubes of %s (%d of %d), and these not: %s. One size for the whole set, and half of it for small pieces, looks like one style" % [_cm(usual), most, cubes.size(), ", ".join(strange.map(func(k: String) -> String: return "%s %s" % [k, _cm(cubes[k])]))])
 	await _print(list, ask)
 	_row = []
 	return {"ok": err.is_empty(), "image": ask.out, "text": "\n".join(["%d pieces: %s%s" % [l.size(), "OK" if bad == 0 and err.is_empty() else "%d TO FIX" % maxi(bad, 1), ", %d with something TO DECIDE: show them one by one" % doubts if doubts else ""]] + err.map(func(s: String) -> String: return "ERROR " + s) + lines + (["Only the first 24 are in the picture."] if l.size() > 24 else []))}
@@ -459,10 +470,99 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 				see.bad += 1
 				lines.append("FIX: '%s' has no equal on the other side, and the brief says it is symmetric" % q[0])
 	await _geometry(see, lines, marks)
+	if not facts.get("mixed", false): _grain(see, lines)
 	if see.parts.size() > 60: lines.append("Note: %d meshes are drawn one by one. Before using this piece many times, join what does not move: guide(optimize)" % see.parts.size())
 	var loose := _chunks(see)
 	if loose.size() > 1:
 		lines.append("Note: %d separate chunks. The small ones are around %s. Fine if intended, wrong if something should be holding them" % [loose.size(), ", ".join(loose.slice(1, 5).map(func(q: Array) -> String: return _v(q[1])))])
+# --- detail: is everything made with the same grain? ---------------------------------------------------------------------
+## How a surface is drawn: ["cubes", 1, 1] if its UV counts cubes, as in this kit; ["pixels", wide, high] of its texture; or nothing that can be measured
+static func _drawn(k: Material, ar: Array) -> Array:
+	if k is BaseMaterial3D:
+		if k.albedo_texture and not k.uv1_triplanar: return ["pixels", k.albedo_texture.get_width() * absf(k.uv1_scale.x), k.albedo_texture.get_height() * absf(k.uv1_scale.y)]
+	elif k is ShaderMaterial and k.shader:
+		if k.get_shader_parameter("boxed"): return []      # simplify gives one pixel to a plain face, on purpose
+		if k.shader.get_shader_uniform_list().any(func(u: Dictionary) -> bool: return u.type == TYPE_OBJECT and k.get_shader_parameter(u.name) is Texture2D): return []
+		if k.shader.resource_path.get_base_dir().get_file() == "voxel_forge": return ["cubes", 1, 1]
+	if not ar[Mesh.ARRAY_TEX_UV2]: return []
+	var uv: PackedVector2Array = ar[Mesh.ARRAY_TEX_UV]      # cubes.gd with another material: whole numbers, and some over 1
+	var most := 0.0
+	for i in range(0, uv.size(), maxi(1, uv.size() / 300)):
+		if uv[i] != uv[i].round(): return []
+		most = maxf(most, maxf(uv[i].x, uv[i].y))
+	return ["cubes", 1, 1] if most > 1.0 else []
+## Size of the cube, or of the pixel, of each triangle, gathered by sizes: {"cubes": [[metres, area, place, {part: area}], ...], "pixels": ...}, the one with most area first
+static func _grains(see: Dictionary) -> Dictionary:
+	var bins := {"cubes": {}, "pixels": {}}
+	var jump := maxi(1, see.tris / 40000)
+	for part: Array in see.parts:
+		var o: Node3D = part[0]
+		if not o is MeshInstance3D: continue
+		var f: PackedVector3Array = part[1]
+		var at := 0
+		for s in (o.mesh as Mesh).get_surface_count():
+			var ar: Array = o.mesh.surface_get_arrays(s)
+			var ix: Variant = ar[Mesh.ARRAY_INDEX]
+			var n: int = ix.size() if ix else ar[Mesh.ARRAY_VERTEX].size()
+			var uv: Variant = ar[Mesh.ARRAY_TEX_UV]
+			var how := _drawn(o.get_active_material(s), ar) if uv and at + n <= f.size() else []
+			if how: for t in range(0, n, 3 * jump):
+				var ta: Vector2 = uv[ix[t] if ix else t]
+				var tb: Vector2 = (uv[ix[t + 1] if ix else t + 1] - ta) * Vector2(how[1], how[2])
+				var tc: Vector2 = (uv[ix[t + 2] if ix else t + 2] - ta) * Vector2(how[1], how[2])
+				var det := tb.cross(tc)
+				if absf(det) < 1e-6: continue
+				var a := f[at + t]
+				var b := f[at + t + 1] - a
+				var c := f[at + t + 2] - a
+				var wide := ((b * tc.y - c * tb.y) / det).length()      # metres of one cube across, and up
+				var high := ((c * tb.x - b * tc.x) / det).length()
+				if wide < 1e-6 or high < 1e-6 or maxf(wide, high) > minf(wide, high) * 1.6: continue      # stretched on purpose: a smooth bar, a cable
+				var size := sqrt(wide * high)
+				var area := b.cross(c).length() * .5
+				var q: Array = bins[how[0]].get_or_add(roundi(log(size) / log(2.0) * 6.0), [0.0, 0.0, a, {}, 0.0])
+				q[0] += size * area
+				q[1] += area
+				if area > q[4]:
+					q[4] = area
+					q[2] = a + (b + c) / 3.0
+				q[3][o] = q[3].get(o, 0.0) + area
+			at += n
+	var out := {}
+	for kind: String in bins:
+		var l: Array = bins[kind].values()
+		for q: Array in l: q[0] /= q[1]
+		l.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+		var groups := []
+		for q: Array in l:
+			var same := groups.filter(func(g: Array) -> bool: return maxf(g[0], q[0]) < minf(g[0], q[0]) * 1.13)
+			if same.is_empty(): groups.append([q[0], q[1], q[2], q[3]])
+			else:
+				same[0][1] += q[1]
+				for o: Node in q[3]: same[0][3][o] = same[0][3].get(o, 0.0) + q[3][o]
+		groups.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+		if groups: out[kind] = groups
+	return out
+## One size of cube for everything, and half of it for small details: another one looks brought from another game
+func _grain(see: Dictionary, lines: Array) -> void:
+	see.grain = _grains(see)
+	for kind: String in see.grain:
+		var l: Array = see.grain[kind]
+		var all := 0.0
+		for q: Array in l: all += q[1]
+		var base: float = l[0][0]
+		for q: Array in l.slice(1, 9):
+			if q[1] < all * .004: continue
+			var k: float = base / q[0]      # over 1: finer than the rest
+			var odd := maxf(k, 1.0 / k)
+			if kind == "pixels" and odd < 2.6 or kind == "cubes" and absf(odd - 2.0) < .25: continue
+			var l2: Array = q[3].keys()
+			l2.sort_custom(func(a: Node, b: Node) -> bool: return q[3][a] > q[3][b])
+			var who := ", ".join(l2.slice(0, 3).map(func(o: Node) -> String: return "'%s'" % _called(o))) + (" and %d more" % (l2.size() - 3) if l2.size() > 3 else "")
+			var mine := "cubes of %s" % _cm(q[0]) if kind == "cubes" else "%d pixels per metre" % roundi(1.0 / q[0])
+			var rest := _cm(base) if kind == "cubes" else str(roundi(1.0 / base))
+			lines.append("Note: uneven detail: %s, around %s, has %s, and most of the piece %s: %s. %s" % [who, _v(q[2]), mine, rest, "%.1f times %s" % [odd, "finer" if k > 1.0 else "coarser"], "Use %s, or %s for small details" % [_cm(base), _cm(base * .5)] if kind == "cubes" else "Side by side one looks blurred: give it more or less of the texture"])
+static func _cm(m: float) -> String: return "%s cm" % str(snappedf(m * 100.0, .01 if m < .02 else .1))
 ## Groups of faces that do not touch, largest first: [cells, centre]. Closer than one cell counts as touching
 func _chunks(see: Dictionary) -> Array:
 	if see.tris > 30000: return []

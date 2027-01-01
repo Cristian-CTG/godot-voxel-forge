@@ -249,6 +249,82 @@ static func make(_k: String, _s: String) -> Node3D:
             seen.append(next(c["data"] for c in r["content"] if c["type"] == "image"))
         self.assertNotEqual(*seen)
 
+    def test_uneven_detail(self):
+        """A part with cubes of another size looks brought from another game. Half of them for details, stretched bars and joined meshes are fine."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "cubes.gdshader"):
+            (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        (self.dir / "grain.gd").write_text("""extends RefCounted
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"good": {"states": ["a"]}, "half": {"states": ["a"]}, "fine": {"states": ["a"]}, "odd": {"states": ["a"]}, "joined": {"states": ["a"]}, "meant": {"states": ["a"], "mixed": true}, "blurred": {"states": ["a"]}}
+static func make(k: String, _s: String) -> Node3D:
+	var n := Node3D.new()
+	if k == "blurred":
+		var im := Image.create(256, 256, false, Image.FORMAT_RGB8)
+		im.fill(Color.RED)
+		for i in 2:
+			var b := BoxMesh.new()
+			b.size = Vector3.ONE * (1.0 if i == 0 else .2)
+			var c := StandardMaterial3D.new()
+			c.albedo_texture = ImageTexture.create_from_image(im)
+			_part(n, b, "box" if i == 0 else "small", c, Vector3(0, b.size.y * .5, i * .8))
+		return n
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://voxel_forge/cubes.gdshader")
+	var a := Cubes.new(.03)
+	a.box(Vector3i(-6, 0, -6), Vector3i(6, 12, 6), Color.RED)
+	var s: float = {"good": .03, "half": .015, "fine": .008, "odd": .02, "joined": .008, "meant": .008}[k]
+	var b := Cubes.new(s)
+	var h := int(.06 / s)
+	b.box(Vector3i(-h, 0, -h), Vector3i(h, h * 2, h), Color.BLUE)
+	var up := Vector3(0, .392, 0)
+	if k == "joined":
+		var t := SurfaceTool.new()
+		t.append_from(a.mesh(), 0, Transform3D())
+		t.append_from(b.mesh(), 0, Transform3D(Basis(Vector3.UP, .4), up))
+		_part(n, t.commit(), "all", look)
+		return n
+	_part(n, a.mesh(), "trunk", look)
+	_part(n, b.mesh(), "hat", look, up)
+	return n
+static func _part(n: Node3D, m: Mesh, name: String, k: Material, at := Vector3.ZERO) -> void:
+	var o := MeshInstance3D.new()
+	o.mesh = m
+	o.name = name
+	o.position = at
+	o.material_override = k
+	n.add_child(o)
+""")
+        said = {k: self.call_tool("show", target="grain.gd", piece=k)[0] for k in ("good", "half", "fine", "odd", "joined", "meant", "blurred")}
+        for k in ("good", "half", "meant"):
+            self.assertNotIn("uneven", said[k])
+        self.assertIn("'hat'", said["fine"])
+        self.assertIn("has cubes of 0.8 cm, and most of the piece 3.0 cm: 3.8 times finer", said["fine"])
+        self.assertIn("has cubes of 2.0 cm", said["odd"])
+        self.assertIn("has cubes of 0.8 cm", said["joined"])
+        self.assertIn("'small'", said["blurred"])
+        self.assertIn("5.0 times finer", said["blurred"])
+
+    def test_uneven_library(self):
+        """One piece of the set with cubes of another size."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "cubes.gdshader"):
+            (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        (self.dir / "family.gd").write_text("""extends RefCounted
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"table": {"states": ["a"]}, "chair": {"states": ["a"]}, "cup": {"states": ["a"]}, "lamp": {"states": ["a"]}}
+static func make(k: String, _s: String) -> Node3D:
+	var c := Cubes.new({"table": .03, "chair": .03, "cup": .015, "lamp": .011}[k])
+	c.box(Vector3i(-5, 0, -5), Vector3i(5, 9, 5), Color.RED)
+	var o := MeshInstance3D.new()
+	o.mesh = c.mesh()
+	o.material_override = ShaderMaterial.new()
+	o.material_override.shader = preload("res://voxel_forge/cubes.gdshader")
+	return o
+""")
+        text, _ = self.call_tool("show", target="family.gd")
+        self.assertIn("cubes of 3.0 cm (2 of 4), and these not: lamp 1.1 cm.", text)
+
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
         import studio

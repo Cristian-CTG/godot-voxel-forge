@@ -19,6 +19,17 @@ t.set_normal(Vector3(p.x * k, 0, 1).normalized())      # p.x from the middle of 
 
 Corners in the same place then share their light, and no crease can show. Leave the sides of the head, the hair and the body with flat faces. Check it from the front, in 3/4 and in profile, and with a light from one side, which is the one that shows creases.
 
+### Large pieces with texture: a trim sheet
+
+One texture divided in horizontal strips (brick, wood, metal edge), shared by many pieces. Each face lies on the strip it needs and repeats along it, so a wall of ten metres is as sharp as a small one, and all share one material.
+
+- For buildings, walls, doors and furniture. Not worth it in characters, nor in cubes, which are coloured by corner or by shader.
+- Decide the strips and the pixels per metre first. Every piece keeps that number; `show` warns when one does not.
+- Hide the repetition with something over it (pipes, plants, decals), or with dirt by vertex colour. That needs vertices: divide a flat wall in 6 to 8 parts.
+- Props that are looked at closely can have their own texture.
+
+Seen in [How AAA Studios Texture Huge Worlds, Class Creatives](https://youtu.be/Jn9Zl5SO4EU). There is no example in this kit yet.
+
 ## Smooth and mechanical
 
 - Godot's `CSGBox3D`, `CSGCylinder3D` and `CSGPolygon3D` cut and join solids. Good for trying; bake to a mesh before using many.
@@ -35,5 +46,6 @@ Corners in the same place then share their light, and no crease can show. Leave 
 - **Silhouette first.** `mode: "clay"` and the front view must be recognizable without colour.
 - **Real measures.** Door 2.0 m, table .75, chair seat .45, step .18, adult 1.7. Voxel people of this kit are 1.35.
 - **Same family.** Keep edge width, saturation and level of detail across the whole library.
+- **One grain.** One size of cube for everything, and half of it for small details. `show` measures it, also in joined, scaled and skinned meshes, and says `uneven detail` when a part or a piece of the set has another one. With textures it compares pixels per metre. If it is on purpose, put `"mixed": true` in the facts of the piece.
 - **A cause for every detail.** How it opens, what holds it, where its cable goes.
 - Work from a reference: `reference` puts the image next to your piece.

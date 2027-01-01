@@ -724,7 +724,7 @@ def serve(server):
             continue
         what, a = m["method"], m.get("params") or {}
         if what == "initialize":
-            result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.0.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
+            result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.1.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
         elif what == "tools/list":
             result = {"tools": TOOLS}
         elif what == "ping":
