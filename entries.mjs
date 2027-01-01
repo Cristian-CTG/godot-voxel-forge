@@ -166,6 +166,8 @@ const studioEntries = TOOLS.filter((tool) => tool.name !== "guide").map((tool) =
     async run(input, host) {
       host.progress(open(host) ? tool.name : "Opening Godot, a few seconds the first time");
       const { text, ok, file } = await call(tool.name, input, host);
+      // what could not be done has to fail, or a script goes on as if nothing had happened. What is to FIX in a piece is an answer, and so is what weigh finds
+      if (!ok && !/^WEIGHT: \d+ to fix/m.test(text)) throw new Error(file ? `${text}\nPicture: ${file}` : text);
       return { text: file ? `${text}\nPicture: ${file}` : text, files: file ? [file] : [], data: { ok, file, ...verdict(text) } };
     },
   };

@@ -33,6 +33,27 @@ INSIDE_OUT = """var t := SurfaceTool.new()
 	for v in f: t.add_vertex(v)
 	o.mesh = t.commit()"""
 
+TWICE = """extends SceneTree
+const Cubes := preload("res://cubes.gd")
+func _init() -> void:
+	var bad := 0
+	for k in 40:
+		seed(k)
+		var c := Cubes.new(1.0)
+		for y in 12:      # a limb that gets wider and narrower, as legs do
+			var a := Vector2i(randi_range(-3, -1), randi_range(1, 4))
+			var b := Vector2i(randi_range(-3, -1), randi_range(1, 4))
+			for x in range(a.x, a.y): for z in range(b.x, b.y): c.put(Vector3i(x * (1 if k % 2 else -1), y, z), Color.RED)      # the right side, from the outside in
+		for h: RefCounted in c.split(func(p: Vector3i) -> bool: return p.y >= 6, Vector3(0, 6, 0), 2.6):
+			var should := 0
+			for p: Vector3i in h.cells: for d: Vector3i in Cubes.DIRS: should += int(not h.cells.has(p + d))
+			var f: PackedVector3Array = h.mesh().get_faces()
+			var is_ := 0.0
+			for i in range(0, f.size(), 3): is_ += (f[i + 1] - f[i]).cross(f[i + 2] - f[i]).length() * .5
+			bad += int(absf(is_ - should) > .01)
+	print("TWICE %d of 80" % bad)
+	quit()
+"""
 TANGENTS = """extends SceneTree
 const L := preload("res://lighten.gd")
 func squares(many: int) -> Mesh:
@@ -762,6 +783,16 @@ static func make(_k: String, _s: String) -> Node3D:
 """)
         text, bad = self.call_tool("show", target="cut.gd", piece="leg")
         self.assertFalse(bad, text)
+
+    def test_no_face_is_drawn_twice(self):
+        """A row that joined towards one side and not towards the other drew part of a cut limb twice, and it flickered."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "project.godot").write_text("config_version=5\n")
+            shutil.copy(HERE.parent / "project/voxel_forge/cubes.gd", tmp)
+            (Path(tmp) / "t.gd").write_text(TWICE)
+            r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=90)
+            self.assertNotIn("ERROR", r.stdout + r.stderr)
+            self.assertIn("TWICE 0 of 80", r.stdout)
 
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")

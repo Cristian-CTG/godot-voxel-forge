@@ -60,7 +60,7 @@ function report(text, data, seconds) {
   if (took) lines.pop();
   const bad = !data.ok;
   const headline = data.fix ? T.fix(data.fix) + (data.decide ? ` · ${T.decide(data.decide)}` : "") : bad ? T.failed : data.decide ? T.decide(data.decide) : T.ok;
-  $("verdict").className = `verdict ${bad ? "bad" : "good"}`;
+  $("verdict").className = `verdict ${bad || data.fix ? "bad" : "good"}`;
   $("headline").textContent = headline;
   $("took").textContent = took ? `${took[1].replace(".", es ? "," : ".")} s` : seconds ? `${seconds} s` : "";
   $("lines").replaceChildren(

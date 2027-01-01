@@ -44,3 +44,26 @@ test("the plugin and the studio have the same version", () => {
   const plugin = JSON.parse(readFileSync(new URL("./omg-plugin.json", import.meta.url), "utf8"));
   assert.ok(readFileSync(new URL("./studio/studio.py", import.meta.url), "utf8").includes(`"version": "${plugin.version}"`));
 });
+
+test("the Skill repeats the options that take several values", () => {
+  const skill = readFileSync(new URL("./skills/voxel-forge/SKILL.md", import.meta.url), "utf8");
+  assert.doesNotMatch(skill, /--(?:times|zone|from|only|keep|pictures) \S+ [\d.]/);
+});
+
+test("what cannot be looked at fails, and what has something to fix does not", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const project = mkdtempSync(`${tmpdir()}/voxel-forge-`);
+  writeFileSync(`${project}/project.godot`, "");
+  const answer = (isError, text) => ({
+    project, data: `${project}/data`, progress() {}, which: async (name) => name,
+    run: async (_command, [, , , got]) => (writeFileSync(got, JSON.stringify({ result: { content: [{ type: "text", text }], isError } })), { exitCode: 0 }),
+  });
+  const show = entries.find((entry) => entry.name === "show");
+  await assert.rejects(show.run({ target: "no.gd" }, answer(true, "File not found: res://no.gd")), /File not found/);
+  assert.equal((await show.run({ target: "a.gd" }, answer(false, "a: 1 TO FIX\nFIX 1: two faces flicker"))).data.fix, 1);
+  const weigh = entries.find((entry) => entry.name === "weigh");
+  assert.equal((await weigh.run({ scene: "a.tscn" }, answer(true, "WEIGHT: 2 to fix"))).data.ok, false);
+  await assert.rejects(weigh.run({ scene: "no.tscn" }, answer(true, "WEIGHT: scene not found. Usage: ...")), /scene not found/);
+  rmSync(project, { recursive: true });
+});

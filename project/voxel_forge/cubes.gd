@@ -173,7 +173,8 @@ func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool:
 	if cells.has(p + d): return kin.has(p + d + n) and not kin.has(p + n)
 	return not kin.has(p + d) or kin.has(p + d + n) or kin.has(p + n)
 func _same(p: Vector3i, d: Vector3i, n: Vector3i, v: Vector3i, c: Color, up: bool, down: bool) -> bool:
-	return cells.has(p + d) and not _step(p, d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
+	# seen from both: at a cut, one cell may end where the other goes on, and a row that joins only one way is drawn twice
+	return cells.has(p + d) and not _step(p, d, n) and not _step(p + d, -d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
 func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int) -> void:
 	var o := Vector3(a) + move + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
 	var l := Vector3(u) * long

@@ -27,7 +27,7 @@ For anything larger than one simple object, read `omg voxel-forge guide method` 
 6. When it is finished, `show` the library without a piece: all together reveal which one does not match the style.
 7. `omg voxel-forge weigh <scene.tscn>` on the scene where they will live.
 
-`show` also takes a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). Useful: `--view parts` labels each part and gives its size and what it touches, `--view read` shows outline, greys and how it looks from afar, `--mode clay` to judge shape without colour, `--focus <part>` for a close-up, `--light night` for what gives light, `--reference <picture>` to see an image next to it, and `--times 0 0.2 0.4` for something that moves. `omg voxel-forge show --help` lists everything.
+`show` also takes a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). Useful: `--view parts` labels each part and gives its size and what it touches, `--view read` shows outline, greys and how it looks from afar, `--mode clay` to judge shape without colour, `--focus <part>` for a close-up, `--light night` for what gives light, `--reference <picture>` to see an image next to it, and `--times 0 --times 0.2 --times 0.4` for something that moves. What takes several values is repeated like that, or goes in a JSON file with `--input ask.json`. `omg voxel-forge show --help` lists everything.
 
 ## What to make it with
 
