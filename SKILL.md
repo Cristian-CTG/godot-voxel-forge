@@ -47,6 +47,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Characters that move, any hard style | `rig.gd`. [references/joints.md](references/joints.md) |
 | Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. [references/animals.md](references/animals.md) |
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
+| A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
 | A slow scene | [references/optimize.md](references/optimize.md) |
 

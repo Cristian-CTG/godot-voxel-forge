@@ -24,10 +24,54 @@ func span(a: Vector3, b: Vector3, c: Color, only := false) -> void:
 	var lo := Vector3i((a.min(b) * 2.0).round())
 	var hi := Vector3i((a.max(b) * 2.0).round())
 	for x in range(lo.x, hi.x): for y in range(lo.y, hi.y): for z in range(lo.z, hi.z): if not only or cells.has(Vector3i(x, y, z)): cells[Vector3i(x, y, z)] = c
+## Takes the cells of the edges between both corners: a box becomes a body with small steps. way: 1 upper edges, -1 lower ones
+func bevel(a: Vector3, b: Vector3, way := 1) -> void:
+	var lo := Vector3i((a.min(b) * 2.0).round())
+	var hi := Vector3i((a.max(b) * 2.0).round())
+	var out := []
+	for p: Vector3i in cells: if p.x >= lo.x and p.y >= lo.y and p.z >= lo.z and p.x < hi.x and p.y < hi.y and p.z < hi.z and not cells.has(p + Vector3i(0, way, 0)):
+		for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]: if not cells.has(p + d):
+			out.append(p)
+			break
+	for p: Vector3i in out: cells.erase(p)
+## Thickens by half a cube what is between both corners, following its shape: brows, lips, collars
+func swell(a: Vector3, b: Vector3, c: Color) -> void:
+	var lo := Vector3i((a.min(b) * 2.0).round())
+	var hi := Vector3i((a.max(b) * 2.0).round())
+	var more := []
+	for p: Vector3i in cells: if p.x >= lo.x and p.y >= lo.y and p.z >= lo.z and p.x < hi.x and p.y < hi.y and p.z < hi.z:
+		for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]: if not cells.has(p + d): more.append_array([p + d, p])
+	for p: Vector3i in more: cells[p] = c
 func carve(a: Vector3, b: Vector3) -> void:
 	var lo := Vector3i((a.min(b) * 2.0).round())
 	var hi := Vector3i((a.max(b) * 2.0).round())
 	for x in range(lo.x, hi.x): for y in range(lo.y, hi.y): for z in range(lo.z, hi.z): cells.erase(Vector3i(x, y, z))
+## Brings the body that blueprint made from flat views. at: cell where its first corner goes (its x is already centred).
+## lights: letters of the colours that shine. tint: over every colour, since those of the picture carry its light
+func read(path: String, at := Vector3i.ZERO, lights := "", tint := Color.WHITE) -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var tones := {}
+	for k: String in d.colours:
+		var c := Color(d.colours[k])
+		tones[k] = Color(c.r, c.g, c.b, 2.0) if k in lights else c * tint
+	var from := at - Vector3i(int(d.size[0]) / 2, 0, 0)
+	for y in d.floors.size():
+		var rows: PackedStringArray = (d.floors[y] as String).split("/")
+		for z in rows.size(): for x in rows[z].length(): if rows[z][x] != ".":
+			var c: Color = tones[rows[z][x]]
+			cells[from + Vector3i(x, y, z)] = Color(c.r, c.g, c.b) if c.a > 1.0 else c
+	var ways := {"front": Vector3i(0, 0, 1), "back": Vector3i(0, 0, -1), "left": Vector3i(1, 0, 0), "right": Vector3i(-1, 0, 0), "top": Vector3i(0, 1, 0)}
+	for side: String in d.paint:
+		var on: Dictionary = drawn.get_or_add(ways[side], {})
+		for k: String in d.paint[side]: for p: Array in d.paint[side][k]: on[from + Vector3i(int(p[0]), int(p[1]), int(p[2]))] = tones[k]
+## The cells that keep says, as another part
+func part(keep: Callable) -> RefCounted:
+	var out: RefCounted = get_script().new(size)
+	out.grain = grain
+	out.move = move
+	out.drawn = drawn
+	for p: Vector3i in cells: if keep.call(p): out.cells[p] = cells[p]
+	return out
 ## Both corners included
 func box(a: Vector3i, b: Vector3i, c: Color) -> void:
 	for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1): for y in range(mini(a.y, b.y), maxi(a.y, b.y) + 1): for z in range(mini(a.z, b.z), maxi(a.z, b.z) + 1): cells[Vector3i(x, y, z)] = c

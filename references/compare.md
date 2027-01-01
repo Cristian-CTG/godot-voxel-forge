@@ -34,6 +34,14 @@ critique(target, piece, state, reference, zone: [745, 159, 1318, 762])          
 
 `from` is the turn and the height in degrees. Turn: 0 front; 90 its left side, and its head points to the left of the picture; -90 its right side; 180 its back.
 
+## Flat views and parts
+
+- If you know that the view is flat, say it: `flat: true` and its exact angle (`[0, 0]` front, `[90, 0]` left side, `[0, 90]` top). Left free, the camera turns a few degrees to hide the faults of the piece: in a front view it once found 21 degrees of height that were not there.
+- If the picture shows only a head, give `only: ["head", "horns", "jaw", "neck"]`: the rest of the body is hidden.
+- The grid, the frame and the letters around the drawing are removed before comparing.
+- To judge several versions, all must be seen in the framing found with the last one.
+- When the number stops moving, look at both pictures in large. It was there, and not in the number, where a flat snout was seen.
+
 ## Material and light
 
 First correct the shape, then the glass, the light and the glow: a wrong shape pushes the colours to hide it. Check the result in a picture that you did not use to adjust.

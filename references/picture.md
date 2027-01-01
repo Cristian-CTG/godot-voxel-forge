@@ -56,3 +56,4 @@ Red: missing in yours. Blue: too much in yours.
 - A picture made by an AI may contradict itself between views. If front and side do not agree, follow the front and tell the user.
 
 When the large shapes are there, go on with [compare.md](compare.md).
+If it has flat views, start with [blueprint.md](blueprint.md): it measures them for you.

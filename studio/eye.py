@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blueprint
 import cameras
 
 MODEL = "https://huggingface.co/onnx-community/dinov2-small/resolve/main/onnx/model.onnx"      # DINOv2 small, Apache 2.0, 88 MB
@@ -110,11 +111,45 @@ def compare(a, b):
     return d, score
 
 
-def refine(ref, start, shoot, say=lambda t: None):
+def clean(im, alpha=None):
+    """The picture without its decoration (grid, frame, letters): what is not the thing becomes plain background. Also the outline."""
+    try:
+        mask, back, level = blueprint.figure(im)
+        if alpha is not None:
+            mask, level = alpha, min(level, 20)
+    except blueprint.Wrong:
+        return im, None, None
+    share = mask.mean()
+    if not .03 < share < .9:      # a photo with a real background: better not to touch it
+        return im, None, None
+    a = np.asarray(im, float).copy()
+    a[~nd.binary_dilation(nd.binary_fill_holes(mask), iterations=2)] = back      # what is inside stays: it can be a dark face
+    return Image.fromarray(a.astype(np.uint8)), mask, level
+
+
+def outline(im, level):
+    """Outline of a photo of the piece, against its own plain background."""
+    a = np.asarray(im, float)
+    edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    return np.linalg.norm(a - np.median(edge, axis=0), axis=2) > level
+
+
+def refine(ref, start, shoot, mask=None, level=None, flat=False):
     """start: (yaw, up, pixels per metre, x, y of the middle of the piece). shoot([q]) -> pictures. Returns the best and its likeness."""
     w, h = ref.im.size
-    look = lambda l: [alike(ref, patches(im)) for im in shoot(l)]
-    here = [tuple(start)]
+    small = {}
+
+    def value(im):
+        v = alike(ref, patches(im))
+        if mask is None:
+            return v
+        if im.size not in small:
+            small[im.size] = np.asarray(Image.fromarray(mask).resize(im.size))
+        m, o = small[im.size], outline(im, level)
+        # where it ends helps to place it; with much weight, the camera turns to hide the faults of the piece
+        return v + (1.0 if flat else .25) * (m & o).sum() / max(1, (m | o).sum())
+
+    look = lambda l: [value(im) for im in shoot(l)]
     # first the size and the place, around what was said
     yaw, up, s, x, y = start
     first = [(yaw, up, s * z, w / 2 + (x - w / 2) * z + i * w * .16, h / 2 + (y - h / 2) * z + j * h * .16) for z in (.72, .85, 1.0, 1.18, 1.4) for i in (-1, 0, 1) for j in (-1, 0, 1)]
@@ -125,12 +160,11 @@ def refine(ref, start, shoot, say=lambda t: None):
         for again in range(2):
             trial = []
             for _, q in pool:
-                for a, b, z, i, j in ((dy, 0, 1, 0, 0), (-dy, 0, 1, 0, 0), (0, du, 1, 0, 0), (0, -du, 1, 0, 0), (0, 0, dz, 0, 0), (0, 0, 1 / dz, 0, 0), (0, 0, 1, dp, 0), (0, 0, 1, -dp, 0), (0, 0, 1, 0, dp), (0, 0, 1, 0, -dp)):
+                for a, b, z, i, j in (() if flat else ((dy, 0, 1, 0, 0), (-dy, 0, 1, 0, 0), (0, du, 1, 0, 0), (0, -du, 1, 0, 0))) + ((0, 0, dz, 0, 0), (0, 0, 1 / dz, 0, 0), (0, 0, 1, dp, 0), (0, 0, 1, -dp, 0), (0, 0, 1, 0, dp), (0, 0, 1, 0, -dp)):
                     trial.append((q[0] + a, max(-60, min(88, q[1] + b)), q[2] * z, w / 2 + (q[3] - w / 2) * z + i * w, h / 2 + (q[4] - h / 2) * z + j * h))
             v = look(trial)
             pool = sorted(pool + list(zip(v, trial)), key=lambda t: -t[0])
             pool = pool[:2 if dy > 5 else 1]
-        say(f"{pool[0][0]:.3f}")
     return pool[0][1], pool[0][0]
 
 
@@ -273,12 +307,19 @@ def main():
     """Talks with the studio in lines of JSON: it asks for photos and ends with the answer."""
     out = sys.stdout
     ask = json.loads(sys.stdin.readline())
-    im = Image.open(ask["reference"]).convert("RGB")
+    im = Image.open(ask["reference"])
+    alpha = im.convert("RGBA").getchannel("A") if "A" in im.getbands() or "transparency" in im.info else None
+    im = im.convert("RGB")
     if ask.get("zone"):
-        im = im.crop(tuple(int(v) for v in ask["zone"]))
+        box = tuple(int(v) for v in ask["zone"])
+        im, alpha = im.crop(box), alpha and alpha.crop(box)
     k = min(1.0, 900 / max(im.size))
     if k < 1:
         im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    if alpha is not None:
+        alpha = np.asarray(alpha.resize(im.size)) > 127
+        alpha = None if alpha.all() or not alpha.any() else alpha
+    im, mask, level = clean(im, alpha)
     ref = Seen(im)
     w, h = im.size
     mid = ask["middle"]
@@ -300,13 +341,13 @@ def main():
         at = ask.get("at") or mid
         d = [a - b for a, b in zip(at, mid)]
         start = (ask["yaw"], ask["up"], s, w / 2 - s * sum(a * b for a, b in zip(m[0], d)), h / 2 + s * sum(a * b for a, b in zip(m[1], d)))
-        q, v = refine(ref, start, shoot)
+        q, v = refine(ref, start, shoot, mask, level, ask.get("flat", False))
     mine = Seen(shoot([q], True)[0])
     maps, score = compare(ref, mine)
     found = zones(maps, ref.on)
     weak = [t for t in lamps(ref, mine) if t[2] < .55]
     sheet(ref, mine, maps, found, ask["out"])
-    print(json.dumps({"done": {"camera": q, "like": v if v is not None else alike(ref, mine.f), "score": score,
+    print(json.dumps({"done": {"camera": q, "like": alike(ref, mine.f), "outline": None if mask is None else float((mask & (o := outline(mine.im, level))).sum() / (mask | o).sum()), "score": score,
         "lamps": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in weak], "zones": [{"at": [round((z[1] + .5) / SIDE * w / k), round((z[0] + .5) / SIDE * h / k)], "much": z[2], "say": words(ref, mine, z, float(maps["meaning"][ref.on].mean()))} for z in found]}}), file=out, flush=True)
 
 

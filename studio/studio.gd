@@ -196,6 +196,10 @@ func _show(ask: Dictionary) -> Dictionary:
 	for k: String in ask.get("set", {}): n.set_indexed(k, ask.set[k])
 	_stage.add_child(n)
 	await process_frame
+	var lack := _only(n, ask)
+	if lack:
+		n.free()
+		return _fail(lack, ask)
 	for i in ceili(float(ask.get("after", 0.0)) * 60): await process_frame
 	var see := _measure(n)
 	if see.parts.is_empty():
@@ -1583,6 +1587,18 @@ func _pixels(font: Font, q: Dictionary) -> void:
 		if r.has_point(p): for d: Vector2 in [Vector2(5, 5), Vector2(5, -5)]: _paper.draw_line(p - d, p + d, Color(1, .15, .75), 2.0, true)
 
 ## The piece seen by that camera, in a picture of size px. how: real, id, normal, albedo
+## Hides what is not in the list: a sheet of a head is compared with the head, not with the whole beast
+func _only(n: Node3D, ask: Dictionary) -> String:
+	var want: Array = ask.get("only", [])
+	if want.is_empty(): return ""
+	var names := []
+	var kept := 0
+	for o: Node in n.find_children("*", "GeometryInstance3D", true, false):
+		var who := String(o.name).replace("_", ".")
+		names.append(who)
+		if want.any(func(w: String) -> bool: return who.begins_with(w.replace("_", "."))): kept += 1
+		else: o.visible = false
+	return "" if kept else "None of those parts is in the piece. There are: %s" % ", ".join(names.slice(0, 40))
 ## The piece as it is, through many cameras, each to its own file: for critique, that looks for the framing of a picture
 func _shots(ask: Dictionary) -> Dictionary:
 	_changed()
@@ -1594,6 +1610,10 @@ func _shots(ask: Dictionary) -> Dictionary:
 	for p: AnimationPlayer in n.find_children("*", "AnimationPlayer", true, false): p.autoplay = ""
 	_stage.add_child(n)
 	await process_frame
+	var lack := _only(n, ask)
+	if lack:
+		n.free()
+		return _fail(lack, ask)
 	var see := _measure(n)
 	if see.parts.is_empty():
 		n.free()

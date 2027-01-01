@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks the studio through the same door an agent uses. Needs Godot:   python3 studio/test_studio.py"""
-import json, math, os, re, struct, subprocess, sys, tempfile, unittest, zlib
+import json, math, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -264,6 +264,38 @@ static func make(_k: String, state: String) -> Node3D:
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_blueprint(self):
+        """Three views drawn from a known body: it must give back that body, cube by cube."""
+        import studio
+        draw = self.dir / "draw.py"
+        draw.write_text("""import sys, numpy as np
+from PIL import Image
+b = np.zeros((12, 14, 20), bool)
+b[2:10, 3:9, 2:15] = 1; b[4:8, 7:12, 13:20] = 1; b[3:9, 0:3, 3:6] = 1; b[3:5, 12:14, 14:16] = 1; b[7:9, 12:14, 14:16] = 1
+def put(g, d, at, im, c=17):
+    for j, i in zip(*np.where(g)):
+        q = im[at[1] + j * c:at[1] + j * c + c, at[0] + i * c:at[0] + i * c + c]
+        q[:] = (200, 170, 235); q[2:-2, 2:-2] = (110 + d[j, i] * 4, 70, 150)
+im = np.zeros((420, 1000, 3), np.uint8) + np.array([30, 20, 40], np.uint8)
+deep = lambda q, ax: q.argmax(ax)
+f = b[:, :, ::-1]; put(f.any(2).T[::-1], deep(f, 2).T[::-1], (43, 60), im)
+l = b[::-1]; put(l.any(0)[::-1, ::-1], deep(l, 0)[::-1, ::-1], (310, 60), im)
+t = b[:, ::-1]; put(t.any(1).T, deep(t, 1).T, (737, 40), im)
+Image.fromarray(im).save(sys.argv[1])""")
+        subprocess.run(["uv", "run", "--quiet", "--no-project", "--python", "3.12", "--with", "numpy", "--with", "pillow", "python", str(draw), str(self.dir / "sheet.png")], check=True, env=studio.plain_env())
+        views = {"front": [10, 20, 280, 400], "left": [285, 20, 690, 400], "top": [700, 10, 990, 410]}
+        text, bad = self.call_tool("blueprint", reference="sheet.png", views=views, save="body.json")
+        self.assertFalse(bad, text)
+        self.assertAlmostEqual(float(re.search(r"Cube: ([\d.]+)", text)[1]), 17, delta=.2)
+        self.assertIn("Body: 8 x 14 x 18 cubes", text)
+        self.assertNotIn("NOT A CLEAN GRID", text)
+        d = json.loads((self.dir / "body.json").read_text())
+        self.assertEqual(sum(c != "." for f in d["floors"] for c in f if c != "/"), 822)
+        # a view turned the other way does not fit with the rest, and it says so
+        text, _ = self.call_tool("blueprint", reference="sheet.png", views={**views, "right": views["left"]})
+        self.assertIn("do not fit with the other views. Much", text)
+
     @unittest.skipUnless(os.environ.get("EYE"), "slow, and downloads 88 MB: EYE=1 to run it")
     def test_critique(self):
         """A picture taken from a known place: it finds the framing, and knows that a robot without eyes is further from it."""
@@ -280,6 +312,8 @@ static func make(_k: String, state: String) -> Node3D:
             self.assertTrue(got["ok"], got)
         finally:
             s.stop()
+        with open(self.dir / "ref0.png", "ab") as f:      # a picture never seen: it remembers the framing of each one
+            f.write(os.urandom(8))
         ask = {"target": "seen.gd", "piece": "robot", "state": "parts", "reference": "ref0.png"}
         text, bad = self.call_tool("critique", **ask)
         self.assertTrue(bad)
