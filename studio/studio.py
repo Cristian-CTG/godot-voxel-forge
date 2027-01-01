@@ -605,6 +605,8 @@ def main():
         names = {"pictures": a.what[1:], "zone": a.zone}
     elif a.what[0] == "camera":
         names = json.loads(Path(a.what[1]).read_text(encoding="utf-8"))
+    elif a.what[0] == "guide":
+        names = {"topic": a.what[1] if len(a.what) > 1 else "start"}
     elif a.what[0] == "blueprint":
         names = {"reference": a.reference[0], "views": {v.split("=")[0]: [int(x) for x in v.split("=")[1].split(",")] for v in a.views or []}}
         names.update({k: v for k, v in (("cube", a.cube), ("split", a.split), ("unit", a.unit), ("save", a.save), ("mirror", False if a.uneven else None)) if v is not None})
