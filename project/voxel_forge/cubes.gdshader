@@ -9,6 +9,8 @@ uniform float rune : hint_range(0.0, 8.0) = 1.5;
 uniform vec3 tint = vec3(1.0);            // over every colour, without touching the piece
 uniform float milk : hint_range(0.0, 1.0) = 0.0;      // light scattered inside the glass: paler and less vivid
 uniform float crisp : hint_range(.02, .3) = .08;      // width of the edges, in cubes
+uniform bool boxed = false;               // a piece made by simplify: its colours come from a drawing
+uniform sampler2D drawing : source_color, filter_linear, repeat_disable;
 varying vec2 p;
 varying vec3 rest;
 varying flat vec2 full;
@@ -21,7 +23,7 @@ void vertex() {
 	int d = (a >> 14) & 7;
 	float g = (a >> 17) > 0 ? .5 : 1.0;
 	full = vec2(float(a & 127), float((a >> 7) & 127)) * g;
-	p = UV * g;
+	p = boxed ? COLOR.rg * full : UV * g;
 	an = vec3(d == 0 ? 1.0 : d == 1 ? -1.0 : 0.0, d == 2 ? 1.0 : d == 3 ? -1.0 : 0.0, d == 4 ? 1.0 : d == 5 ? -1.0 : 0.0);
 	au = d < 2 ? vec3(0, 0, 1) : vec3(1, 0, 0);
 	av = d == 2 || d == 3 ? vec3(0, 0, 1) : vec3(0, 1, 0);
@@ -66,16 +68,23 @@ void fragment() {
 	}
 	glow = min(glow * .55, 1.0) * cloud;
 	float dark = smoothstep(.35, .75, noise((rest + into * 2.6) * .16));      // thicker glass
-	vec3 c = COLOR.rgb * tint;
+	vec4 ink = vec4(COLOR.rgb, float(f >> 4));
+	if (boxed) {      // hard borders between its colours, but soft in one pixel of the screen: with the nearest colour they look like a saw
+		vec2 many = vec2(textureSize(drawing, 0));
+		vec2 at = UV * many;
+		vec2 seam = floor(at + .5);
+		ink = texture(drawing, (seam + clamp((at - seam) / max(fwidth(at), vec2(.0001)), -.5, .5)) / many);
+		ink.a = clamp(ink.a * 2.0 - 1.0, 0.0, 1.0);
+	}
+	vec3 c = ink.rgb * tint;
 	c = mix(c, vec3(dot(c, vec3(.3, .5, .2))) + vec3(.06, .05, .08), milk * min(dot(c, vec3(.3, .4, .3)) * 8.0, 1.0));
 	float vivid = dot(c, vec3(.3, .4, .3));
 	vec3 mist = mix(c * 1.7, core, .34) * min(vivid * 5.0, 1.0);
 	vec3 rim = c * 1.9 + vec3(.05, .05, .10) * min(vivid * 8.0, 1.0);
-	bool lit = (f >> 4) > 0;
 	vec3 body = c * mix(1.12, .72, dark) + rim * soft * .13;
 	float breath = .55 + .45 * noise(rest * .55 + vec3(3.1)) + soft * .25;      // the light of a rune is uneven, as if it came from inside
-	ALBEDO = lit ? c * .6 : mix(body, rim, line * edge);
+	ALBEDO = mix(mix(body, rim, line * edge), c * .6, ink.a);
 	ROUGHNESS = .5;
 	SPECULAR = .25;
-	EMISSION = lit ? mix(c, vec3(1), line * .35) * rune * breath * .62 : body * inner + mist * glow * .42 + rim * (line * edge * .40 + pow(1.0 - nv, 3.0) * .10);
+	EMISSION = mix(body * inner + mist * glow * .42 + rim * (line * edge * .40 + pow(1.0 - nv, 3.0) * .10), mix(c, vec3(1), line * .35) * rune * breath * .62, ink.a);
 }

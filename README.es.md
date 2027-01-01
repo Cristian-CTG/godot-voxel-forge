@@ -38,6 +38,7 @@ Cada `FIX` con número aparece rodeado en la imagen. Los errores de código trae
 | Pide | Cuándo |
 |---|---|
 | `blueprint` | La imagen tiene vistas rectas (frente, lado, arriba). Mide los cubos y da el volumen que encaja en todas |
+| `simplify` | Una pieza de cubos ya terminada, convertida en pocas cajas con un dibujo pequeño, para multitudes y distancia. Conserva esqueleto y animaciones |
 | `measure` | Una imagen de tres cuartos. Señalas esquinas; encuentra la cámara y las da en metros |
 | `trace`, `camera` | Una vista recta, o varios ángulos y fotos hechas de cerca |
 | `compare` | Las formas grandes, en centímetros |
@@ -118,7 +119,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
-- Solo para `blueprint` y `critique`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
+- Solo para `blueprint`, `critique` y `simplify`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
 
 ## ¿Qué modelo de IA necesitas?
 

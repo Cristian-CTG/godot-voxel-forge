@@ -1,6 +1,6 @@
 # The studio
 
-A Godot that stays open and answers requests. It needs Python 3.9 and Godot 4.8. Only `blueprint` and `critique` need [uv](https://docs.astral.sh/uv) too.
+A Godot that stays open and answers requests. It needs Python 3.9 and Godot 4.8. Only `blueprint`, `critique` and `simplify` need [uv](https://docs.astral.sh/uv) too.
 
 ## Connect it
 
@@ -31,6 +31,7 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 | `measure` | The corners of a thing in metres, from one 3/4 picture and the axis of its edges. See [picture.md](picture.md) |
 | `camera` | The place from which one or several pictures were seen, from marked points |
 | `blueprint` | Flat views turned into cubes. See [blueprint.md](blueprint.md) |
+| `simplify` | A cube piece turned into a few boxes, with its skeleton. See [simplify.md](simplify.md) |
 | `critique` | What still differs from a picture, in the same framing and light. See [compare.md](compare.md) |
 | `weigh` | What makes a scene slow without being noticed |
 | `guide` | These guides, for agents that cannot read the folder |

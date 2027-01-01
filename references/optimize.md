@@ -17,6 +17,8 @@ Measure first. Most guesses about what is slow turn out wrong.
 - **Loops that ask too much.** A thin shape inside a big box: pass `only` to `blob`.
 - **Pixels.** Lower render scale with FSR. Raise `fsr_sharpness` to about 1.2 (higher is softer), because the default over-sharpens voxel patterns.
 
+- **Crowds of cube characters.** `simplify` left 200 walking tortoises in an eighth of the GPU time. See [simplify.md](simplify.md).
+
 ## What rarely pays
 
 - Automatic LOD and splitting big walls gained almost nothing in that same game. Measure before adopting them.

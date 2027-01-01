@@ -38,6 +38,7 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | Ask for | When |
 |---|---|
 | `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
+| `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
 | `compare` | The large shapes, in centimetres |
@@ -118,7 +119,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
-- Only for `blueprint` and `critique`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
+- Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
 
 ## Which AI model do you need?
 

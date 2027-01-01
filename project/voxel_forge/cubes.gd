@@ -124,7 +124,12 @@ func split(mine: Callable, joint: Vector3, r: float) -> Array:
 		if Vector3(p).distance_to(joint) <= r and DIRS.all(func(d: Vector3i) -> bool: return cells.has(p + d)): out[1 - i].cells[p] = cells[p]
 	return out
 var _ink := {}
+static var made: Variant = null      # the studio puts a list here to know from which cubes each mesh comes (simplify)
 func mesh() -> ArrayMesh:
+	var out := _mesh()
+	if made is Array: made.append([self, out])
+	return out
+func _mesh() -> ArrayMesh:
 	var t := SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for n: Vector3i in DIRS:

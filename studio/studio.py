@@ -214,6 +214,9 @@ TOOLS = [
         "reference": {"type": "string"}, "views": {"type": "object", "description": "Each flat view and its rectangle in pixels [x0, y0, x1, y1], with some background around and no letters. Names: front, back, left (its head points to the left of the picture), right, top (head down), top_head_up, top_head_left, top_head_right. Example: {\"front\": [74, 76, 888, 700], \"left\": [952, 76, 1766, 700]}"},
         "cube": {"type": "number", "description": "Size of the cube in pixels, if you know it: width of the thing / cubes that you count"}, "split": {"type": "integer", "description": "2: reads half cubes, for faces"}, "mirror": {"type": "boolean", "description": "Its two halves are equal. Default true"},
         "unit": {"type": "number", "description": "Metres of each cube in the file. Default .03"}, "save": {"type": "string", "description": "File to write, .json"}, "project": {"type": "string"}}}},
+    {"name": "simplify", "description": "Turns a piece made of many cubes (cubes.gd) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. Takes 5 to 40 seconds. Needs uv.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The state with its parts loose, not joined"}, "boxes": {"type": "integer", "description": "How many at most. Without it, the fewest that keep 95 % of the outline"},
+        "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes, by the start of their name: head, horns, hand"}, "save": {"type": "string", "description": "Scene to write, .scn"}, "project": {"type": "string"}}}},
     {"name": "critique", "description": "The strictest look at a piece against a picture, or against one panel of a sheet of details (zone). It finds the exact framing by itself, photographs the piece in it and says where they differ and in what: shape, colour, light, small lights (eyes, runes) and fine detail, zone by zone, enlarged in pairs. Call it again after each change: it keeps the framing and says whether you got closer. For the light of the scene to count, give as target a scene or a piece with its own WorldEnvironment. The first time takes 15 to 90 seconds and downloads a vision model of 88 MB; needs uv.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "reference": {"type": "string"}, "zone": ZONE, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name: for a picture that shows a head and not the whole body"}, 
         "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"},
@@ -222,7 +225,7 @@ TOOLS = [
         "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "animals", "styles", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "animals", "styles", "simplify", "optimize"]}}}}]
 
 
 def tell_light(l, yaw):
@@ -472,6 +475,51 @@ class Server:
             return project_of(target)
         return project_of(given or os.getcwd())
 
+    def simplify(self, a, project):
+        t = time.time()
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else project / full).resolve()
+        if not full.is_relative_to(project):
+            raise Trouble("The piece has to be inside the project")
+        save = a.get("save") or f"{full.stem}_{a.get('piece') or ''}_simple.scn".replace("__", "_")
+        out = (project / save.replace("res://", "", 1)).resolve()
+        if out.suffix not in (".scn", ".tscn") or not out.is_relative_to(project):
+            raise Trouble("save has to be a scene of the project that ends in .scn")
+        made = Path(str(out) + ".made")
+        if out.exists() and not made.exists():
+            raise Trouble(f"{out.name} already exists and was not made by simplify. Give another name in save")
+        ask = {"target": "res://" + full.relative_to(project).as_posix(), **{k: a[k] for k in ("piece", "state") if a.get(k)}}
+        with self.lock:
+            if project not in self.studios:
+                self.studios[project] = Studio(project)
+            s = self.studios[project]
+            with tempfile.TemporaryDirectory() as d:
+                d = Path(d)
+                got = s.ask({**ask, "op": "cells", "into": str(d / "cells.json")})
+                if not got["ok"]:
+                    return got["text"], None, False
+                (d / "ask.json").write_text(json.dumps({"parts": json.loads((d / "cells.json").read_text()), **{k: a[k] for k in ("boxes", "keep", "strict") if a.get(k)}, "picture": str(d / "drawing.png"), "save": str(d / "boxes.json")}))
+                r = subprocess.run(eye_command("simplify.py", False) + [str(d / "ask.json")], capture_output=True, text=True, timeout=280, env=plain_env())
+                if r.returncode:
+                    raise Trouble("simplify stopped: " + r.stderr[-600:])
+                n = json.loads(r.stdout)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                done = s.ask({**ask, "op": "boxes", "boxes": str(d / "boxes.json"), "picture": str(d / "drawing.png"), "save": "res://" + out.relative_to(project).as_posix()})
+                if not done["ok"]:
+                    return done["text"], None, False
+                made.write_text("Made by simplify: it can be written again\n")
+                seen = s.ask({"op": "show", "target": "res://" + out.relative_to(project).as_posix()})
+        lines = [f"{n['boxes']} boxes: {got['tris']} triangles before, {n['triangles']} now ({got['tris'] / max(1, n['triangles']):.0f} times less). {n['vertices']} vertices, one drawing of {n['drawing'][0]} x {n['drawing'][1]}",
+                 f"Outline kept: {n['outline'] * 100:.0f} % (front, side and top)"]
+        if len(n["table"]) > 1:
+            lines.append("With other numbers of boxes: " + ", ".join(f"{c}: {v * 100:.0f} %" for c, v in n["table"]))
+        lines.append("Boxes of each part: " + ", ".join(f"{k} {v}" for k, v in n["each"].items()))
+        lines.append(f"Saved: res://{out.relative_to(project).as_posix()}, with its skeleton and animations. It is the far or light version: the original stays as it was")
+        lines.append("LOOK at both, next to each other. The number does not see eyes, claws or curves. If a part lost its character: keep: [its name], or more boxes. Then show it with each clip, and view: joints")
+        lines.append("--- what show says of the simple one")
+        pic = Path(seen["image"]).read_bytes() if seen.get("image") and Path(seen["image"]).is_file() else None
+        return "\n".join(lines) + "\n" + seen["text"] + f"\n({time.time() - t:.1f} s)", pic, True
+
     def blueprint(self, a, project):
         ask = {k: v for k, v in a.items() if k != "project"}
         ask["reference"] = str(find(a["reference"], project))
@@ -603,13 +651,15 @@ class Server:
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint"):
+        if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint", "simplify"):
             raise Trouble(f"Unknown tool: {name}")
         for key, rule in next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"].items():
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
                 raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
         if name == "blueprint":
             return self.blueprint(args, project)
+        if name == "simplify":
+            return self.simplify(args, project)
         if name == "critique":
             return self.critique(args, project)
         if name == "look":
@@ -696,7 +746,7 @@ def serve(server):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--view")
     p.add_argument("--mode", default="shaded")
@@ -710,6 +760,8 @@ def main():
     p.add_argument("--split", type=int)
     p.add_argument("--unit", type=float)
     p.add_argument("--save")
+    p.add_argument("--boxes", type=int, help="simplify: how many at most")
+    p.add_argument("--keep", nargs="+", help="simplify: parts that deserve more boxes")
     p.add_argument("--uneven", action="store_true", help="blueprint: its two halves are not equal")
     p.add_argument("--flat", action="store_true", help="critique: the picture is an exact flat view")
     p.add_argument("--only", nargs="+", help="only these parts, by the start of their name")
@@ -741,6 +793,9 @@ def main():
     elif a.what[0] == "blueprint":
         names = {"reference": a.reference[0], "views": {v.split("=")[0]: [int(x) for x in v.split("=")[1].split(",")] for v in a.views or []}}
         names.update({k: v for k, v in (("cube", a.cube), ("split", a.split), ("unit", a.unit), ("save", a.save), ("mirror", False if a.uneven else None)) if v is not None})
+    elif a.what[0] == "simplify":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("boxes", a.boxes), ("keep", a.keep), ("save", a.save)) if v})
     elif a.what[0] == "critique":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names = dict(zip(("target", "piece", "state"), a.what[1:]))

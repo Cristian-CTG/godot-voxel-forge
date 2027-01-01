@@ -104,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -1594,6 +1594,126 @@ func _pixels(font: Font, q: Dictionary) -> void:
 
 ## The piece seen by that camera, in a picture of size px. how: real, id, normal, albedo
 ## Hides what is not in the list: a sheet of a head is compared with the head, not with the whole beast
+# --- simplify: cubes out, boxes in ----------------------------------------------------------------------------------------
+## The piece, and for each of its meshes the cubes that made it: [node, [[MeshInstance3D, cubes], ...], error]
+func _from_cubes(ask: Dictionary) -> Array:
+	_changed()
+	var kit: GDScript = load("res://voxel_forge/cubes.gd") if FileAccess.file_exists("res://voxel_forge/cubes.gd") else null
+	if kit == null or not "made" in kit: return [null, [], "simplify works with pieces made with voxel_forge/cubes.gd, and this project has none, or an old one: copy voxel_forge/ again"]
+	var got := _open(ask)
+	if got[2]: return [null, [], got[2]]
+	if got[1].is_empty(): return [null, [], "simplify needs a library: a script with LIST and make(name, state)"]
+	if got[1].size() > 1 and not ask.get("piece", ""): return [null, [], "Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return "%s %s" % [q[0], q[1]]))]
+	kit.made = []
+	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1])
+	var made: Array = kit.made
+	kit.made = null
+	if n == null: return [null, [], "make() returned nothing"]
+	var pairs := []
+	var other := []
+	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
+		if o.mesh == null: continue
+		var mine := _corners(o.mesh)
+		var hit := made.filter(func(q: Array) -> bool: return _corners(q[1]) == mine)
+		if hit: pairs.append([o, hit[0][0]])
+		else: other.append(String(o.name))
+	if other:
+		n.free()
+		return [null, [], "These meshes do not come straight from cubes.gd: %s. %s" % [", ".join(other.slice(0, 8)), "Use the state that has its parts loose, not joined in one mesh" if made.size() > 1 else "simplify cannot read them"]]
+	return [n, pairs, "" if pairs else "The piece has no mesh"]
+static func _corners(m: Mesh) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for s in m.get_surface_count(): out.append_array(m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX])
+	return out
+func _cells(ask: Dictionary) -> Dictionary:
+	var got := _from_cubes(ask)
+	if got[2]: return _fail(got[2], ask)
+	var l := []
+	var tris := 0
+	for q: Array in got[1]:
+		var c: RefCounted = q[1]
+		tris += _corners(q[0].mesh).size() / 3
+		l.append({"name": String(q[0].name), "size": c.size, "grain": c.grain, "cells": c.cells.keys().map(func(p: Vector3i) -> Array:
+			var out := [p.x, p.y, p.z, 0]
+			for d: Vector3i in c.DIRS:
+				var k: Color = (c.drawn.get(d, {}) as Dictionary).get(p, c.cells[p])
+				out.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255) + (1 << 24 if k.a > 1.0 else 0))
+			return out)})
+	got[0].free()
+	var f := FileAccess.open(ask.into, FileAccess.WRITE)
+	f.store_string(JSON.stringify(l))
+	f.close()
+	return {"ok": true, "text": "", "tris": tris, "meshes": l.size()}
+## Changes each mesh for its boxes, joins them and saves a scene that needs no code
+func _boxes(ask: Dictionary) -> Dictionary:
+	var got := _from_cubes(ask)
+	if got[2]: return _fail(got[2], ask)
+	var n: Node3D = got[0]
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ask.boxes))
+	var im := Image.load_from_file(ask.picture)
+	var pic := ImageTexture.create_from_image(im)
+	var groups := {}      # those with the same skeleton and material become one
+	var looks := {}
+	for i in got[1].size():
+		var o: MeshInstance3D = got[1][i][0]
+		var c: RefCounted = got[1][i][1]
+		var from: Array = o.mesh.surface_get_arrays(0)
+		var look := o.material_override if o.material_override else o.get_active_material(0)
+		if not looks.has(look): looks[look] = _boxed(look, pic)
+		var key := [o.get_parent(), look, o.skin]
+		if not groups.has(key):
+			var t := SurfaceTool.new()
+			t.begin(Mesh.PRIMITIVE_TRIANGLES)
+			groups[key] = [t, o, 0]
+		var g: Array = groups[key]
+		var t: SurfaceTool = g[0]
+		for f: Dictionary in d.parts[i].faces:
+			var side := int(f.d)
+			var pack := Vector2(int(f.u[0]) + int(f.u[1]) * 128 + side * 16384 + (131072 if c.grain < 1.0 else 0), (int(f.cell[0]) + 128) + (int(f.cell[1]) + 64) * 256 + (int(f.cell[2]) + 128) * 65536)
+			for k in 4:
+				var x := 1.0 if k in [1, 2] else 0.0
+				var y := 1.0 if k > 1 else 0.0
+				if from[Mesh.ARRAY_BONES]:
+					t.set_bones(PackedInt32Array([from[Mesh.ARRAY_BONES][0], 0, 0, 0]))
+					t.set_weights(PackedFloat32Array([1, 0, 0, 0]))
+				t.set_normal((o.transform.basis * Vector3(f.n[0], f.n[1], f.n[2])).normalized())
+				t.set_color(Color(x, y, 1, int(f.edges) / 31.0))
+				t.set_uv(Vector2(f.uv[0] + f.uv[2] * x, f.uv[1] + f.uv[3] * y))
+				t.set_uv2(pack)
+				t.add_vertex(o.transform * Vector3(f.at[k][0], f.at[k][1], f.at[k][2]))
+			for k: int in [0, 2, 1, 0, 3, 2] if f.turn else [0, 1, 2, 0, 2, 3]: t.add_index(g[2] + k)
+			g[2] += 4
+	for key: Array in groups:
+		var g: Array = groups[key]
+		var o := MeshInstance3D.new()
+		o.name = "body" if groups.size() == 1 else String(g[1].name)
+		o.mesh = g[0].commit()
+		o.material_override = looks[key[1]]
+		o.skin = key[2]
+		key[0].add_child(o)
+		if g[1].skin: o.skeleton = NodePath("..")
+		g.append(o)
+	for q: Array in got[1]: q[0].free()
+	for key: Array in groups: if groups.size() == 1: groups[key][3].name = "body"
+	n.name = String(ask.save).get_file().get_basename().to_pascal_case()
+	for o: Node in n.find_children("*", "", true, false): o.owner = n
+	var s := PackedScene.new()
+	var bad := s.pack(n)
+	if bad == OK: bad = ResourceSaver.save(s, ask.save, ResourceSaver.FLAG_COMPRESS)
+	n.free()
+	return {"ok": true, "text": ""} if bad == OK else _fail("The scene could not be saved in %s: %s" % [ask.save, error_string(bad)], ask)
+static func _boxed(look: Material, pic: Texture2D) -> Material:
+	var k: Material = look.duplicate() if look else StandardMaterial3D.new()
+	if k is ShaderMaterial:
+		k.set_shader_parameter("boxed", true)
+		k.set_shader_parameter("drawing", pic)
+	elif k is BaseMaterial3D:
+		k.vertex_color_use_as_albedo = false
+		k.albedo_texture = pic
+		k.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		k.texture_repeat = false
+	return k
+
 func _only(n: Node3D, ask: Dictionary) -> String:
 	var want: Array = ask.get("only", [])
 	if want.is_empty(): return ""

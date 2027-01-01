@@ -49,6 +49,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
+| The light version of a cube piece: crowds, far away | `simplify`. [references/simplify.md](references/simplify.md) |
 | A slow scene | [references/optimize.md](references/optimize.md) |
 
 For the voxel kit, copy `<skill>/project/voxel_forge/` to `res://voxel_forge/` (the path matters) and add `voxel_forge/cache/` to `.gitignore`. Other styles do not need to copy anything.

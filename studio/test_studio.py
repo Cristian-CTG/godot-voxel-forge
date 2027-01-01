@@ -295,6 +295,52 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertLess(abs(up - 35), 5)
         self.assertLess(cameras.save(s.cams[0], (780, 1020))["fov"], 10)
 
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_simplify(self):
+        """A beast of boxes comes back in as many boxes as it was made with, equal on both sides, with its light, its skeleton and its animations."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "cubes.gdshader", "rig.gd"):
+            (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        (self.dir / "beast.gd").write_text("""extends RefCounted
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const Rig := preload("res://voxel_forge/rig.gd")
+const LIST := {"beast": {"states": ["loose", "game"]}}
+static func make(_k: String, state: String) -> Node3D:
+	var r := Rig.new({"Hips": ["", Vector3(0, .5, 0)], "Head": ["Hips", Vector3(0, .8, .3)], "LeftHand": ["Hips", Vector3(.4, .5, 0)], "RightHand": ["Hips", Vector3(-.4, .5, 0)]})
+	var c := Cubes.new(.05)
+	c.box(Vector3i(-5, 4, -8), Vector3i(5, 13, 8), Color.RED)
+	c.box(Vector3i(-2, 14, -4), Vector3i(2, 17, 4), Color.RED)
+	r.add("Hips", c.mesh(), "trunk")
+	c = Cubes.new(.05)
+	c.box(Vector3i(-3, 12, 9), Vector3i(3, 18, 14), Color.BLUE)
+	c.paint(Vector3i(0, 0, 1), Vector2i(-2, 16), ["*...*"], Color(1, 1, 1, 2))
+	r.add("Head", c.mesh(), "head")
+	for s: int in [1, -1]:
+		c = Cubes.new(.05)
+		c.box(Vector3i(6 * s, 0, -2), Vector3i(9 * s, 9, 2), Color.GREEN)
+		r.add("LeftHand" if s > 0 else "RightHand", c.mesh(), "arm.%d" % s)
+	var k := ShaderMaterial.new()
+	k.shader = preload("res://voxel_forge/cubes.gdshader")
+	return r.build(k, state == "game")
+""")
+        text, bad = self.call_tool("simplify", target="beast.gd", piece="beast", state="loose", save="far.scn")
+        self.assertFalse(bad, text)
+        self.assertIn("5 boxes:", text)
+        self.assertIn("Outline kept: 100 %", text)
+        self.assertIn("far.scn: OK", text)
+        self.assertIn("1 meshes", text)
+        text, bad = self.call_tool("show", target="far.scn", clip="walk")
+        self.assertFalse(bad, text)
+        self.assertIn("walk:", text)
+        # joined in one mesh it cannot be read, and it says what to do; and it never writes over a scene of the user
+        text, bad = self.call_tool("simplify", target="beast.gd", piece="beast", state="game")
+        self.assertTrue(bad)
+        self.assertIn("parts loose", text)
+        (self.dir / "mine.scn").write_text("of the user")
+        text, bad = self.call_tool("simplify", target="beast.gd", piece="beast", state="loose", save="mine.scn")
+        self.assertTrue(bad)
+        self.assertEqual((self.dir / "mine.scn").read_text(), "of the user")
+
     def test_a_cut_is_not_an_edge(self):
         """A leg split at its joints shone with a line at each cut that the thing does not have."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
