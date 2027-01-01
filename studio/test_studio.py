@@ -770,7 +770,7 @@ static func make(_k: String, state: String) -> Node3D:
                          for x in range(a[0], a[0] + n[0]) for y in range(a[1], a[1] + n[1]) for z in range(a[2], a[2] + n[2])}
                 other = {(-x - half, y, z) for x, y, z in cells}
                 for n, l in enumerate([cells | other] if i % 2 else [cells, other]):
-                    parts.append({"name": f"part_{i}_{n}", "size": .025 if half else .05, "grain": .5 if half else 1, "cells": [[*c, 0, *(r.choice((255, 65280, 33488896)) for _ in range(6))] for c in sorted(l)]})
+                    parts.append({"name": f"part_{i}_{n}", "size": .025 if half else .05, "grain": .5 if half else 1, **({"move": [1.05, 1, 1, .01, -.005, .02], "frame": k % 2} if i == 3 else {}), "cells": [[*c, 0, *(r.choice((255, 65280, 33488896)) for _ in range(6))] for c in sorted(l)]})
             got = []
             for name, cmd in (("python", studio.eye_command("simplify.py", False)), ("rust", exe)):
                 ask = self.dir / f"{name}.json"

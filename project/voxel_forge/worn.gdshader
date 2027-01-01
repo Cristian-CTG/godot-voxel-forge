@@ -10,6 +10,8 @@ uniform float edge : hint_range(0.0, 1.0) = .22;       // light on the edges of 
 uniform float patch_size : hint_range(1.0, 20.0) = 3.4;      // of the stains, in cubes
 uniform float corner : hint_range(0.0, 1.0) = .5;     // shade where another cube rises
 uniform float glow : hint_range(0.0, 8.0) = 1.6;       // colours with alpha over 1
+uniform bool boxed = false;       // a piece made by simplify: colours, stains and corners come in its drawing
+uniform sampler2D drawing : source_color, filter_linear, repeat_disable;
 varying vec2 p;
 varying vec3 rest;
 varying flat vec2 full;
@@ -25,7 +27,7 @@ void vertex() {
 	old = (a >> 18) & 63;
 	full = vec2(float(a & 127), float((a >> 7) & 127)) * g;
 	wall = ivec2(UV / 256.0);
-	p = (UV - vec2(wall) * 256.0) * g;
+	p = boxed ? COLOR.rg * full : (UV - vec2(wall) * 256.0) * g;
 	vec3 an = vec3(d == 0 ? 1.0 : d == 1 ? -1.0 : 0.0, d == 2 ? 1.0 : d == 3 ? -1.0 : 0.0, d == 4 ? 1.0 : d == 5 ? -1.0 : 0.0);
 	au = d < 2 ? vec3(0, 0, 1) : vec3(1, 0, 0);
 	av = d == 2 || d == 3 ? vec3(0, 0, 1) : vec3(0, 1, 0);
@@ -53,6 +55,15 @@ void fragment() {
 	float stains = float(old & 7) / 7.0 * amount;
 	float tone = float((old >> 3) & 3) / 3.0 * tones;
 	vec3 c = COLOR.rgb;
+	float lit = float(f >> 4);
+	if (boxed) {      // hard borders between its colours, soft in one pixel of the screen
+		vec2 many = vec2(textureSize(drawing, 0));
+		vec2 at = UV * many;
+		vec2 border = floor(at + .5);
+		vec4 ink = texture(drawing, (border + clamp((at - border) / max(fwidth(at), vec2(.0001)), -.5, .5)) / many);
+		c = ink.rgb;
+		lit = clamp(ink.a * 2.0 - 1.0, 0.0, 1.0);
+	}
 	c *= 1.0 + (hash(cube + 3.7) * .7 + hash(half_cube + 9.1) * .3 - .5) * .62 * tone * near;
 	if (stains > 0.0) {
 		float big = noise(cube / patch_size + 11.0) * .84 + hash(cube + 5.3) * .10 + hash(half_cube + 5.3) * .06;
@@ -79,5 +90,5 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = .9;
 	SPECULAR = .2;
-	EMISSION = float(f >> 4) * COLOR.rgb * glow;
+	EMISSION = lit * (boxed ? c : COLOR.rgb) * glow;
 }

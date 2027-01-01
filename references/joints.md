@@ -73,7 +73,6 @@ return r.build(material, state == "game")      # true: one single mesh, for the 
 - `view: "joints"` measures holes, not parts that go through each other.
 - Animations from other files have not been tested.
 - No cloth. Fingers and face are up to each character: bones with the names of the profile, and `Rig.face()` (guide `motion`).
-- `simplify` does not take parts moved after `mesh()`, nor characters with `stand`.
 
 ## Sources
 

@@ -1955,14 +1955,49 @@ func _from_cubes(ask: Dictionary) -> Array:
 	var other := []
 	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
 		if o.mesh == null: continue
-		var mine := _corners(o.mesh)
-		var hit := made.filter(func(q: Array) -> bool: return _corners(q[1]) == mine)
-		if hit: pairs.append([o, hit[0][0]])
+		if o.mesh is ArrayMesh and o.mesh.get_blend_shape_count() > 0: continue      # a face that moves stays as it is
+		# a part may have been moved after it was made: what the shader reads says which one it is, and its corners say where it went
+		var mine := _marks_of(o.mesh)
+		var hit := made.filter(func(q: Array) -> bool: return _marks_of(q[1]) == mine)
+		if hit: pairs.append([o, hit[0][0], _went(_corners(hit[0][1]), _corners(o.mesh))])
 		else: other.append(String(o.name))
 	if other:
 		n.free()
 		return [null, [], "These meshes do not come straight from cubes.gd: %s. %s" % [", ".join(other.slice(0, 8)), "Use the state that has its parts loose, not joined in one mesh" if made.size() > 1 else "simplify cannot read them"]]
+	# parts that turned the same way share a frame, and only inside one can it be known which faces would flicker: [node, cubes, frame, move in it, its number]
+	var frames := [Transform3D()]
+	for q: Array in pairs:
+		var t: Transform3D = q[2]
+		var k := 0
+		while k < frames.size() and not _straight(frames[k].affine_inverse() * t): k += 1
+		if k == frames.size(): frames.append(t)
+		q[2] = frames[k]
+		q.append_array([frames[k].affine_inverse() * t, k])
 	return [n, pairs, "" if pairs else "The piece has no mesh"]
+static func _marks_of(m: Mesh) -> Array:
+	var ar := m.surface_get_arrays(0) if m.get_surface_count() == 1 else []
+	return [ar[Mesh.ARRAY_TEX_UV], ar[Mesh.ARRAY_TEX_UV2]] if ar else []
+## The move that takes some corners to the others
+static func _went(a: PackedVector3Array, b: PackedVector3Array) -> Transform3D:
+	if a == b: return Transform3D()
+	var i := [0, 0, 0, 0]
+	var best := [0.0, 0.0, 0.0]
+	for k in a.size(): if a[k].distance_to(a[0]) > best[0]: best[0] = a[k].distance_to(a[0]); i[1] = k
+	for k in a.size():
+		var v := (a[i[1]] - a[0]).cross(a[k] - a[0]).length()
+		if v > best[1]: best[1] = v; i[2] = k
+	for k in a.size():
+		var v := absf((a[i[1]] - a[0]).cross(a[i[2]] - a[0]).dot(a[k] - a[0]))
+		if v > best[2]: best[2] = v; i[3] = k
+	var from := Basis(a[i[1]] - a[0], a[i[2]] - a[0], a[i[3]] - a[0])
+	var to := Basis(b[i[1]] - b[0], b[i[2]] - b[0], b[i[3]] - b[0])
+	var t := Transform3D(to * from.inverse(), Vector3.ZERO)
+	t.origin = b[0] - t.basis * a[0]
+	return t
+## Without a turn, simplify can move it itself, and then it sees which faces would flicker
+static func _straight(t: Transform3D) -> bool:
+	for i in 3: for j in 3: if (i == j and t.basis[i][j] <= 0.0) or (i != j and absf(t.basis[i][j]) > 1e-4): return false
+	return true
 static func _corners(m: Mesh) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for s in m.get_surface_count(): out.append_array(m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX])
@@ -1975,10 +2010,10 @@ func _cells(ask: Dictionary) -> Dictionary:
 	for q: Array in got[1]:
 		var c: RefCounted = q[1]
 		tris += _corners(q[0].mesh).size() / 3
-		l.append({"name": String(q[0].name), "size": c.size, "grain": c.grain, "cells": c.cells.keys().map(func(p: Vector3i) -> Array:
+		l.append({"name": String(q[0].name), "size": c.size, "grain": c.grain, "move": [q[3].basis.x.x, q[3].basis.y.y, q[3].basis.z.z, q[3].origin.x, q[3].origin.y, q[3].origin.z], "frame": q[4], "cells": c.cells.keys().map(func(p: Vector3i) -> Array:
 			var out := [p.x, p.y, p.z, 0]
 			for d: Vector3i in c.DIRS:
-				var k: Color = (c.drawn.get(d, {}) as Dictionary).get(p, c.cells[p])
+				var k: Color = c.seen(p, d) if c.has_method("seen") and not c.cells.has(p + d) else (c.drawn.get(d, {}) as Dictionary).get(p, c.cells[p])
 				out.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255) + (1 << 24 if k.a > 1.0 else 0))
 			return out)})
 	got[0].free()
@@ -1999,6 +2034,7 @@ func _boxes(ask: Dictionary) -> Dictionary:
 	for i in got[1].size():
 		var o: MeshInstance3D = got[1][i][0]
 		var c: RefCounted = got[1][i][1]
+		var put: Transform3D = o.transform * got[1][i][2]
 		var from: Array = o.mesh.surface_get_arrays(0)
 		var look := o.material_override if o.material_override else o.get_active_material(0)
 		if not looks.has(look): looks[look] = _boxed(look, pic)
@@ -2018,11 +2054,11 @@ func _boxes(ask: Dictionary) -> Dictionary:
 				if from[Mesh.ARRAY_BONES]:
 					t.set_bones(PackedInt32Array([from[Mesh.ARRAY_BONES][0], 0, 0, 0]))
 					t.set_weights(PackedFloat32Array([1, 0, 0, 0]))
-				t.set_normal((o.transform.basis * Vector3(f.n[0], f.n[1], f.n[2])).normalized())
+				t.set_normal((put.basis * Vector3(f.n[0], f.n[1], f.n[2])).normalized())
 				t.set_color(Color(x, y, 1, int(f.edges) / 31.0))
 				t.set_uv(Vector2(f.uv[0] + f.uv[2] * x, f.uv[1] + f.uv[3] * y))
 				t.set_uv2(pack)
-				t.add_vertex(o.transform * Vector3(f.at[k][0], f.at[k][1], f.at[k][2]))
+				t.add_vertex(put * Vector3(f.at[k][0], f.at[k][1], f.at[k][2]))
 			for k: int in [0, 2, 1, 0, 3, 2] if f.turn else [0, 1, 2, 0, 2, 3]: t.add_index(g[2] + k)
 			g[2] += 4
 	for key: Array in groups:

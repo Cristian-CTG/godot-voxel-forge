@@ -36,6 +36,16 @@ fn read_part(d: &Json) -> Result<Part, String> {
         return Err("a part has no cells".into());
     }
     let half = d.need("grain")?.num()? < 1.0;
+    let mut moved = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+    if let Some(l) = d.given("move") {
+        let l = l.list()?;
+        if l.len() != 6 {
+            return Err("move has six numbers".into());
+        }
+        for (a, b) in moved.iter_mut().zip(l) {
+            *a = b.num()?;
+        }
+    }
     Ok(Part {
         name: d.need("name")?.text()?.to_string(),
         size: d.need("size")?.num()?,
@@ -44,6 +54,8 @@ fn read_part(d: &Json) -> Result<Part, String> {
         ink,
         half,
         off: if half { [0.0; 3] } else { [-0.5, 0.0, -0.5] },
+        moved,
+        frame: d.given("frame").map_or(Ok(0.0), Json::num)?,
         mirror: false,
         twin: None,
     })

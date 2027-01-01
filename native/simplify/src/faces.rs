@@ -4,6 +4,7 @@ use crate::search::{Part, Span};
 
 pub const DIRS: [[i64; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 type P3 = [f64; 3];
+type Plane = (usize, f64, P3, P3); // axis, side, and the corners of a face
 
 /// Colours of a rectangle, row by row
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -123,7 +124,7 @@ impl Side {
 
 pub fn faces(parts: &[Part], chosen: &[Vec<Span>]) -> (Vec<Vec<Face>>, Vec<Ink>) {
     let (mut out, mut inks) = (vec![], vec![]);
-    let mut before: Vec<(usize, f64, P3, P3)> = vec![];
+    let mut before: Vec<(f64, Vec<Plane>)> = vec![];
     // in metres, the box around the boxes of each part
     let limits: Vec<[P3; 2]> = parts.iter().zip(chosen).map(|(p, l)| {
         let far = |i: usize, f: fn(f64, f64) -> f64, from: f64| l.iter().map(|b| b[i]).fold(from, f) * p.size;
@@ -174,7 +175,7 @@ pub fn faces(parts: &[Part], chosen: &[Vec<Span>]) -> (Vec<Vec<Face>>, Vec<Ink>)
                         c[ax] = s.plane;
                         c[u] = lo[u] + a as f64;
                         c[w] = lo[w] + b as f64;
-                        c.map(|q| round6(q * p.size))
+                        std::array::from_fn(|i| round6(c[i] * p.size * p.moved[i] + p.moved[i + 3]))
                     });
                     let q = s.place(r[0], r[2]);
                     let cell = std::array::from_fn(|i| (q[i] - s.v[i] * 0.5 - p.off[i] + 1e-6).floor() as i64);
@@ -184,7 +185,11 @@ pub fn faces(parts: &[Part], chosen: &[Vec<Span>]) -> (Vec<Vec<Face>>, Vec<Ink>)
                 }
             }
         }
-        apart(&mut mine, &mut before);
+        let at = before.iter().position(|q| q.0 == p.frame).unwrap_or_else(|| {
+            before.push((p.frame, vec![]));
+            before.len() - 1
+        });
+        apart(&mut mine, &mut before[at].1);
         out.push(mine);
     }
     (out, inks)
@@ -256,7 +261,7 @@ fn ends(parts: &[Part], chosen: &[Vec<Span>], limits: &[[P3; 2]], me: usize, s: 
 
 /// In the plane of a face of another part, both would flicker. The whole plane of this part goes in a little, so that no crack opens;
 /// and no face is taken out, because each part moves
-fn apart(mine: &mut [Face], before: &mut Vec<(usize, f64, P3, P3)>) {
+fn apart(mine: &mut [Face], before: &mut Vec<Plane>) {
     let edge = |c: &[P3; 4], i: usize| c.iter().map(|p| p[i]).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
     let mut planes: Vec<(usize, f64, f64, usize)> = vec![];
     for f in mine.iter() {

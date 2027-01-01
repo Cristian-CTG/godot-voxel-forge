@@ -49,6 +49,9 @@ class Part:
         self.off = np.zeros(3) if self.half else np.array([-.5, 0, -.5])
         self.key = set(map(tuple, self.cells))
         self.twin = None
+        move = d.get("move") or [1, 1, 1, 0, 0, 0]      # size and place after it was made, when it did not turn
+        self.frame = d.get("frame") or 0      # parts that turned the same way have the same one
+        self.scale, self.to = np.array(move[:3], float), np.array(move[3:], float)
 
     def centres(self):
         return self.cells + self.off + .5
@@ -208,7 +211,7 @@ def main():
         n = next(i for i, r in enumerate(table) if r[1] >= min(.95, top - .01))
         chosen = choose(COUNTS[n])
 
-    inks, out, before = [], [], []
+    inks, out, every = [], [], {}
     limits = [[(np.min([np.array(b[::2]) for b in l], 0) * p.size, np.max([np.array(b[1::2]) for b in l], 0) * p.size) if l else (np.full(3, -99.), np.full(3, 99.))][0] for p, l in zip(parts, chosen)]
     for me, (p, boxes) in enumerate(zip(parts, chosen)):
         seen = []      # its visible cells and their colours, on each side
@@ -276,11 +279,12 @@ def main():
                     c[:, ax] = (hi if v[ax] > 0 else lo)[ax]
                     c[:, u] = lo[u] + np.array([r[2], r[3], r[3], r[2]])
                     c[:, w] = lo[w] + np.array([r[0], r[0], r[1], r[1]])
-                    c *= p.size
+                    c = c * p.size * p.scale + p.to
                     first = np.floor(q[r[0], r[2]] - v * .5 - p.off + 1e-6)
                     faces.append({"at": c.round(6).tolist(), "n": v.tolist(), "u": [r[3] - r[2], r[1] - r[0]], "d": d, "edges": flags, "cell": [int(x) for x in first], "turn": bool(np.cross(np.eye(3)[u], np.eye(3)[w]) @ v > 0)})
                     inks.append(col)
         # in the plane of a face of another part, both would flicker. The whole plane of this part goes in a little, so that no crack opens; and no face is taken out, because each part moves
+        before = every.setdefault(p.frame, [])
         mine = [(f, f["d"] // 2, 1 - f["d"] % 2 * 2, np.array(f["at"])) for f in faces]
         planes = {}
         for _, ax, s, c in mine:
@@ -294,7 +298,7 @@ def main():
                 if k:
                     c[np.abs(old[:, ax] - h) < 2e-5, ax] = h - s * .0045 * k
             f["at"] = c.round(6).tolist()
-        before += [(ax, s, c.min(0), c.max(0)) for _, ax, s, c in mine]
+        before += [(ax, s, c.min(0), c.max(0)) for _, ax, s, c in mine]      # the same list: it stays in its frame
         out.append({"name": p.name, "fine": p.half, "faces": faces})
     # one drawing for all: equal ones share their place, and a plain one is a single point
     wide = 64

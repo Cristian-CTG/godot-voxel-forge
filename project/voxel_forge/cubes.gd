@@ -176,6 +176,41 @@ func _mesh() -> ArrayMesh:
 ## A corner: another cube rises from that side of the face. With `wear`, the shader darkens it
 var _walls := Vector2i.ZERO
 func _wall(p: Vector3i, d: Vector3i, n: Vector3i) -> int: return int(not wear.is_empty() and cells.has(p + d + n))
+## Colour of one face with its wear and the shade of its corners, as worn.gdshader draws it: simplify puts it in its drawing
+const DIRT := Color(.23, .165, .14)
+const RUST := Color(.55, .30, .15)
+func seen(p: Vector3i, n: Vector3i) -> Color:
+	var flat: Color = (drawn.get(n, {}) as Dictionary).get(p, cells[p])
+	if wear.is_empty() or flat.a > 1.0: return flat
+	var c := flat.srgb_to_linear()
+	var w: Array = wear.get(flat, [0, 0, false])
+	var cube := (Vector3(p) * grain).floor()
+	var small := Vector3(p) if grain < 1.0 else Vector3(p) * 2.0
+	c *= 1.0 + (_hash(cube + Vector3.ONE * 3.7) * .7 + _hash(small + Vector3.ONE * 9.1) * .3 - .5) * .62 * w[1] / 3.0
+	var stains: float = w[0] / 7.0
+	if stains > 0.0:
+		var limit := lerpf(.86, .42, stains)
+		var big := _noise(cube / 3.4 + Vector3.ONE * 11.0) * .84 + _hash(cube + Vector3.ONE * 5.3) * .10 + _hash(small + Vector3.ONE * 5.3) * .06
+		var other := _noise(cube / 3.4 * 1.15 + Vector3.ONE * 47.0) * .84 + _hash(cube + Vector3.ONE * 1.9) * .10 + _hash(small + Vector3.ONE * 1.9) * .06
+		c = c.lerp(RUST.srgb_to_linear() * (.8 + .4 * _hash(cube)), smoothstep(limit - .015, limit + .015, other + (.07 if w[2] else -.05)) * .78)
+		var speck := float(_hash(small + Vector3.ONE * 21.0) >= 1.0 - .07 * stains)
+		c = c.lerp(DIRT.srgb_to_linear() * (.8 + .4 * _hash(cube + Vector3.ONE * 2.0)), maxf(speck, smoothstep(limit - .015, limit + .015, big)) * .82)
+	var light := 1.0
+	for d: Vector3i in DIRS: if d != n and d != -n and cells.has(p + d + n): light *= 1.0 - exp(-.75 * grain)
+	c *= 1.0 - .5 * (1.0 - light)
+	c = c.linear_to_srgb()
+	return Color(c.r, c.g, c.b, flat.a)
+static func _hash(q: Vector3) -> float:
+	q *= .1031
+	q -= q.floor()
+	q += Vector3.ONE * (q.dot(Vector3(q.z, q.y, q.x)) + 31.32 * (q.x + q.y + q.z))
+	return fposmod((q.x + q.y) * q.z, 1.0)
+static func _noise(q: Vector3) -> float:
+	var i := q.floor()
+	var f := q - i
+	f = f * f * (Vector3.ONE * 3.0 - 2.0 * f)
+	var h := range(8).map(func(k: int) -> float: return _hash(i + Vector3(k & 1, (k >> 1) & 1, k >> 2)))
+	return lerpf(lerpf(lerpf(h[0], h[1], f.x), lerpf(h[2], h[3], f.x), f.y), lerpf(lerpf(h[4], h[5], f.x), lerpf(h[6], h[7], f.x), f.y), f.z)
 func _old(c: Color) -> int:
 	var w: Array = wear.get(c, [])
 	return clampi(w[0], 0, 7) + clampi(w[1], 0, 3) * 8 + (32 if w[2] else 0) if w else 0
