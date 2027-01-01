@@ -59,7 +59,9 @@ Other styles do not need the kit:
 | `forge.gd` | Boxes, round bars, elbows, cables, perforated sheets and free shapes |
 | `carve.gd`, `bake.gd` | Carves small objects and turns them into light meshes that share a texture |
 | `figure.gd` | People that walk, each one described by a row of data |
-| `rig.gd` | Characters of hard parts on a standard humanoid skeleton: idle, walk, wave, crouch |
+| `rig.gd` | Characters of hard parts on a standard humanoid skeleton: idle, walk with several moods, run, jump, wave, crouch, punch, take a blow |
+| `face.gd` | Faces that blink by themselves and change expression |
+| `feel.gd` | Effects of a blow: stop, flash, dust, shake, squash |
 | `beast.gd`, `cubes.gd` | Animals with any number of legs and their gaits, made of cubes |
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |

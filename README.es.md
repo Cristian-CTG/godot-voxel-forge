@@ -59,7 +59,9 @@ Otros estilos no necesitan el kit:
 | `forge.gd` | Cajas, barras redondas, codos, cables, láminas perforadas y formas libres |
 | `carve.gd`, `bake.gd` | Talla objetos pequeños y los convierte en mallas livianas que comparten textura |
 | `figure.gd` | Personas que caminan, cada una descrita con una fila de datos |
-| `rig.gd` | Personajes de partes rígidas sobre un esqueleto humanoide estándar: reposo, caminar, saludar, agacharse |
+| `rig.gd` | Personajes de partes rígidas sobre un esqueleto humanoide estándar: reposo, caminar con varios ánimos, correr, saltar, saludar, agacharse, golpear, recibir un golpe |
+| `face.gd` | Caras que parpadean solas y cambian de expresión |
+| `feel.gd` | Efectos de un golpe: pausa, destello, polvo, sacudida, aplastamiento |
 | `beast.gd`, `cubes.gd` | Animales con cualquier número de patas y sus pasos, hechos de cubos |
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
