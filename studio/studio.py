@@ -337,7 +337,13 @@ def solve(args, project):
         d.parent.mkdir(parents=True, exist_ok=True)
         d.write_text(json.dumps(keep), encoding="utf-8")
         refs.append({"path": str(p["path"]), "marks": p["points"], "found": found, "lines": cross})
-    lines.append(f"Half of the marks fit within {s.typical:.1f} pixels" + (". Almost nothing checks them: a wrong mark would not show" if s.spare < 3 else ""))
+    if s.plain:
+        lines.append("The marks do not prove any perspective, so it is taken as seen from far away. If it is a photo taken close, mark longer edges, near and far")
+    for p in pics:
+        alone = [ax for ax, v in p["axes"].items() if len(v) == 1]
+        if alone and p["view"] not in cameras.FLAT:
+            lines.append(f"  {p['path'].name}: only one edge for {', '.join(alone)}. If one of its ends is at the wrong corner, nothing shows it: mark another one, far from it")
+    lines.append(f"Half of the marks fit within {s.typical:.1f} pixels" + (". THIS PROVES LITTLE: there are just enough marks to solve it, and a wrong one would not show. Add edges, or pairs in mirror" if s.spare < 3 else ""))
     if s.weak():
         lines.append("  NOT RELIABLE: no edges are marked, and another camera may fit these points just as well, even with small margins. Mark in 'axes' two edges of the thing for each of x, y and z, and repeat")
     if s.wrong:

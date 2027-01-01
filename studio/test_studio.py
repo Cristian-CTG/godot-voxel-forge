@@ -248,6 +248,21 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertTrue(bad, text)
         self.assertIn("every number would lie", text)
 
+    def test_one_wrong_corner_is_not_a_strong_lens(self):
+        """The only vertical ended at the corner of a wheel, 4 degrees off: the camera came out with a lens of 70 degrees, almost inside the thing."""
+        m = cameras.looking(-45, 35)
+        cam = (m, 220.0, -1.5 * m[0][1], -1.5 * m[1][1], 0.0)
+        at = lambda p: [q + s / 2 for q, s in zip(cameras.look_pixel(cam, p), (780, 1020))]
+        edge = lambda a, b: [*at(a), *at(b)]
+        foot, top = at((-.6, 0, .6)), at((-.6, 3, .6))
+        foot[0] += .066 * (foot[1] - top[1])
+        axes = {"x": [edge((-.6, 3, .6), (.6, 3, .6)), edge((-.8, 3.2, .8), (.8, 3.2, .8))], "y": [[*foot, *top]], "z": [edge((-.6, 3, -.6), (-.6, 3, .6)), edge((-.8, 3.2, -.8), (-.8, 3.2, .8))]}
+        s = cameras.Set([{"size": [780, 1020], "points": {"foot": foot, "top": top}, "axes": axes}], {"foot": [-.6, 0, .6], "top": [-.6, 3, .6]}).run()
+        turn, up = cameras.angles(s.cams[0])
+        self.assertLess(abs(turn + 45), 8)
+        self.assertLess(abs(up - 35), 5)
+        self.assertLess(cameras.save(s.cams[0], (780, 1020))["fov"], 10)
+
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")
         self.assertTrue(bad)

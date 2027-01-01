@@ -1842,6 +1842,7 @@ func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, li
 				e[3][p] = e[3].get(p, 0) + 1
 			bad[Vector2i(x, y)] = kind
 		lines.append("%s: outline %.0f %%, inside %.0f %% (places that have the colour of the reference, with its light taken into account)%s" % [file, 100.0 * both / maxi(1, any), 100.0 * equal / maxi(1, inside), ". Only that part of the picture" if q.get("zone", []) else ""])
+		if 100.0 * both / maxi(1, any) < 80.0: lines.append("  TOO FAR FOR THE NUMBERS TO MEAN ANYTHING (less than 80 %). Look at YOUR EDGES ON THE REFERENCE. If everything is moved, turned or of another size, it is not the shape: the camera is wrong, or the corners of known are not where your model has them. Correct that before touching the piece")
 		if shade > (both + any) * .005: lines.append("  Some of what is missing looks like a shadow on the ground and was not counted")
 		lines.append_array(_zones(cells, cell, 1.0 / k, name_of, float(q.cam.raw[1])))
 		var said := []

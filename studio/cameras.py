@@ -129,6 +129,7 @@ class Set:
 
     def __init__(self, pictures, known=None, mirror=None):
         self.pics = pictures
+        self.long = False      # True: without perspective, unless it is impossible
         self.known = {k: list(v) for k, v in (known or {}).items()}
         self.twin = {}
         for a, b in mirror or []:
@@ -182,7 +183,7 @@ class Set:
         if side:      # a drawing from the front or the side: turned a degree at most and with hardly any perspective
             want = looking(*side)
             out += [(m[a][b] - want[a][b]) / .02 for a in range(3) for b in range(3)]
-        out.append((k * h / s - (.05 if side else .3)) / (.1 if side else .6))      # ordinary lenses, if nothing says otherwise
+        out.append((k * h / s - .04) / .02 if self.long and not side else (k * h / s - (.05 if side else .3)) / (.1 if side else .6))      # ordinary lenses, if nothing says otherwise
         return out
 
     def names_of(self, idx):
@@ -211,8 +212,30 @@ class Set:
         x, _, cost, a = descend(f, x, turns)
         return x, cost, a, unpack, slots
 
+    def simpler(self):
+        """The same without perspective, if the marks allow it. With few marks, one at the wrong corner is explained with a strong lens, and that puts the camera almost inside the thing.
+
+        With marks to spare it is not needed: they already decide, and this would take away a little precision."""
+        self.plain = False
+        if self.spare >= 3 or all(p.get("view") in FLAT for p in self.pics) or max(c[4] * p["size"][1] / c[1] for c, p in zip(self.cams, self.pics)) < .12:
+            return
+        s = Set(self.pics, self.known, [[a, b] for b, a in self.twin.items()])
+        s.long = True
+        try:
+            s.solve()
+        except (ZeroDivisionError, OverflowError, IndexError, ValueError):
+            return
+        # both fits measured with the same ruler: without what each one prefers as lens, and with the care of a hand that marks
+        hand = max(1.0, .004 * max(max(p["size"]) for p in self.pics) / SEEN)
+        cost = lambda o: sum(q * q for i in range(len(o.pics)) for q in o.differences(i, o.cams[i], {n: v[0] for n, v in o.points.items()})[:-1]) / hand ** 2
+        if cost(s) < cost(self) + 6:
+            for k in ("cams", "points", "errors", "typical", "spare", "turned", "other", "cost"):
+                setattr(self, k, getattr(s, k))
+            self.long = self.plain = True
+
     def run(self):
         self.solve()
+        self.simpler()
         self.wrong = None
         marks = [(i, n) for i, p in enumerate(self.pics) for n in p.get("points", {})]
         if self.errors and self.errors[0][0] > 5 and self.spare >= 3 and len(marks) <= 60:
@@ -222,7 +245,9 @@ class Set:
             for i, n in order:
                 pics = [{**p, "points": {k: v for k, v in p["points"].items() if (j, k) != (i, n)}} if j == i else p for j, p in enumerate(self.pics)]
                 try:
-                    s = Set(pics, self.known, [[a, b] for b, a in self.twin.items()]).solve(3)
+                    s = Set(pics, self.known, [[a, b] for b, a in self.twin.items()])
+                    s.long = self.long
+                    s.solve(3)
                 except (ZeroDivisionError, OverflowError, IndexError, ValueError):
                     continue
                 if best is None or s.cost < best[0].cost:

@@ -56,6 +56,8 @@ Tested with 30 known lights on three pieces: direction wrong by 2 degrees (media
 
 ## Flat views and parts
 
+- Give `from` only the first time. Each time you give it, the framing is looked for again, and the number is not comparable with the earlier ones.
+
 - If you know that the view is flat, say it: `flat: true` and its exact angle (`[0, 0]` front, `[90, 0]` left side, `[0, 90]` top). Left free, the camera turns a few degrees to hide the faults of the piece: in a front view it once found 21 degrees of height that were not there.
 - If the picture shows only a head, give `only: ["head", "horns", "jaw", "neck"]`: the rest of the body is hidden.
 - The grid, the frame and the letters are removed to find the camera, and kept to give the number: judging without them agreed less with the person.
