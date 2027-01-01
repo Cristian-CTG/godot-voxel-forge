@@ -3,7 +3,8 @@
 Facilita que un agente de IA diseñe objetos 3D en Godot 4.8 y vea lo que hace:
 
 - **El estudio** fotografía cada cambio en cerca de 0,1 s, con reglas, y dice qué está mal y dónde. Sirve para cualquier estilo: voxel, low poly, liso o modelos importados.
-- **El kit** construye con código máquinas, herramientas y personas de voxels.
+- **El kit** construye con código máquinas, herramientas, personas y animales de voxels, con articulaciones que cierran y se mueven.
+- **Las imágenes de referencia** se convierten en medidas, y el estudio dice cuánto le falta a tu pieza para parecerse.
 
 Es una **skill** y un **servidor MCP**: dáselo a Claude Code, Hermes u otro agente y pídele «un generador oxidado».
 
@@ -32,6 +33,17 @@ FIX: it should stand on the ground, and its lowest point is at 0.200 m
 
 Cada `FIX` con número aparece rodeado en la imagen. Los errores de código traen archivo y línea. También muestra la malla, primeros planos, la versión anterior junto a la nueva, una imagen de referencia y momentos de una animación.
 
+### De una imagen a una pieza
+
+| Pide | Cuándo |
+|---|---|
+| `blueprint` | La imagen tiene vistas rectas (frente, lado, arriba). Mide los cubos y da el volumen que encaja en todas |
+| `trace`, `camera` | Cualquier otra imagen. Proporciones, colores y desde dónde se ve |
+| `compare` | Las formas grandes, en centímetros |
+| `critique` | Los detalles. Encuentra el mismo encuadre y la misma luz, y dice en qué difiere la tuya: forma, color, luz y detalle. Tras cada cambio: más cerca o más lejos |
+
+Se ajustó con el criterio de una persona sobre tres piezas: ayuda a mirar, no es un juez. [Cómo se probó](references/compare.md).
+
 Otros estilos no necesitan el kit:
 
 ![Dos pinos, una roca y una cabaña en low poly](docs/lowpoly.jpg)
@@ -45,6 +57,8 @@ Otros estilos no necesitan el kit:
 | `forge.gd` | Cajas, barras redondas, codos, cables, láminas perforadas y formas libres |
 | `carve.gd`, `bake.gd` | Talla objetos pequeños y los convierte en mallas livianas que comparten textura |
 | `figure.gd` | Personas que caminan, cada una descrita con una fila de datos |
+| `rig.gd` | Personajes de partes rígidas sobre un esqueleto humanoide estándar: reposo, caminar, saludar, agacharse |
+| `beast.gd`, `cubes.gd` | Animales con cualquier número de patas y sus pasos, hechos de cubos |
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
@@ -103,6 +117,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
+- Solo para `blueprint` y `critique`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
 
 ## Límites
 

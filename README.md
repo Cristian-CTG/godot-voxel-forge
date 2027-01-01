@@ -3,7 +3,8 @@
 Makes it easy for an AI agent to design 3D things in Godot 4.8 and see what it is doing:
 
 - **The studio** photographs each change in about 0.1 s, with rulers, and says what is wrong and where. For any style: voxel, low poly, smooth or imported models.
-- **The kit** builds voxel machines, tools and people with code.
+- **The kit** builds voxel machines, tools, people and animals with code, with joints that close and move.
+- **Reference pictures** become measures, and the studio says how far your piece still is from them.
 
 It is a **skill** and an **MCP server**: give it to Claude Code, Hermes or another agent and ask for "a rusty generator".
 
@@ -32,6 +33,17 @@ FIX: it should stand on the ground, and its lowest point is at 0.200 m
 
 Each `FIX` with a number is circled in the picture. Code errors come with file and line. It also shows wireframes, close-ups, the previous version next to the new one, a reference image and moments of an animation.
 
+### From a picture to a piece
+
+| Ask for | When |
+|---|---|
+| `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
+| `trace`, `camera` | Any other picture. Proportions, colours and the place it was seen from |
+| `compare` | The large shapes, in centimetres |
+| `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further |
+
+It was adjusted with the judgement of one person on three pieces: a help to look, not a judge. [How it was tested](references/compare.md).
+
 Other styles do not need the kit:
 
 ![Two pines, a rock and a cabin in low poly](docs/lowpoly.jpg)
@@ -45,6 +57,8 @@ Other styles do not need the kit:
 | `forge.gd` | Boxes, round bars, elbows, cables, perforated sheets and free shapes |
 | `carve.gd`, `bake.gd` | Carves small objects and turns them into light meshes that share a texture |
 | `figure.gd` | People that walk, each one described by a row of data |
+| `rig.gd` | Characters of hard parts on a standard humanoid skeleton: idle, walk, wave, crouch |
+| `beast.gd`, `cubes.gd` | Animals with any number of legs and their gaits, made of cubes |
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
@@ -103,6 +117,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
+- Only for `blueprint` and `critique`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
 
 ## Limits
 

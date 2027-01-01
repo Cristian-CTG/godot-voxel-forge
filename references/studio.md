@@ -1,6 +1,6 @@
 # The studio
 
-A Godot that stays open and answers requests. It needs Python 3.9 and Godot 4.8, nothing else.
+A Godot that stays open and answers requests. It needs Python 3.9 and Godot 4.8. Only `blueprint` and `critique` need [uv](https://docs.astral.sh/uv) too.
 
 ## Connect it
 
@@ -28,6 +28,9 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 | `show` | A picture and a report: errors with file and line, measures, triangles, flickering faces, faces turned inwards, holes, repeated faces, pieces off the ground, parts that hover or touch nothing, and what changed since last time |
 | `trace` | A reference picture read as numbers: proportions by height, symmetry, colours and a grid in metres. See [picture.md](picture.md) |
 | `compare` | A piece against its reference: how much the outline matches and where it differs, in centimetres |
+| `camera` | The place from which one or several pictures were seen, from marked points |
+| `blueprint` | Flat views turned into cubes. See [blueprint.md](blueprint.md) |
+| `critique` | What still differs from a picture, in the same framing and light. See [compare.md](compare.md) |
 | `weigh` | What makes a scene slow without being noticed |
 | `guide` | These guides, for agents that cannot read the folder |
 
