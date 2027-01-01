@@ -658,6 +658,52 @@ static func make(_k: String, state: String) -> Node3D:
         self.assertTrue(bad)
         self.assertEqual((self.dir / "mine.scn").read_text(), "of the user")
 
+    def test_simplify_in_rust(self):
+        """The program in Rust gives the same as the one in Python: the same boxes, faces and drawing."""
+        import random, studio
+        exe = studio.native("simplify")
+        if not exe: self.skipTest("native/simplify is not built: cargo build --release")
+        for k in range(6):
+            r, parts = random.Random(k), []
+            for i in range(4):
+                half = (i + k) % 3 == 0      # cubes of half the size, two equal halves, and limbs of both sides
+                cells = {(x + 2 * i, y + 5 * i, z) for _ in range(3) for a in [[r.randint(-4, 3) for _ in range(3)]] for n in [[r.choice((1, 2, 5)) for _ in range(3)]]
+                         for x in range(a[0], a[0] + n[0]) for y in range(a[1], a[1] + n[1]) for z in range(a[2], a[2] + n[2])}
+                other = {(-x - half, y, z) for x, y, z in cells}
+                for n, l in enumerate([cells | other] if i % 2 else [cells, other]):
+                    parts.append({"name": f"part_{i}_{n}", "size": .025 if half else .05, "grain": .5 if half else 1, "cells": [[*c, 0, *(r.choice((255, 65280, 33488896)) for _ in range(6))] for c in sorted(l)]})
+            got = []
+            for name, cmd in (("python", studio.eye_command("simplify.py", False)), ("rust", exe)):
+                ask = self.dir / f"{name}.json"
+                ask.write_text(json.dumps({"parts": parts, "keep": ["part.1"], **({"boxes": 20} if k % 2 else {}), "picture": str(self.dir / f"{name}.png"), "save": str(self.dir / f"{name}_boxes.json")}))
+                out = subprocess.run([*cmd, str(ask)], capture_output=True, text=True, check=True, env=studio.plain_env()).stdout
+                got.append((json.loads(out), json.loads((self.dir / f"{name}_boxes.json").read_text()), self.pixels(self.dir / f"{name}.png")))
+            self.assertEqual(got[0], got[1], f"piece {k}")
+        bad = subprocess.run([*exe, str(self.dir / "project.godot")], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("simplify: the JSON is wrong", bad.stderr)
+
+    @staticmethod
+    def pixels(path):
+        """Width, height and the RGBA of a PNG, whatever the compression and the filters of each row"""
+        b, at, raw, size = Path(path).read_bytes(), 8, b"", None
+        while at < len(b):
+            n, kind = struct.unpack(">I4s", b[at:at + 8])
+            d = b[at + 8:at + 8 + n]
+            if kind == b"IHDR": size = struct.unpack(">II", d[:8])
+            if kind == b"IDAT": raw += d
+            at += n + 12
+        raw, w, out, up = zlib.decompress(raw), size[0] * 4, bytearray(), bytearray(size[0] * 4)
+        for y in range(size[1]):
+            how, row = raw[y * (w + 1)], bytearray(raw[y * (w + 1) + 1:(y + 1) * (w + 1)])
+            for x in range(w):
+                a, c = (row[x - 4], up[x - 4]) if x > 3 else (0, 0)
+                p = a + up[x] - c
+                row[x] = (row[x] + (0, a, up[x], (a + up[x]) // 2, min((a, up[x], c), key=lambda q: abs(p - q)))[how]) & 255
+            out += row
+            up = row
+        return size, bytes(out)
+
     def test_a_cut_is_not_an_edge(self):
         """A leg split at its joints shone with a line at each cut that the thing does not have."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)

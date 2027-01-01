@@ -65,6 +65,7 @@ Other styles do not need the kit:
 | `beast.gd`, `cubes.gd` | Animals with any number of legs and their gaits, made of cubes |
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
 | `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust: a third fewer triangles on pieces of cubes, side by side in the studio (`--view lighter`) |
+| `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |
@@ -145,7 +146,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
-- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once).
+- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`.
 
 ## Which AI model do you need?
 

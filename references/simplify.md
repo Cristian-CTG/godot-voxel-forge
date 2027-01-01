@@ -6,6 +6,8 @@ The light version of a piece made with `cubes.gd`, as Minecraft models do it: a 
 simplify(target: "turtle.gd", piece: "turtle", state: "stand", boxes: 90, keep: ["head", "hand"])
 ```
 
+The work is done by `native/simplify`, in Rust, if it is built (`cargo build --release` there, once): about ten times faster than the program in Python, which needs `uv` and gives the same result.
+
 It saves a scene (`.scn`) with the same skeleton and animations, in one mesh. It needs no code: `load("res://turtle_simple.scn").instantiate()`. The original does not change.
 
 ## The order

@@ -252,6 +252,12 @@ def plain_env():
     return {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME")}
 
 
+def native(name):
+    """The same work done by the program in Rust, much faster, if it was built (cargo build --release in native/NAME). None: without it"""
+    exe = KIT / "native" / name / "target/release" / (name + (".exe" if os.name == "nt" else ""))
+    return [str(exe)] if exe.is_file() and not os.environ.get("VOXEL_FORGE_PYTHON") else None
+
+
 def eye_command(what="eye.py", model=True):
     """The second look needs libraries. uv brings them apart, without installing anything in the system."""
     if not shutil.which("uv"):
@@ -501,7 +507,7 @@ class Server:
                 if not got["ok"]:
                     return got["text"], None, False
                 (d / "ask.json").write_text(json.dumps({"parts": json.loads((d / "cells.json").read_text()), **{k: a[k] for k in ("boxes", "keep", "strict") if a.get(k)}, "picture": str(d / "drawing.png"), "save": str(d / "boxes.json")}))
-                r = subprocess.run(eye_command("simplify.py", False) + [str(d / "ask.json")], capture_output=True, text=True, timeout=280, env=plain_env())
+                r = subprocess.run((native("simplify") or eye_command("simplify.py", False)) + [str(d / "ask.json")], capture_output=True, text=True, timeout=280, env=plain_env())
                 if r.returncode:
                     raise Trouble("simplify stopped: " + r.stderr[-600:])
                 n = json.loads(r.stdout)

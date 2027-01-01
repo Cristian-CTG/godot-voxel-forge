@@ -63,6 +63,13 @@ def holds(box, pts, room=1e-6):
     return ((pts > np.array(box[::2]) - room) & (pts < np.array(box[1::2]) + room)).all(-1)
 
 
+def nearest(tree, pts):
+    """Which point of the tree is nearest. Of several as near, the first: it does not depend on how the tree was built, and native/simplify chooses the same"""
+    many = min(8, tree.n)
+    d, i = tree.query(pts, k=list(range(1, many + 1)))
+    return np.where(d <= d[..., :1] + 1e-6, i, tree.n).min(-1)
+
+
 def other_side(b):
     return [-b[1], -b[0], *b[2:]]
 
@@ -263,7 +270,7 @@ def main():
                     need[sl] = False
                     owned[sl] = True
                     t, ink = seen[int(np.argmax(DIRS @ v))]
-                    col = ink[t.query(q[sl])[1]]
+                    col = ink[nearest(t, q[sl])]
                     flags = edge(u, -1, np.s_[r[0]:r[1], r[2]:r[2] + 1]) + 2 * edge(u, 1, np.s_[r[0]:r[1], r[3] - 1:r[3]]) + 4 * edge(w, -1, np.s_[r[0]:r[0] + 1, r[2]:r[3]]) + 8 * edge(w, 1, np.s_[r[1] - 1:r[1], r[2]:r[3]])
                     c = np.zeros((4, 3))
                     c[:, ax] = (hi if v[ax] > 0 else lo)[ax]
