@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxel Forge</title>
+<style>
+:root { color-scheme: dark; --ground: #1b1c1f; --panel: #232529; --line: #373a40; --ink: #ecebe7; --soft: #a5a7ad; --lamp: #f0c245; --bad: #ff6b5e; --good: #7fc98a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; overflow: hidden; }
+body { display: grid; grid-template: auto 1fr auto / 264px 1fr auto; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+h1 { font-size: 15px; font-weight: 650; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h2 { font-size: 13px; font-weight: 650; margin: 0 0 6px; }
+#facts { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; font-variant-numeric: tabular-nums; }
+button, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px; cursor: pointer; }
+select { background: var(--panel); }
+button:hover, select:hover { border-color: var(--soft); }
+button[aria-pressed="true"] { background: var(--lamp); border-color: var(--lamp); color: #201a05; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.set { display: flex; } .set button { border-radius: 0; margin-left: -1px; } .set button:first-child { border-radius: 6px 0 0 6px; margin: 0; } .set button:last-child { border-radius: 0 6px 6px 0; }
+aside { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+ul { list-style: none; margin: 0; padding: 0; }
+#faults button { width: 100%; text-align: left; border: 0; border-left: 2px solid var(--bad); border-radius: 0; padding: 6px 8px; margin-bottom: 4px; overflow-wrap: anywhere; }
+#faults button:hover, #faults button[aria-pressed="true"] { background: #33262a; color: var(--ink); }
+#faults .ok { color: var(--good); } .note { color: var(--soft); }
+#parts li { display: flex; align-items: center; gap: 6px; border-radius: 4px; }
+#parts li.on { background: #3a3520; } #parts li:hover { background: #2c2f34; }
+#parts button { flex: 1; border: 0; text-align: left; padding: 2px 4px; min-height: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#parts small { color: var(--soft); padding-right: 6px; font-variant-numeric: tabular-nums; }
+#parts input { accent-color: var(--lamp); margin: 0 0 0 4px; }
+main { position: relative; min-width: 0; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; } canvas:active { cursor: grabbing; }
+#mark { position: absolute; width: 44px; height: 44px; margin: -22px; border: 2px solid var(--bad); border-radius: 50%; pointer-events: none; }
+#said { position: absolute; left: 14px; bottom: 12px; max-width: min(560px, calc(100% - 28px)); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; }
+#said:empty, [hidden] { display: none !important; }
+#picture { border-left: 1px solid var(--line); background: #2b2d31; width: 34vw; min-width: 0; overflow: auto; display: grid; place-items: center; } #picture img { max-width: 100%; max-height: 100%; }
+footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); }
+footer label { display: flex; align-items: center; gap: 8px; color: var(--soft); } footer select { color: var(--ink); }
+input[type=range] { accent-color: var(--lamp); width: 120px; } #time { width: clamp(120px, 24vw, 380px); }
+output { font-variant-numeric: tabular-nums; min-width: 92px; }
+@media (max-width: 820px) {
+  body { grid-template: auto minmax(0, 1fr) auto auto / 1fr; } header { flex-wrap: wrap; } #facts { order: 3; flex-basis: 100%; }
+  aside { order: 3; border: 0; border-top: 1px solid var(--line); max-height: 24vh; } main { order: 2; } footer { order: 4; } #picture { order: 2; width: auto; max-height: 30vh; }
+}
+</style>
+<header>
+  <h1 id="name"></h1><span id="facts"></span>
+  <div class="set" id="modes" role="group"></div>
+  <div class="set" id="sides" role="group"></div>
+  <button id="ref" aria-pressed="false" hidden></button>
+</header>
+<aside>
+  <section><h2 id="tFaults"></h2><div id="faults"></div></section>
+  <section><h2 id="tParts"></h2><ul id="parts"></ul></section>
+</aside>
+<main><canvas id="view" tabindex="0"></canvas><div id="mark" hidden></div><div id="said" role="status"></div></main>
+<div id="picture" hidden><img alt=""></div>
+<footer>
+  <button id="play"></button>
+  <label><span id="tClip"></span><select id="clip"></select></label>
+  <input type="range" id="time" min="0" max="1" step="0.001" value="0"><output id="when"></output>
+  <label><span id="tSpeed"></span><select id="speed"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select></label>
+  <label><span id="tLook"></span><select id="look"></select></label>
+  <label><span id="tApart"></span><input type="range" id="apart" min="0" max="1" step="0.01" value="0"></label>
+</footer>
+<script>
+"use strict";
+let DATA = /*DATA*/null;
+const LIVE = /*LIVE*/false;
+const ES = navigator.language.startsWith("es");
+const T = ES ? { colour: "Color", clay: "Arcilla", parts: "Piezas", wire: "Malla", front: "Frente", left: "Perfil", back: "Espalda", top: "Arriba", iso: "3/4", ref: "Lámina", play: "Reproducir", pause: "Pausar", clip: "Animación", still: "En reposo", speed: "Velocidad", look: "Cara", calm: "Tranquila", apart: "Separar", faults: "Fallos", fine: "Ninguno de los que se pueden medir. Mira tú las proporciones.", list: "Partes", tris: "triángulos", nparts: "partes", bone: "hueso", gone: "La pieza tiene un error, y se ve la versión anterior: ", lost: "El visor ya no está conectado. Vuelve a abrirlo.", no: "Este navegador no tiene WebGL 2, y el visor lo necesita.", aside: "Para verlo se apartan:", hint: "Arrastra para girar, rueda para acercar, botón derecho para mover. Toca una parte para saber cuál es." }
+  : { colour: "Colour", clay: "Clay", parts: "Parts", wire: "Mesh", front: "Front", left: "Side", back: "Back", top: "Top", iso: "3/4", ref: "Picture", play: "Play", pause: "Pause", clip: "Clip", still: "At rest", speed: "Speed", look: "Face", calm: "Calm", apart: "Spread", faults: "Faults", fine: "None of those that can be measured. Judge the proportions yourself.", list: "Parts", tris: "triangles", nparts: "parts", bone: "bone", gone: "The piece has an error, and this is the version before: ", lost: "The viewer is not connected any more. Open it again.", no: "This browser has no WebGL 2, and the viewer needs it.", aside: "Out of the way to see it:", hint: "Drag to turn, wheel to get near, right button to move. Touch a part to know which one it is." };
+document.documentElement.lang = ES ? "es" : "en";
+const $ = (id) => document.getElementById(id);
+const canvas = $("view"), gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true });
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// --- small maths: matrices by columns
+const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map((v) => v * k), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => mul(a, 1 / Math.max(1e-9, Math.hypot(...a)));
+const mm = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+const mp = (m, p, w = 1) => [0, 1, 2, 3].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] * w);
+const place = (q, t) => { const [x, y, z, w] = q; return new Float32Array([1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0, 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0, 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0, ...t, 1]); };
+const lookAt = (eye, at, up) => { const z = unit(sub(eye, at)), x = unit(cross(up, z)), y = cross(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]); };
+const lens = (fov, aspect, n, f) => { const k = 1 / Math.tan(fov / 2); return new Float32Array([k / aspect, 0, 0, 0, 0, k, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]); };
+const flat = (r, n, f) => new Float32Array([1 / r, 0, 0, 0, 0, 1 / r, 0, 0, 0, 0, 2 / (n - f), 0, 0, 0, (f + n) / (n - f), 1]);
+
+// --- programs
+const VS = `#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv;
+uniform mat4 see, sun, body; uniform vec3 aside;
+out vec3 at, no; out vec2 st; out vec4 sh;
+void main() { vec4 w = body * vec4(p, 1.) + vec4(aside, 0.); at = w.xyz; no = mat3(body) * n; st = uv; sh = sun * vec4(w.xyz + normalize(no) * .004 * SIZE, 1.); gl_Position = see * w; }`;
+const FS = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 at, no; in vec2 st; in vec4 sh; out vec4 ink;
+uniform sampler2D paint, glow; uniform sampler2DShadow shade; uniform vec3 to, tint; uniform int mode; uniform float chosen;
+float open() { vec3 q = sh.xyz / sh.w * .5 + .5; if (any(greaterThan(abs(q - .5), vec3(.5)))) return 1.; float s = 0.; for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += texture(shade, vec3(q.xy + vec2(i, j) / 2048., q.z - .0006)); return s / 9.; }
+void main() {
+  if (mode == 4) { ink = vec4(.94, .76, .27, 1.); return; }
+  vec3 n = normalize(no), c = texture(paint, st).rgb, e = texture(glow, st).rgb;
+  if (mode == 1 || mode == 3) { c = vec3(.48, .46, .43); e = vec3(0.); }
+  if (mode == 2) { c = tint; e = vec3(0.); }
+  float l = max(0., dot(n, to)); l *= l > 0. ? open() : 0.;
+  vec3 v = c * (.40 + .15 * n.y + .95 * l) + e * 1.6;
+  v = mix(v, vec3(.94, .62, .12), chosen * .35);
+  ink = vec4(pow(min(v, 1.), vec3(1. / 2.2)), 1.);
+}`;
+const GROUND = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 at, no; in vec2 st; in vec4 sh; out vec4 ink; uniform sampler2DShadow shade; uniform float wide;
+void main() {
+  vec3 q = sh.xyz / sh.w * .5 + .5; float s = 0.; for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += texture(shade, vec3(q.xy + vec2(i, j) / 2048., q.z - .0006)) / 9.;
+  vec2 g = at.xz / .1, w = fwidth(g), d = abs(fract(g - .5) - .5) / w; float line = (1. - min(min(d.x, d.y), 1.)) * clamp(1. - max(w.x, w.y) * 2., 0., 1.);
+  float fade = 1. - smoothstep(.45, 1., length(at.xz) / wide);
+  ink = vec4(mix(vec3(0.), vec3(.75), line * .5), max((1. - s) * .42, line * .16) * fade);
+}`;
+function program(v, f) {
+  const p = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+  gl.linkProgram(p);
+  const at = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; at[n] = gl.getUniformLocation(p, n); }
+  return { p, at };
+}
+
+// --- the piece
+let piece = null, draw, ground, shadow, groundMesh;
+const state = { yaw: 30, up: 14, far: 3, at: [0, 0, 0], mode: "colour", clip: "", t: 0, playing: false, look: "", apart: 0, hidden: new Set(), aside: new Set(), chosen: -1, fault: -1, mix: {} };
+async function load(data) {
+  const raw = Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0)), v = new DataView(raw.buffer), n = v.getUint32(12, true);
+  const j = JSON.parse(new TextDecoder().decode(raw.subarray(20, 20 + n))), from = 28 + n;
+  const KIND = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }, MANY = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+  const read = (i) => { const a = j.accessors[i], b = j.bufferViews[a.bufferView], A = KIND[a.componentType], len = a.count * MANY[a.type]; return new A(raw.buffer.slice(from + b.byteOffset, from + b.byteOffset + len * A.BYTES_PER_ELEMENT)); };
+  const pics = await Promise.all(j.images.map((m) => { const b = j.bufferViews[m.bufferView]; return createImageBitmap(new Blob([raw.subarray(from + b.byteOffset, from + b.byteOffset + b.byteLength)], { type: m.mimeType }), { colorSpaceConversion: "none", premultiplyAlpha: "none" }); }));
+  const up = j.nodes.map(() => -1); j.nodes.forEach((o, i) => (o.children || []).forEach((c) => (up[c] = i)));
+  const skin = j.skins && j.skins[0], meshes = [];
+  for (const o of j.nodes) {
+    if (o.mesh === undefined) continue;
+    const m = j.meshes[o.mesh], q = m.primitives[0], at = read(q.attributes.POSITION), ix = read(q.indices), bone = skin ? read(q.attributes.JOINTS_0)[0] : -1;
+    const names = (m.extras && m.extras.targetNames) || [], shapes = Object.fromEntries((q.targets || []).map((t, i) => [names[i], read(t.POSITION)]));
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < at.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], at[i]); hi[k] = Math.max(hi[k], at[i]); }
+    const lines = []; if (!q.targets) for (let b = 0; b < at.length / 3; b += 4) lines.push(b, b + 1, b + 1, b + 2, b + 2, b + 3, b + 3, b);
+    meshes.push({ name: o.name, at, now: at.slice(), no: read(q.attributes.NORMAL), uv: read(q.attributes.TEXCOORD_0), ix, lines: new Uint32Array(lines), bone, shapes, lo, hi, mid: mul(add(lo, hi), .5) });
+  }
+  const clips = Object.fromEntries((j.animations || []).map((a) => [a.name, a.channels.map((c) => { const s = a.samplers[c.sampler]; return { node: c.target.node, turn: c.target.path === "rotation", times: read(s.input), keys: read(s.output) }; })]));
+  const all = meshes.map((m) => [m.lo, m.hi]), lo = [0, 1, 2].map((k) => Math.min(...all.map((b) => b[0][k]))), hi = [0, 1, 2].map((k) => Math.max(...all.map((b) => b[1][k])));
+  return { nodes: j.nodes, up, joints: skin ? skin.joints : [], meshes, clips, pics, lo, hi, tall: Math.max(hi[1] - lo[1], .01), big: Math.hypot(...sub(hi, lo)), data, tris: meshes.reduce((s, m) => s + m.ix.length / 3, 0) };
+}
+function toCard(p) {
+  for (const m of p.meshes) {
+    m.vao = gl.createVertexArray(); gl.bindVertexArray(m.vao);
+    m.buffers = [m.now, m.no, m.uv].map((d, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, i ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, i < 2 ? 3 : 2, gl.FLOAT, false, 0, 0); return b; });
+    m.all = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.all); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(m.ix), gl.STATIC_DRAW);
+    m.edges = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.edges); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.lines, gl.STATIC_DRAW);
+  }
+  p.card = [0, 1].map((i) => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (p.pics[i]) gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, p.pics[i]); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  });
+}
+function drop(p) { for (const m of p.meshes) { gl.deleteVertexArray(m.vao); [...m.buffers, m.all, m.edges].forEach((b) => gl.deleteBuffer(b)); } p.card.forEach((t) => gl.deleteTexture(t)); }
+const long = (name) => Math.max(0, ...(piece.clips[name] || []).map((c) => c.times[c.times.length - 1]));
+function pose() {
+  const turn = piece.nodes.map((n) => n.rotation || [0, 0, 0, 1]), at = piece.nodes.map((n) => n.translation || [0, 0, 0]);
+  for (const c of piece.clips[state.clip] || []) {
+    const n = c.times.length, w = c.turn ? 4 : 3; let i = 1; while (i < n - 1 && c.times[i] < state.t) i++;
+    const a = Math.max(0, i - 1), k = n > 1 ? Math.min(1, Math.max(0, (state.t - c.times[a]) / (c.times[i] - c.times[a]))) : 0, key = (q) => Array.from(c.keys.subarray(q * w, q * w + w)), x = key(a); let y = n > 1 ? key(i) : x;
+    if (c.turn && x.reduce((s, v, q) => s + v * y[q], 0) < 0) y = mul(y, -1);
+    const v = x.map((e, q) => e + (y[q] - e) * k);
+    if (c.turn) turn[c.node] = mul(v, 1 / Math.hypot(...v)); else at[c.node] = v;
+  }
+  const world = [], rest = [], get = (i, l, f) => l[i] || (l[i] = piece.up[i] < 0 ? f(i) : mm(get(piece.up[i], l, f), f(i)));
+  for (const m of piece.meshes) {
+    if (m.bone < 0) { m.body = place([0, 0, 0, 1], [0, 0, 0]); continue; }
+    const b = piece.joints[m.bone], now = get(b, world, (i) => place(turn[i], at[i])), was = get(b, rest, (i) => place([0, 0, 0, 1], piece.nodes[i].translation || [0, 0, 0]));
+    m.body = mm(now, place([0, 0, 0, 1], [-was[12], -was[13], -was[14]]));
+  }
+  const mid = mul(add(piece.lo, piece.hi), .5);
+  for (const m of piece.meshes) m.aside = mul(sub(mp(m.body, m.mid).slice(0, 3), mid), state.apart * 1.1);
+}
+function faces(dt) {
+  for (const m of piece.meshes) {
+    const names = Object.keys(m.shapes); if (!names.length) continue;
+    let moved = false; for (const k of names) { const want = k === state.look ? 1 : 0, is = state.mix[k] || 0, to = calm ? want : is + Math.sign(want - is) * Math.min(Math.abs(want - is), dt * 9); if (to !== is) moved = true; state.mix[k] = to; }
+    if (!moved && m.done) continue; m.done = true; m.now.set(m.at);
+    for (const k of names) if (state.mix[k]) for (let i = 0; i < m.now.length; i++) m.now[i] += m.shapes[k][i] * state.mix[k];
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.buffers[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.now);
+  }
+}
+const tint = (i) => { const h = i * 137.508 % 360, f = (n) => { const k = (n + h / 30) % 12; return .5 - .28 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)].map((v) => v ** 2.2); };
+const eye = () => { const y = state.yaw * Math.PI / 180, u = state.up * Math.PI / 180; return add(state.at, mul([Math.sin(y) * Math.cos(u), Math.sin(u), Math.cos(y) * Math.cos(u)], state.far)); };
+function camera() { const a = canvas.width / canvas.height; return mm(lens(.6, a, state.far * .02, state.far * 8 + piece.big * 4), lookAt(eye(), state.at, [0, 1, 0])); }
+
+function frame() {
+  const w = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const a = (state.yaw - 38) * Math.PI / 180, to = unit([Math.sin(a) * .8, .95, Math.cos(a) * .8]), mid = mul(add(piece.lo, piece.hi), .5), r = piece.big * (.75 + state.apart * .8);
+  const sun = mm(flat(r, .01, r * 4), lookAt(add(mid, mul(to, r * 2)), mid, [0, 1, 0])), see = camera();
+  const each = (g, lines) => { piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; gl.uniformMatrix4fv(g.at.body, false, m.body); gl.uniform3fv(g.at.aside, m.aside); if (g.at.tint) gl.uniform3fv(g.at.tint, tint(i)); if (g.at.chosen) gl.uniform1f(g.at.chosen, i === state.chosen ? 1 : 0); gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines ? m.edges : m.all); gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, lines ? m.lines.length : m.ix.length, gl.UNSIGNED_INT, 0); }); };
+  const ready = (g) => { gl.useProgram(g.p); gl.uniformMatrix4fv(g.at.see, false, see); gl.uniformMatrix4fv(g.at.sun, false, sun); [["paint", piece.card[0]], ["glow", piece.card[1]], ["shade", shadow.map]].forEach(([k, t], i) => { if (!g.at[k]) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(g.at[k], i); }); };
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadow.into); gl.viewport(0, 0, 2048, 2048); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(shadow.g.p); gl.uniformMatrix4fv(shadow.g.at.see, false, sun); each(shadow.g);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(.155, .16, .175, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  ready(draw); gl.uniform3fv(draw.at.to, to); gl.uniform1i(draw.at.mode, ["colour", "clay", "parts", "wire"].indexOf(state.mode));
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); each(draw); gl.disable(gl.POLYGON_OFFSET_FILL);
+  if (state.mode === "wire") { gl.uniform1i(draw.at.mode, 4); each(draw, true); }
+  ready(ground); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+  const s = piece.big * 1.6; gl.uniform1f(ground.at.wide, s); gl.uniformMatrix4fv(ground.at.body, false, new Float32Array([s, 0, 0, 0, 0, 1, 0, 0, 0, 0, s, 0, 0, 0, 0, 1])); gl.uniform3f(ground.at.aside, 0, 0, 0); gl.bindVertexArray(groundMesh); gl.drawArrays(gl.TRIANGLES, 0, 6); gl.depthMask(true);
+  const f = (piece.data.report.fix || [])[state.fault]; $("mark").hidden = !f;
+  if (f) { const q = mp(see, f.at); $("mark").hidden = q[3] <= 0; $("mark").style.left = (q[0] / q[3] * .5 + .5) * 100 + "%"; $("mark").style.top = (.5 - q[1] / q[3] * .5) * 100 + "%"; }
+}
+
+// --- what is seen around it
+const size = (m) => sub(m.hi, m.lo).map((v) => (v * 100).toFixed(1)).join(" × ") + " cm";
+function panels() {
+  const p = piece, r = p.data.report, fix = r.fix || [], s = sub(p.hi, p.lo);
+  $("name").textContent = p.data.name; document.title = p.data.name + " · Voxel Forge";
+  $("facts").textContent = `${p.tris.toLocaleString()} ${T.tris} · ${p.meshes.length} ${T.nparts} · ${s.map((v) => v.toFixed(2)).join(" × ")} m`;
+  $("tFaults").textContent = T.faults + (fix.length ? ` (${fix.length})` : "");
+  const box = $("faults"); box.replaceChildren();
+  fix.forEach((f, i) => { const b = document.createElement("button"); b.textContent = told(f.text); b.setAttribute("aria-pressed", String(i === state.fault)); b.onclick = () => goto(i); box.append(b); });
+  if (!fix.length) { const o = document.createElement("p"); o.className = "ok"; o.style.margin = 0; o.textContent = T.fine; box.append(o); }
+  for (const n of r.notes || []) { const o = document.createElement("p"); o.className = "note"; o.style.margin = "6px 0 0"; o.textContent = told(n); box.append(o); }
+  $("tParts").textContent = T.list; const list = $("parts"); list.replaceChildren();
+  p.meshes.forEach((m, i) => {
+    const l = document.createElement("li"), c = document.createElement("input"), b = document.createElement("button"), n = document.createElement("small");
+    c.type = "checkbox"; c.checked = !state.hidden.has(m.name); c.setAttribute("aria-label", m.name); c.onchange = () => { c.checked ? state.hidden.delete(m.name) : state.hidden.add(m.name); dirty = true; };
+    b.textContent = m.name; b.onclick = () => choose(i === state.chosen ? -1 : i); n.textContent = m.ix.length / 3; l.className = i === state.chosen ? "on" : ""; l.append(c, b, n); list.append(l);
+  });
+  fill($("clip"), [["", T.still], ...Object.keys(p.clips).map((k) => [k, k])], state.clip);
+  const looks = [...new Set(p.meshes.flatMap((m) => Object.keys(m.shapes)))]; fill($("look"), [["", T.calm], ...looks.map((k) => [k, k])], state.look); $("look").parentElement.hidden = !looks.length;
+  $("clip").parentElement.hidden = $("play").hidden = $("time").hidden = $("when").hidden = $("speed").parentElement.hidden = !Object.keys(p.clips).length;
+  $("ref").hidden = !p.data.picture; if (p.data.picture) $("picture").firstElementChild.src = p.data.picture; else $("picture").hidden = true;
+}
+function fill(sel, rows, now) { sel.replaceChildren(...rows.map(([v, t]) => new Option(t, v, false, v === now))); }
+function say(t) { $("said").textContent = t; }
+function choose(i) { state.chosen = i; [...$("parts").children].forEach((l, k) => l.classList.toggle("on", k === i)); if (i < 0) say(""); else { const m = piece.meshes[i], b = m.bone < 0 ? "" : ` · ${T.bone} ${piece.nodes[piece.joints[m.bone]].name}`; say(`${m.name}${b} · ${size(m)} · ${m.ix.length / 3} ${T.tris}`); $("parts").children[i].scrollIntoView({ block: "nearest" }); } dirty = true; }
+function goto(i) {
+  const f = piece.data.report.fix[i]; state.aside.clear(); if (state.fault === i) { state.fault = -1; view("iso"); say(""); } else {
+    state.fault = i; const m = /^'([^']+)' sinks.* at ([\d.]+) s/.exec(f.text); setClip(m ? m[1] : "", m ? +m[2] : 0, false); state.apart = 0; $("apart").value = 0;
+    state.at = f.at; state.far = piece.tall * .62; state.yaw = Math.atan2(f.n[0], f.n[2]) * 180 / Math.PI + 16; state.up = Math.max(-50, Math.min(60, Math.atan2(f.n[1], Math.hypot(f.n[0], f.n[2])) * 180 / Math.PI + 12)); pose();
+    const e = eye(), d = sub(f.at, e), far = Math.hypot(...d); for (const [k, m] of along(e, mul(d, 1 / far))) if (k < far - .002 && !f.who.includes(piece.meshes[m].name)) state.aside.add(piece.meshes[m].name); say(told(f.text) + (state.aside.size ? ` ${T.aside} ${[...state.aside].join(", ")}.` : ""));
+  }
+  [...$("faults").querySelectorAll("button")].forEach((b, k) => b.setAttribute("aria-pressed", String(k === state.fault))); dirty = true;
+}
+/** The reports come in English: the same, in the language of who looks */
+const SAID = [[/^two faces flicker, (\d+) cm2 at .*?: '(.+)' and '(.+)'\..*/, "Dos caras parpadean, $1 cm²: «$2» y «$3». Deja 4 mm entre ellas o entierra una."], [/^nothing holds (\d+) cubes of '(.+)', around .*/, "Nada sujeta $1 cubos de «$2»."], [/^the (.+) turns around a place that is empty.*/, "Articulación $1: gira en un sitio vacío. Ponla en el centro del volumen, o rellénalo."], [/^the (.+) opens when it bends: (\d+) %.*/, "Articulación $1: se abre al doblarse y queda vacío el $2 %. Termina las dos partes en una bola alrededor."], [/^'(.+)' sinks ([\d.]+) cm into the ground at ([\d.]+) s/, "«$1» se hunde $2 cm en el suelo a los $3 s."], [/^its lowest point is at (-?[\d.]+) cm from the ground/, "Su punto más bajo está a $1 cm del suelo."], [/^two parts are called '(.+)'.*/, "Dos partes se llaman «$1»."]];
+const JOINT = { elbow: "codo", knee: "rodilla", "shoulder, forward": "hombro, adelante", "shoulder, to the side": "hombro, al lado", hip: "cadera", neck: "cuello", Left: "izquierdo", Right: "derecho" };
+function told(t) { if (!ES) return t; for (const [k, v] of SAID) if (k.test(t)) { let o = t.replace(k, v); if (o.startsWith("Art")) for (const [a, b] of Object.entries(JOINT)) o = o.replace(a, b); return o; } return t; }
+const SIDES = { front: [0, 0], left: [90, 0], back: [180, 0], top: [0, 89], iso: [30, 14] };
+function view(k) { state.aside.clear(); if (state.fault >= 0) { state.fault = -1; [...$("faults").querySelectorAll("button")].forEach((b) => b.setAttribute("aria-pressed", "false")); } [state.yaw, state.up] = SIDES[k]; state.at = mul(add(piece.lo, piece.hi), .5); const a = canvas.clientWidth / Math.max(1, canvas.clientHeight), s = sub(piece.hi, piece.lo); state.far = Math.max(Math.max(s[1], k === "top" ? s[2] : 0), Math.hypot(s[0], s[2]) / a) * 1.95 + Math.hypot(s[0], s[2]) * .5; dirty = true; }
+function setClip(k, t = 0, play = !calm) { state.clip = k in piece.clips ? k : ""; state.t = t; state.playing = !!state.clip && play; $("clip").value = state.clip; shownTime(); dirty = true; }
+function shownTime() { const l = long(state.clip); $("time").max = l || 1; $("time").value = state.t; $("time").disabled = !l; $("play").disabled = !l; $("play").textContent = state.playing ? T.pause : T.play; $("when").textContent = l ? `${state.t.toFixed(2)} / ${l.toFixed(2)} s` : ""; }
+function group(box, names, pick) { names.forEach((k) => { const b = document.createElement("button"); b.textContent = T[k]; b.dataset.k = k; b.onclick = () => pick(k, box); box.append(b); }); }
+const press = (box, k) => [...box.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+/** The parts that a line crosses, from near to far: [how far, which] */
+function along(e, d) {
+  const out = [];
+  piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; let best = 1e9; const p = (c) => add(mp(m.body, m.now.subarray(c * 3, c * 3 + 3)).slice(0, 3), m.aside); for (let t = 0; t < m.ix.length; t += 3) { const a = p(m.ix[t]), g = sub(p(m.ix[t + 1]), a), h = sub(p(m.ix[t + 2]), a), q = cross(d, h), det = dot(g, q); if (det < 1e-12) continue; const s = sub(e, a), v = dot(s, q) / det; if (v < 0 || v > 1) continue; const c = cross(s, g), w = dot(d, c) / det; if (w < 0 || v + w > 1) continue; const far = dot(h, c) / det; if (far > 0) best = Math.min(best, far); } if (best < 1e9) out.push([best, i]); });
+  return out.sort((a, b) => a[0] - b[0]);
+}
+/** Which part is under that point of the window */
+function hit(x, y) {
+  const b = canvas.getBoundingClientRect(), sx = (x - b.left) / b.width * 2 - 1, sy = 1 - (y - b.top) / b.height * 2, e = eye(), z = unit(sub(state.at, e)), r = unit(cross(z, [0, 1, 0])), u = cross(r, z), k = Math.tan(.3), d = unit(add(z, add(mul(r, sx * k * b.width / b.height), mul(u, sy * k))));
+  return (along(e, d)[0] || [0, -1])[1];
+}
+
+let dirty = true, last = 0;
+function tick(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (piece) {
+    if (state.playing) { const l = long(state.clip); state.t = l ? (state.t + dt * +$("speed").value) % l : 0; shownTime(); dirty = true; }
+    if (Object.entries(state.mix).some(([k, v]) => v !== (k === state.look ? 1 : 0))) dirty = true;
+    if (dirty) { dirty = false; pose(); faces(dt); frame(); if (Object.entries(state.mix).some(([k, v]) => v !== (k === state.look ? 1 : 0))) dirty = true; }
+  }
+  requestAnimationFrame(tick);
+}
+async function put(data) {
+  const p = await load(data), first = !piece, was = piece; toCard(p); piece = p; if (was) drop(was);
+  draw ??= null; state.chosen = -1; state.fault = -1; state.aside.clear(); state.mix = {};
+  const near = p.big * .9; for (const [k, f] of [["draw", FS], ["ground", GROUND]]) { const g = program(VS.replace("SIZE", near.toFixed(4)), f); if (k === "draw") draw = g; else ground = g; }
+  panels(); if (first) { view("iso"); setClip("idle" in p.clips ? "idle" : ""); say(T.hint); } else { if (!(state.clip in p.clips)) setClip("", 0, false); say(""); } shownTime(); dirty = true;
+}
+async function main() {
+  if (!gl) { say(T.no); return; }
+  const g = program(VS.replace("SIZE", "0."), `#version 300 es\nprecision lowp float; void main() {}`), map = gl.createTexture(), into = gl.createFramebuffer(); shadow = { g, map, into };
+  gl.bindTexture(gl.TEXTURE_2D, map); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048); for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, into); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  groundMesh = gl.createVertexArray(); gl.bindVertexArray(groundMesh); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, -1, 1, 0, 1, 1, 0, -1, -1, 0, -1, -1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.vertexAttrib3f(1, 0, 1, 0);
+  $("tClip").textContent = T.clip; $("tSpeed").textContent = T.speed; $("tLook").textContent = T.look; $("tApart").textContent = T.apart; $("ref").textContent = T.ref; $("time").setAttribute("aria-label", T.clip); canvas.setAttribute("aria-label", T.hint);
+  group($("modes"), ["colour", "clay", "parts", "wire"], (k, b) => { state.mode = k; press(b, k); dirty = true; }); press($("modes"), "colour"); group($("sides"), Object.keys(SIDES), view);
+  $("play").onclick = () => { state.playing = !state.playing; shownTime(); }; $("clip").onchange = (e) => setClip(e.target.value); $("time").oninput = (e) => { state.playing = false; state.t = +e.target.value; shownTime(); dirty = true; };
+  $("look").onchange = (e) => { state.look = e.target.value; dirty = true; }; $("apart").oninput = (e) => { state.apart = +e.target.value; dirty = true; }; $("ref").onclick = () => { const on = $("picture").hidden; $("picture").hidden = !on; $("ref").setAttribute("aria-pressed", String(on)); dirty = true; };
+  const held = new Map(); let moved = 0;
+  canvas.onpointerdown = (e) => { if ($("said").textContent === T.hint) say(""); canvas.setPointerCapture(e.pointerId); held.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; }; canvas.oncontextmenu = (e) => e.preventDefault();
+  const slide = (x, y) => { const z = unit(sub(state.at, eye())), r = unit(cross(z, [0, 1, 0])), u = cross(r, z), k = state.far * .62 / canvas.clientHeight; state.at = add(state.at, add(mul(r, -x * k), mul(u, y * k))); };
+  canvas.onpointermove = (e) => { const o = held.get(e.pointerId); if (!o) return; const x = e.clientX - o[0], y = e.clientY - o[1]; moved += Math.abs(x) + Math.abs(y); if (held.size === 2) { const [a, b] = [...held.values()], was = Math.hypot(a[0] - b[0], a[1] - b[1]); held.set(e.pointerId, [e.clientX, e.clientY]); const [c, d] = [...held.values()]; state.far *= was / Math.max(1, Math.hypot(c[0] - d[0], c[1] - d[1])); slide(x / 2, y / 2); } else { held.set(e.pointerId, [e.clientX, e.clientY]); if (e.buttons & 2 || e.shiftKey) slide(x, y); else { state.yaw -= x * .4; state.up = Math.max(-89, Math.min(89, state.up + y * .4)); } } dirty = true; };
+  canvas.onpointerup = (e) => { held.delete(e.pointerId); if (moved < 5 && e.button === 0) choose(hit(e.clientX, e.clientY)); }; canvas.onpointercancel = (e) => held.delete(e.pointerId);
+  canvas.addEventListener("wheel", (e) => { e.preventDefault(); state.far = Math.max(piece.tall * .05, Math.min(piece.big * 12, state.far * Math.exp(e.deltaY * .0012))); dirty = true; }, { passive: false });
+  canvas.onkeydown = (e) => { const k = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, 6], ArrowDown: [0, -6] }[e.key]; if (k) { state.yaw += k[0]; state.up = Math.max(-89, Math.min(89, state.up + k[1])); } else if (e.key === "+" || e.key === "-") state.far *= e.key === "+" ? .9 : 1.1; else if (e.key === " ") $("play").click(); else return; e.preventDefault(); dirty = true; };
+  new ResizeObserver(() => (dirty = true)).observe(canvas);
+  if (DATA) await put(DATA); requestAnimationFrame(tick);
+  if (LIVE) { let seen = ""; for (;;) { try { const v = await (await fetch("version")).json(); if (v.version !== seen) { seen = v.version; if (v.error) say(T.gone + v.error); else await put(await (await fetch("data")).json()); } } catch { say(T.lost); } await new Promise((r) => setTimeout(r, 500)); } }
+}
+window.viewer = { state, view, goto, choose, setClip, hit, redraw: () => (dirty = true), get piece() { return piece; } };
+main();
+</script>
+</html>

@@ -2035,6 +2035,7 @@ func _neutral(ask: Dictionary) -> Dictionary:
 	var flat := func(l: Array) -> Array: return l.reduce(func(a: Array, v: Variant) -> Array: a.append_array([v.x, v.y, v.z]); return a, [])
 	if sk: for i in sk.get_bone_count():
 		var t := sk.get_bone_rest(i)
+		out.follow = sk.get_meta("follow", {})
 		var q := t.basis.get_rotation_quaternion()
 		out.bones.append({"name": sk.get_bone_name(i), "parent": sk.get_bone_name(sk.get_bone_parent(i)) if sk.get_bone_parent(i) >= 0 else "", "at": flat.call([t.origin]), "turn": [q.x, q.y, q.z, q.w]})
 	var bone := func(o: MeshInstance3D) -> String:
@@ -2355,6 +2356,10 @@ func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Im
 	var r: float = see.box.size.length()
 	c.near = maxf(.005, cam.far - r * 2.0)
 	c.far = cam.far + r * 4.0
+	for l: Node in _stage.get_children(): if l is DirectionalLight3D:      # the camera is far: by default its shadows do not arrive there
+		l.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		l.directional_shadow_max_distance = c.far
+		l.directional_shadow_fade_start = 1.0
 	var was := {}
 	if how == "id" or how == "normal":
 		var sh := Shader.new()

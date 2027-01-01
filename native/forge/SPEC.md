@@ -1,6 +1,6 @@
 # forge
 
-A piece of cubes without any engine. `forge export piece.json out.glb`, `forge draw piece.json out.png`, `forge expand piece.json out.json`. Run it alone to see its options. `studio/forge.py` adds the levels of distance and what each engine asks for.
+A piece of cubes without any engine. `forge export piece.json out.glb`, `forge draw piece.json out.png`, `forge check piece.json`, `forge expand piece.json out.json`, and `forge serve piece.json`, which stays open and answers lines of JSON (`studio/plain.py` talks to it). Run it alone to see its options. `studio/forge.py` adds the levels of distance and what each engine asks for.
 
 ## The piece
 
@@ -15,6 +15,8 @@ One JSON. Metres, +y up, it faces +z and its left is +x. A short example: [examp
   - `["mirror"]`: copies what there is to the other side of x = 0.
 - `wear`: `{"#rrggbb": [stains 0..7, difference between cubes 0..3, 1 if it rusts]}`. With any of them, corners get shade.
 - `clips`: `{"name", "tracks": [{"bone", "times", "degrees": [x, y, z, ...]}]}`, three numbers for each time. Also `turns` (quaternions, x y z w) and `places` (metres, from its parent).
+
+- `follow`: `{"LeftKneePad": ["LeftLowerLeg", 0.5]}`, who turns in part with another. `bend`: `{"LowerArm": 70}`, degrees that a joint turns at most. Both are for the check of the joints.
 
 Machines write other forms: `at` and `turn` in a bone (from its parent); `cells` and `put` in a part (each cell with the colour of its six sides, and how cells become metres); `boxed` (faces with their drawing); and `faces` (drawings with `shapes`, one for each expression).
 

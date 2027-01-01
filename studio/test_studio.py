@@ -1026,6 +1026,78 @@ Image.fromarray(im).save(sys.argv[1])""")
             self.assertIn(word, r.stderr)
             self.assertFalse((out / "bad.glb").exists())
 
+    def test_check_without_godot(self):
+        """Each fault, made on purpose: it is found, in its place, and without it there is none."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        bones = [{"name": "Hips", "joint": [0, 6, 0]}, {"name": "LeftLowerLeg", "parent": "Hips", "joint": [0, 3, 0]}]
+        clip = lambda y: [{"name": "sit", "tracks": [{"bone": "Hips", "times": [0, 1], "places": [0, .6, 0, 0, y, 0]}]}]
+        leg = {"name": "leg", "bone": "LeftLowerLeg", "do": [["box", [-1, 0, -1], [1, 4, 1], "#8899aa"]]}
+        body = lambda *more: {"name": "body", "bone": "Hips", "do": [["box", [-2, 2, -2], [2, 10, 2], "#aa5533"], *more]}
+        cases = {"none": ([body(), leg], .6), "flicker": ([body(), leg, {"name": "badge", "bone": "Hips", "do": [["box", [-1, 6, 0], [1, 8, 2], "#22cc44"]]}], .6),
+                 "loose": ([body(["box", [6, 6, 0], [7, 7, 1], "#ffffff"]), leg], .6), "joint": ([body(["carve", [-2, 2, -2], [2, 5, 2]]), {**leg, "do": [["box", [-1, 0, -1], [1, 1, 1], "#8899aa"], ["box", [1, 0, -1], [3, 6, 1], "#8899aa"]]}], .6), "clip": ([body(), leg], .5)}
+        for kind, (parts, y) in cases.items():
+            p = self.dir / f"{kind}.json"
+            p.write_text(json.dumps({"cube": .1, "bones": bones, "parts": parts, "clips": clip(y)}))
+            r = subprocess.run([*studio.native("forge"), "check", str(p)], capture_output=True, text=True, env={"PATH": ""})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            fix = json.loads(r.stdout)["fix"]
+            self.assertEqual({f["kind"] for f in fix}, set() if kind == "none" else {kind}, (kind, fix))
+            if kind == "flicker":
+                self.assertEqual(len(fix), 1)
+                self.assertIn(" 400 cm2", fix[0]["text"])
+                self.assertEqual([round(v) for v in fix[0]["n"]], [0, 0, 1])
+                self.assertEqual(sorted(fix[0]["who"]), ["badge", "body"])
+        text, bad = self.call_tool("show", target="flicker.json")
+        self.assertTrue(bad)
+        self.assertIn("FIX 1: two faces flicker", text)
+        text, bad = self.call_tool("show", target="none.json", clip="sit")
+        self.assertFalse(bad, text)
+        self.assertIn("is not for a piece in JSON", self.call_tool("show", target="none.json", focus="leg")[0])
+        (self.dir / "none.json").write_text("{")      # it changed: it is read again
+        text, bad = self.call_tool("show", target="none.json")
+        self.assertTrue(bad)
+        self.assertIn("the JSON is wrong", text)
+
+    def test_photos_without_godot(self):
+        """A camera of critique: the cube falls where it should, with its number, its paint and its shadow."""
+        import plain, studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        p = self.dir / "two.json"
+        p.write_text(json.dumps({"cube": .1, "parts": [{"name": "floor", "do": [["box", [-10, -1, -10], [10, 0, 10], "#808080"]]}, {"name": "box", "do": [["box", [-2, 4, -2], [2, 6, 2], "#ff0000"]]}]}))
+        s = plain.Plain(p)
+        try:
+            def shot(how, view=(0, 89.9), **more):
+                cam = cameras.save((cameras.looking(*view), 100.0, 0.0, 0.0, 0.0), (200, 200))
+                got = s.ask({"op": "shots", "cams": [cam], "size": [200, 200], "into": str(self.dir / "p"), "how": how, **more})
+                self.assertTrue(got["ok"], got)
+                _, raw = self.pixels(self.dir / "p0.png")
+                return lambda x, y: tuple(raw[(y * 200 + x) * 4:(y * 200 + x) * 4 + 4])
+            paint = shot("albedo")
+            self.assertEqual((paint(100, 100), paint(119, 100), paint(122, 100)), ((255, 0, 0, 255), (255, 0, 0, 255), (128, 128, 128, 255)))
+            self.assertEqual(shot("id")(100, 100), (24, 8, 8, 255))
+            self.assertEqual(shot("albedo", (0, 0))(100, 2)[3], 0)      # nothing there
+            sun = shot(None, light={"to": [1, 1, 0], "sun": [1, 1, 1], "ambient": [0, 0, 0]})
+            self.assertLess(sun(60, 100)[0], 20)      # the shadow falls away from the sun
+            self.assertGreater(sun(160, 100)[0], 80)
+        finally:
+            s.stop()
+
+    def test_view(self):
+        """One page with everything inside, which a name cannot break."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        p = self.dir / "sly.json"
+        p.write_text(json.dumps({"parts": [{"name": "</script><b>", "do": [["box", [0, 0, 0], [1, 1, 1], "#ffffff"]]}]}))
+        text, bad = self.call_tool("view", target="sly.json")
+        self.assertFalse(bad, text)
+        page = (self.dir / "sly.html").read_text()
+        self.assertEqual(page.count("</script>"), 1)
+        self.assertNotRegex(page, r'(src|href)="?http|fetch\("http|@import')
+        (self.dir / "own.html").write_text("of the user")
+        self.assertTrue(self.call_tool("view", target="sly.json", save="own.html")[1])
+        self.assertEqual((self.dir / "own.html").read_text(), "of the user")
+
     def test_export_of_a_library(self):
         """The same shape as in Godot, with fewer triangles, and nothing of the user is written over."""
         import studio

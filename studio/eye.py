@@ -134,25 +134,19 @@ def light_of(ref, mask, here, photos):
         out = []
         for d, im in zip(ways, photos([{"to": [float(v) for v in d], "sun": white, "ambient": (0.0, 0.0, 0.0)} for d in ways])):
             k = ready(im)[0].reshape(-1, 3)[at]
-            amb, sun, bad = np.zeros(3), np.zeros(3), 0.0
-            for c in range(3):
-                x, trust = np.array([.5, .5]), np.ones(len(at))
-                for _ in range(6):
-                    g = trust / (p[:, c] * x[0] + k[:, c] * x[1] + .03)      # a dark error is seen more than a light one
-                    A = np.stack([p[:, c], k[:, c]], 1) * g[:, None]
-                    b = see[:, c] * g
-                    M = A.T @ A + np.eye(2) * 1e-6
-                    x = np.linalg.solve(M, A.T @ b)
-                    if x[1] < 0:
-                        x = np.array([A[:, 0] @ b / M[0, 0], 0.0])
-                    if x[0] < .03:
-                        x = np.array([.03, max(0.0, A[:, 1] @ (b - A[:, 0] * .03) / M[1, 1])])
-                    now = p[:, c] * x[0] + k[:, c] * x[1]
-                    r = np.abs(see[:, c] - now) / (now + .03)
-                    trust = 1 / np.sqrt(np.maximum(1, r / .15))      # other paint and lights of its own pull little
-                amb[c], sun[c] = x
-                bad += np.minimum(r, .6).mean()
-            out.append((bad / 3, d, amb, sun))
+            # how much comes from everywhere is tried, and not solved: solving it, the shadows were taken for errors and it was always all sun
+            best = None
+            for far in (.1, .2, .3, .4, .5, .6, .7, .8, .9):
+                mix = p * far + k * (1 - far)
+                much = np.median((see + .003) / (mix + .003), axis=0)
+                now = mix * much
+                r = np.abs(see - now) / (now + see + .03)
+                wrong = np.minimum(r, .5).mean()
+                if best is None or wrong < best[0]:
+                    best = (wrong, far, much)
+            bad, far, much = best
+            amb, sun = much * far, much * (1 - far)
+            out.append((bad, d, amb, sun))
         return out
 
     turn = math.atan2(here[0], here[2])

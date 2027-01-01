@@ -246,6 +246,9 @@ TOOLS = [
         "levels": {"type": "array", "items": {"type": "integer"}, "description": "Boxes of each level of distance, from near to far: [385, 180, 95]"}, "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes in those levels"},
         "loose": {"type": "boolean", "description": "One mesh for each part, instead of one for all"}, "scale": {"type": "number", "description": "Units of the game in a metre (1)"}, "texel": {"type": "integer", "description": "Pixels for each cube in the drawing", "minimum": 1, "maximum": 16},
         "save": {"type": "string", "description": "Where, ending in .glb"}, "project": {"type": "string"}}}},
+    {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string", "description": "A piece .json, or a library .gd made with cubes.gd"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
+        "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
     {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
@@ -544,9 +547,19 @@ class Server:
     def project(self, args):
         given = args.pop("project", None) or self.default
         target = args.get("target", "")
+        if target.endswith(".json"):      # it needs no project of Godot
+            return Path(given or os.getcwd()).expanduser().resolve()
         if not given and os.path.isabs(target):
             return project_of(target)
         return project_of(given or os.getcwd())
+
+    def engine(self, project, full):
+        """Who takes the photos: Godot, or forge for what is written in JSON"""
+        import plain
+        key = full if full.suffix == ".json" else project
+        if key not in self.studios:
+            self.studios[key] = plain.Plain(full) if full.suffix == ".json" else Studio(project)
+        return self.studios[key]
 
     def simplify(self, a, project):
         t = time.time()
@@ -593,6 +606,47 @@ class Server:
         pic = Path(seen["image"]).read_bytes() if seen.get("image") and Path(seen["image"]).is_file() else None
         return "\n".join(lines) + "\n" + seen["text"] + f"\n({time.time() - t:.1f} s)", pic, True
 
+    def neutral(self, a, root, full, d):
+        """(the piece in the file of forge, what went wrong). Godot only reads what is written for it"""
+        if full.suffix == ".json":
+            return full, None
+        source = d / "piece.json"
+        target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
+        with self.lock:
+            got = self.engine(root, full).ask({"op": "neutral", "target": target, "into": str(source), **{k: a[k] for k in ("piece", "state") if a.get(k)}})
+        return source, None if got["ok"] else got["text"]
+
+    def view(self, a):
+        """One page with the piece inside, for the person: it opens in any browser"""
+        import forge
+        import view
+        root = self.project(a)
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else root / full).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        name = a.get("piece") or full.stem
+        out = (root / Path((a.get("save") or f"{name}.html").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".html" or not out.is_relative_to(root):
+            raise Trouble(f"save has to end in .html and be inside {root}")
+        if out.exists() and "Voxel Forge</title>" not in out.read_text(encoding="utf-8", errors="replace")[:400]:
+            raise Trouble(f"{out.name} already exists and was not made by view. Give another name in save")
+        with tempfile.TemporaryDirectory() as d:
+            source, lack = self.neutral(a, root, full, Path(d))
+            if lack:
+                return lack, None, False
+            try:
+                what = view.data(source, find(a["reference"], root) if a.get("reference") else None, name)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(view.page(what), encoding="utf-8")
+        fix = what["report"]["fix"]
+        return "\n".join([f"Saved: {out} ({out.stat().st_size / 1e6:.1f} MB). One file with everything inside: give it to the person, it opens in any browser",
+                          "There: turn it, play its clips, spread its parts, and touch a fault to go to it",
+                          *([f"{len(fix)} TO FIX:"] + [f"  {f['text']}" for f in fix] if fix else ["No fault of those that are measured"]),
+                          *([f"While it is being made: python3 {HERE / 'view.py'} {full} opens it and shows each change as soon as the file is saved"] if full.suffix == ".json" else [])]), None, True
+
     def export(self, a):
         """A piece to any engine. Written in JSON it does not need Godot at all; written in GDScript, Godot only reads it once"""
         import forge
@@ -612,16 +666,10 @@ class Server:
             if p.exists() and not made.exists():
                 raise Trouble(f"{p.name} already exists and was not made by export. Give another name in save")
         with tempfile.TemporaryDirectory() as d:
-            source, pic = full, Path(d) / "photo.png"
-            if not plain:
-                with self.lock:
-                    if root not in self.studios:
-                        self.studios[root] = Studio(root)
-                    source = Path(d) / "piece.json"
-                    target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
-                    got = self.studios[root].ask({"op": "neutral", "target": target, "into": str(source), **{k: a[k] for k in ("piece", "state") if a.get(k)}})
-                if not got["ok"]:
-                    return got["text"], None, False
+            pic = Path(d) / "photo.png"
+            source, lack = self.neutral(a, root, full, Path(d))
+            if lack:
+                return lack, None, False
             out.parent.mkdir(parents=True, exist_ok=True)
             made.write_text("Made by export: it can be written again\n")
             try:
@@ -726,9 +774,7 @@ class Server:
         ask["target"] = "res://" + full.relative_to(project).as_posix() if full.is_relative_to(project) else str(full)
         ask = {k: v for k, v in ask.items() if v is not None}
         with self.lock:
-            if project not in self.studios:
-                self.studios[project] = Studio(project)
-            s = self.studios[project]
+            s = self.engine(project, full)
             t = time.time()
             got = s.ask({**ask, "cams": [], "size": [8, 8], "into": ""})
             if not got["ok"]:
@@ -755,7 +801,7 @@ class Server:
             say["relight"] = not got.get("own") and a.get("light") != "studio"
             if a.get("light") != "again" and not a.get("from"):
                 say["light"] = past.get("light")
-            tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10]      # a number of another version of the tool does not compare
+            tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10] + ("" if isinstance(s, Studio) else " forge")      # a number of another version of the tool does not compare, nor of another engine
             same = not a.get("from") and past.get("tool") == tool and past.get("parts")
             # the same picture in another light is not a change of the piece
             same = same and bool(past.get("relight")) == bool(say["relight"]) and a.get("light") != "again"
@@ -818,8 +864,8 @@ class Server:
             if topic not in files:
                 raise Trouble("Topics: " + ", ".join(files))
             return files[topic].read_text(encoding="utf-8"), None, True
-        if name == "export":
-            return self.export(args)
+        if name in ("export", "view"):
+            return self.export(args) if name == "export" else self.view(args)
         project = self.project(args)
         if name == "weigh":
             env = apart()
@@ -840,6 +886,17 @@ class Server:
             return self.voxelize(args, project)
         if name == "critique":
             return self.critique(args, project)
+        if name == "show" and args["target"].endswith(".json"):
+            import forge
+            full = Path(args["target"]).expanduser()
+            full = (full if full.is_absolute() else project / full).resolve()
+            if not full.is_file():
+                raise Trouble(f"No such file: {full}")
+            try:
+                with self.lock:
+                    return self.engine(project, full).show(args)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
         if name == "look":
             args = {"refs": [{"path": str(find(p, project)), "zone": args.get("zone"), **marks_of(find(p, project))} for p in args["pictures"]]}
         elif name == "camera":
@@ -973,7 +1030,7 @@ def listen(server, where):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; view TARGET [PIECE] [STATE] [--reference PICTURE]; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--listen", metavar="SOCKET", help="serve at this socket of the computer instead of the standard input")
     p.add_argument("--view")
@@ -1036,6 +1093,9 @@ def main():
     elif a.what[0] == "simplify":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("boxes", a.boxes), ("keep", a.keep), ("save", a.save)) if v})
+    elif a.what[0] == "view":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("save", a.save)) if v})
     elif a.what[0] == "export":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("to", a.to), ("levels", a.levels), ("keep", a.keep), ("save", a.save)) if v})

@@ -1,4 +1,4 @@
-//! Pictures in RGB, compressed here: it needs no library.
+//! Pictures in RGB or RGBA, compressed here: it needs no library.
 
 use std::collections::HashMap;
 
@@ -78,12 +78,13 @@ fn squeeze(raw: &[u8]) -> Vec<u8> {
     b.out
 }
 
-pub fn write(rgb: &[u8], wide: usize, high: usize) -> Vec<u8> {
-    let raw: Vec<u8> = rgb.chunks_exact(wide * 3).flat_map(|row| std::iter::once(&0u8).chain(row)).copied().collect();
+pub fn write(ink: &[u8], wide: usize, high: usize) -> Vec<u8> {
+    let each = ink.len() / (wide * high).max(1); // 3, or 4 with what is clear
+    let raw: Vec<u8> = ink.chunks_exact(wide * each).flat_map(|row| std::iter::once(&0u8).chain(row)).copied().collect();
     let mut head = vec![];
     head.extend((wide as u32).to_be_bytes());
     head.extend((high as u32).to_be_bytes());
-    head.extend([8, 2, 0, 0, 0]);
+    head.extend([8, if each == 4 { 6 } else { 2 }, 0, 0, 0]);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     for (kind, data) in [(b"IHDR", head), (b"IDAT", squeeze(&raw)), (b"IEND", vec![])] {
         out.extend((data.len() as u32).to_be_bytes());

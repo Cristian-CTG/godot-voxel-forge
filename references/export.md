@@ -31,6 +31,24 @@ Say which one you could not open. A valid file is not a tested one.
 
 ## A piece without Godot
 
-Write it in JSON: [native/forge/SPEC.md](../native/forge/SPEC.md), and start from [examples/robot.json](../examples/robot.json). See it with `forge draw piece.json out.png`, also in a moment of a clip (`--clip walk --time 0.3`).
+Write it in JSON: [native/forge/SPEC.md](../native/forge/SPEC.md), and start from [examples/robot.json](../examples/robot.json). Then the same tools, with that file as `target`:
 
-What still needs Godot: `show` with its checks (flicker, holes, joints), `compare`, `critique` and `voxelize`. To use them with a piece in JSON, export it and give them the `.glb`.
+| | |
+|---|---|
+| `show` | Four sides, and each fault from near, with what covers it taken away. Also `view: "joints"`, `clip` and `only` |
+| `critique` | The number against a picture, the same as with Godot. Numbers of one engine do not compare with those of the other |
+| `view` | A page for the person |
+| `export` | To the engine of the game |
+
+It measures: faces that flicker, cubes that nothing holds, joints that open when they bend or turn around an empty place, and clips that sink into the ground. It does not measure: feet that slide, walks without weight, the budget of triangles, nor parts almost centred or almost equal. For those, export it and `show` the `.glb` with Godot.
+
+What still needs Godot: `voxelize`, `compare`, `measure`, and reading the pieces written in GDScript.
+
+## The viewer
+
+```
+python3 studio/view.py piece.json --picture sheet.jpg     # opens it; each time the file is saved, it changes there
+view(target: "piece.json", reference: "sheet.jpg")        # one .html with everything inside
+```
+
+Drag turns, the wheel gets near, the right button moves. Touch a part to know its name and its size. Touch a fault, and it goes there and takes away what covers it. If the file has an error, it says so and keeps the version before.

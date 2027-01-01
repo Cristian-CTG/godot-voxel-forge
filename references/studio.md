@@ -32,6 +32,7 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 | `camera` | The place from which one or several pictures were seen, from marked points |
 | `blueprint` | Flat views turned into cubes. See [blueprint.md](blueprint.md) |
 | `voxelize` | Any mesh turned into cubes. Needs `native/voxelize` built. See [voxelize.md](voxelize.md) |
+| `view` | One page to see a piece in any browser. See [export.md](export.md) |
 | `export` | A piece to other engines, as `.glb`. Needs `native/forge` built. See [export.md](export.md) |
 | `simplify` | A cube piece turned into a few boxes, with its skeleton. See [simplify.md](simplify.md) |
 | `critique` | What still differs from a picture, in the same framing and light. See [compare.md](compare.md) |

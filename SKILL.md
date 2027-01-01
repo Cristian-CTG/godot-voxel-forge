@@ -52,6 +52,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
 | A mesh that exists already, or a round shape made elsewhere, as cubes | `voxelize`. [references/voxelize.md](references/voxelize.md) |
 | The piece goes to Roblox, Unity, Unreal, Blender or the web; or there is no Godot | `export`. [references/export.md](references/export.md) |
+| Show the piece to the person, so that they turn it and play it | `view`. [references/export.md](references/export.md) |
 | The light version of a cube piece: crowds, far away | `simplify`. [references/simplify.md](references/simplify.md) |
 | A piece with too many triangles, or before using one many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and [references/light.md](references/light.md): what to model and what to draw |
 | A slow scene | [references/optimize.md](references/optimize.md) |

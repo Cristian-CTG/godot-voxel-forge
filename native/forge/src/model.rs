@@ -12,6 +12,7 @@ pub struct Bone {
     pub parent: Option<usize>,
     pub at: V3, // from its parent
     pub turn: Quat,
+    pub stood: Quat, // how it was turned at rest, in the body, before straighten()
 }
 /// A face with its drawing: four corners, the way it looks, and its colours in rows
 #[derive(Clone)]
@@ -48,6 +49,8 @@ pub struct Model {
     pub parts: Vec<Part>,
     pub faces: Vec<Face>,
     pub clips: Vec<Clip>,
+    pub follow: Vec<(usize, usize, f32)>, // who turns in part with another bone
+    pub bend: HashMap<String, f32>,       // degrees that a joint turns at most
 }
 
 fn floats(j: &Json) -> Result<Vec<f32>, String> {
@@ -189,7 +192,7 @@ fn carved(l: &[Json], grain: f32) -> Result<HashMap<Cell, u32>, String> {
 pub fn read(text: &str) -> Result<Model, String> {
     let d = parse(text)?;
     let cube = d.given("cube").map_or(Ok(1.0), Json::num)? as f32;
-    let mut m = Model { name: d.given("name").map_or(Ok("piece"), Json::text)?.to_string(), bones: vec![], parts: vec![], faces: vec![], clips: vec![] };
+    let mut m = Model { name: d.given("name").map_or(Ok("piece"), Json::text)?.to_string(), bones: vec![], parts: vec![], faces: vec![], clips: vec![], follow: vec![], bend: HashMap::new() };
     let mut joints: Vec<V3> = vec![];
     let who = |m: &Model, j: Option<&Json>| -> Result<Option<usize>, String> {
         let Some(j) = j else { return Ok(None) };
@@ -221,7 +224,21 @@ pub fn read(text: &str) -> Result<Model, String> {
                 (b.given("at").map_or(Ok([0.0; 3]), some)?, [0.0; 3])
             };
             joints.push(joint);
-            m.bones.push(Bone { name, parent: up, at, turn: q_unit(turn) });
+            m.bones.push(Bone { name, parent: up, at, turn: q_unit(turn), stood: Place::NONE.turn });
+        }
+    }
+    if let Some(Json::Map(l)) = d.get("follow") {
+        for (k, v) in l {
+            let [a, b] = v.list()? else { return Err("follow: {bone: [other bone, how much]}".into()) };
+            let (k, a) = (who(&m, Some(&Json::Str(k.clone())))?, who(&m, Some(a))?);
+            if let (Some(k), Some(a)) = (k, a) {
+                m.follow.push((k, a, b.num()? as f32));
+            }
+        }
+    }
+    if let Some(Json::Map(l)) = d.get("bend") {
+        for (k, v) in l {
+            m.bend.insert(k.clone(), v.num()? as f32);
         }
     }
     let mut wear = HashMap::new();
@@ -332,7 +349,8 @@ fn straighten(m: &mut Model) {
             p.iter_mut().for_each(|p| *p = q_turn(ups[*b], *p));
         }
     }
-    for (b, up) in m.bones.iter_mut().zip(&ups) {
+    for ((b, up), stood) in m.bones.iter_mut().zip(&ups).zip(&rest) {
+        b.stood = *stood;
         b.at = q_turn(*up, b.at);
         b.turn = Place::NONE.turn;
     }
@@ -363,6 +381,16 @@ impl Model {
         format!("{{\"name\":{},\"bones\":[{}],\"parts\":[{}],\"faces\":[{}],\"clips\":[{}]}}", quote(&self.name), bones.join(","), parts.join(","), faces.join(","), clips.join(","))
     }
 
+    /// At rest, with some joints bent. Each turn is counted from how the bone stands
+    pub fn bent(&self, turns: &[(usize, Quat)]) -> Vec<Place> {
+        let mut out: Vec<Place> = vec![];
+        for (i, b) in self.bones.iter().enumerate() {
+            let turn = turns.iter().find(|t| t.0 == i).map_or(b.turn, |t| q_mul(q_mul(b.stood, t.1), q_back(b.stood)));
+            let own = Place { turn, at: b.at };
+            out.push(b.parent.map_or(own, |p| out[p].then(own)));
+        }
+        out
+    }
     /// Where each bone is: at rest, or at a moment of a clip
     pub fn pose(&self, clip: Option<(&Clip, f32)>) -> Vec<Place> {
         let mut own: Vec<Place> = self.bones.iter().map(|b| Place { turn: b.turn, at: b.at }).collect();
