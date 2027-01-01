@@ -324,6 +324,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertLess(abs(turn + 35), 5, text)
         self.assertLess(abs(up - 18), 5, text)
         self.assertNotIn("Small light", text)
+        self.assertGreaterEqual(int(re.search(r"outline (\d+) %", text)[1]), 90, text)      # dark parts on a dark background count too
         (self.dir / "seen.gd").write_text(good.replace("const LIGHT := Color(.55, .95, 1.0)", "const LIGHT := Color(.10, .11, .13)"))
         text, bad = self.call_tool("critique", **ask)
         self.assertIn("FURTHER", text)

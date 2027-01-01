@@ -2,7 +2,7 @@
 
 It runs apart from the studio because it needs libraries: uv run --with numpy,pillow,scipy,onnxruntime eye.py
 What each measure is for (tested on planted faults): meaning sees shapes that are missing or wrong; colour, tones; light, how bright;
-sparks, small lights such as eyes and runes; detail, how much fine drawing there is. No single one sees everything.
+sparks, small things that stand out by light or colour, such as eyes, runes and buckles; detail, how much fine drawing there is. No single one sees everything.
 """
 import json
 import math
@@ -62,6 +62,11 @@ def oklab(im):
     return np.stack([.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s], -1)
 
 
+def total(score):
+    """One number. Shape counts double: it is what agreed with the person who judged; the other four, alone, did not."""
+    return (sum(score.values()) + score["meaning"]) / (len(score) + 1)
+
+
 class Seen:
     def __init__(self, im, back=None):
         self.im = im.convert("RGB")
@@ -106,8 +111,9 @@ def compare(a, b):
     for k in d:
         d[k] = d[k] * any_
     score = {k: 100 * (1 - float(d[k][any_].mean())) for k in d}
-    l = lamps(a, b)      # an average of the brightness said that a face without eyes was closer: each light counts for itself
-    score["sparks"] = 100 * sum(min(t[2], 1) * t[3] for t in l) / sum(t[3] for t in l) if l else 100.0
+    each = lambda l: 100 * sum(min(t[2], 1) * t[3] for t in l) / sum(t[3] for t in l)
+    l = [each(q) for q in (lamps(a, b), spots(a, b)) if q]      # an average of the brightness said that a face without eyes was closer: each light counts for itself
+    score["sparks"] = sum(l) / len(l) if l else 100.0
     return d, score
 
 
@@ -127,8 +133,25 @@ def clean(im, alpha=None):
     return Image.fromarray(a.astype(np.uint8)), mask, level
 
 
+def on_paper(path, back):
+    """A photo of the piece over the background of the picture, and its exact outline: dark clothes on a dark background are not guessed."""
+    im = Image.open(path)
+    if back is None or "A" not in im.getbands():
+        return im.convert("RGB")
+    a = np.asarray(im.convert("RGBA"), float)
+    cut = a[..., 3] > 127
+    if cut.all() or not cut.any():      # it brought its own scene
+        return im.convert("RGB")
+    k = a[..., 3:] / 255
+    out = Image.fromarray((a[..., :3] * k + np.asarray(back) * (1 - k)).clip(0, 255).astype(np.uint8))
+    out.cut = cut
+    return out
+
+
 def outline(im, level):
     """Outline of a photo of the piece, against its own plain background."""
+    if getattr(im, "cut", None) is not None:
+        return im.cut
     a = np.asarray(im, float)
     edge = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
     return np.linalg.norm(a - np.median(edge, axis=0), axis=2) > level
@@ -193,6 +216,36 @@ def lamps(a, b):
         cy, cx = [(c.start + c.stop) / 2 / n for c in cut]
         out.append((cx, cy, float(np.clip(have / want, 0, 1.5)), float(want * here.sum())))
     return sorted(out, key=lambda t: -t[3])[:12]
+
+
+def spots(a, b):
+    """Small spots that stand out by their colour and not by their light: orange eyes, buckles, cheeks. As lamps: [(x, y, share that yours has, weight)]"""
+    n = a.lab.shape[0]
+
+    def over(s):      # against what is around, without the background
+        f = s.fig.astype(float)
+        w = nd.gaussian_filter(f, n / 24) + 1e-6
+        ab = s.lab[..., 1:]
+        return np.stack([(ab[..., i] - nd.gaussian_filter(ab[..., i] * f, n / 24) / w) * f for i in (0, 1)], -1)
+
+    ra, rb = over(a), over(b)
+    inner = nd.binary_erosion(a.fig, iterations=max(1, n // 130))      # the border mixes with the background
+    names, _ = nd.label((np.linalg.norm(ra, axis=2) > .035) & inner)
+    out = []
+    for i, cut in enumerate(nd.find_objects(names)):
+        here = names[cut] == i + 1
+        if here.sum() < (n / 90) ** 2 or max(here.shape) > n / 5:
+            continue
+        mean = ra[cut][here].mean(0)
+        want = np.linalg.norm(mean)
+        if want < .03:
+            continue
+        r = n // 40
+        wide = tuple(slice(max(0, c.start - r), c.stop + r) for c in cut)
+        along = np.sort((rb[wide] @ (mean / want)).ravel())[-int(min(here.sum(), rb[wide].shape[0] * rb[wide].shape[1])):]
+        cy, cx = [(c.start + c.stop) / 2 / n for c in cut]
+        out.append((cx, cy, float(np.clip(along.mean() / want, 0, 1.5)), float(want * here.sum())))
+    return sorted(out, key=lambda t: -t[3])[:16]
 
 
 def zones(maps, on, many=4):
@@ -319,7 +372,10 @@ def main():
     if alpha is not None:
         alpha = np.asarray(alpha.resize(im.size)) > 127
         alpha = None if alpha.all() or not alpha.any() else alpha
-    im, mask, level = clean(im, alpha)
+    full = im
+    im, mask, level = clean(im, alpha)      # without decoration it finds the camera better; with it, it judges better
+    px = np.asarray(im)
+    back = None if mask is None else np.median(px[~mask], axis=0)
     ref = Seen(im)
     w, h = im.size
     mid = ask["middle"]
@@ -330,7 +386,7 @@ def main():
         cams = [cameras.save(lens((q[0], q[1], q[2] * z, q[3] * z, q[4] * z), *size, mid), size) for q in l]
         print(json.dumps({"shoot": cams, "size": size}), file=out, flush=True)
         got = json.loads(sys.stdin.readline())
-        return [Image.open(p).convert("RGB") for p in got["pictures"]]
+        return [on_paper(p, back) for p in got["pictures"]]
 
     if ask.get("known"):
         q, v = ask["known"], None
@@ -342,13 +398,15 @@ def main():
         d = [a - b for a, b in zip(at, mid)]
         start = (ask["yaw"], ask["up"], s, w / 2 - s * sum(a * b for a, b in zip(m[0], d)), h / 2 + s * sum(a * b for a, b in zip(m[1], d)))
         q, v = refine(ref, start, shoot, mask, level, ask.get("flat", False))
-    mine = Seen(shoot([q], True)[0])
+    photo = shoot([q], True)[0]
+    ref = Seen(full)
+    mine = Seen(photo)
     maps, score = compare(ref, mine)
     found = zones(maps, ref.on)
     weak = [t for t in lamps(ref, mine) if t[2] < .55]
     sheet(ref, mine, maps, found, ask["out"])
-    print(json.dumps({"done": {"camera": q, "like": alike(ref, mine.f), "outline": None if mask is None else float((mask & (o := outline(mine.im, level))).sum() / (mask | o).sum()), "score": score,
-        "lamps": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in weak], "zones": [{"at": [round((z[1] + .5) / SIDE * w / k), round((z[0] + .5) / SIDE * h / k)], "much": z[2], "say": words(ref, mine, z, float(maps["meaning"][ref.on].mean()))} for z in found]}}), file=out, flush=True)
+    print(json.dumps({"done": {"camera": q, "like": alike(ref, mine.f), "outline": None if mask is None else float((mask & (o := outline(photo, level))).sum() / (mask | o).sum()), "score": score, "total": total(score),
+        "spots": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in spots(ref, mine) if t[2] < .6], "lamps": [{"at": [round(t[0] * w / k), round(t[1] * h / k)], "has": t[2]} for t in weak], "zones": [{"at": [round((z[1] + .5) / SIDE * w / k), round((z[0] + .5) / SIDE * h / k)], "much": z[2], "say": words(ref, mine, z, float(maps["meaning"][ref.on].mean()))} for z in found]}}), file=out, flush=True)
 
 
 if __name__ == "__main__":

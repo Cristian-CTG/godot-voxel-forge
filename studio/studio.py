@@ -445,20 +445,22 @@ class Server:
                 eye.wait()
             if end is None:
                 raise Trouble("The second look stopped: " + "".join(noise)[-600:])
-        was, now = (past.get("score") if not a.get("from") else None), end["score"]
-        total = sum(now.values()) / len(now)
+        tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10]      # a number of another version of the tool does not compare
+        was, now = (past.get("score") if not a.get("from") and past.get("tool") == tool else None), end["score"]
+        total = end["total"]
         lines = [f"{pic.name}{' ' + str(zone) if zone else ''}: {total:.1f} of 100. " + ", ".join(f"{k} {v:.0f}" for k, v in now.items())]
         if was:
             d = {k: now[k] - was[k] for k in now if abs(now[k] - was[k]) >= .3}
-            more = total - sum(was.values()) / len(was)
-            lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .2 else ". FURTHER: consider undoing it" if more < -.2 else ". Nothing that it can measure"))
+            more = total - past["total"]
+            lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .6 else ". FURTHER: consider undoing it" if more < -.6 else ". Too little to say: look at the pairs"))
         q = end["camera"]
         lines.append(f"Framing found: {q[0]:.0f} degrees to its left, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (f", outline {end['outline'] * 100:.0f} %" if end["outline"] is not None else "") + (". LOW: check in the picture that it is the same side; if not, call again with another from" if end["like"] < .6 else ""))
         lines += [f"  {i + 1}. around pixel {z['at']}: " + "; ".join(z["say"]) for i, z in enumerate(end["zones"])]
         lines += [f"  Small light at pixel {z['at']} of the reference: yours has {z['has'] * 100:.0f} % of it" for z in end["lamps"][:6]]
+        lines += [f"  Small spot of colour at pixel {z['at']} of the reference: yours has {max(0, z['has']) * 100:.0f} % of it" for z in end["spots"][:6]]
         lines.append("The number only serves to compare two versions of your piece in this same picture: 100 is never reached. LOOK at the pairs and name each thing that is different before touching anything")
         note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now}))
+        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool}))
         return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
 
     def call(self, name, args):
