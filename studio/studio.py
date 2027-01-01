@@ -178,7 +178,7 @@ TOOLS = [
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
         "piece": {"type": "string", "description": "Piece of a library. Empty: all of them"},
         "state": {"type": "string"},
-        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "read", "joints", "before", "camera"], "description": "sheet: four views. parts: each part with its colour and a letter, plus a table of sizes and contacts. read: outline, greys and seen from afar. joints: a character with Skeleton3D, each joint bent, and which ones open. before: previous version next to the new one. camera: through the scene's own camera"},
+        "view": {"type": "string", "enum": ["sheet", "front", "back", "left", "right", "top", "iso", "iso_back", "parts", "weight", "lighter", "read", "joints", "before", "camera"], "description": "sheet: four views. lighter: the piece as it is and with its flat faces joined by the native program, side by side, with the triangles of each. parts: each part with its colour and a letter, plus a table of sizes and contacts. weight: where the triangles are, shape by shape, with the mesh drawn as lines, and what could be drawn instead of modelled. read: outline, greys and seen from afar. joints: a character with Skeleton3D, each joint bent, and which ones open. before: previous version next to the new one. camera: through the scene's own camera"},
         "mode": {"type": "string", "enum": ["shaded", "wire", "clay"], "description": "clay hides the colours, to judge the shape"},
         "focus": {"description": "Close-up: name of a part, or [x, y, z, radius] in metres", "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}]},
         "reference": {"type": "string", "description": "Image to put next to the piece"},
@@ -188,6 +188,8 @@ TOOLS = [
         "set": {"type": "object", "description": "Properties of the root node to change first, e.g. {\"speed\": 0.75}"},
         "light": {"type": "string", "enum": ["studio", "own", "night"], "description": "night: dark, with ground, to judge what the piece lights up. own: only the lights of the scene. It is chosen alone if the scene brings its environment"},
         "top": {"type": "boolean", "description": "Add the top view to the sheet"},
+        "smooth": {"type": "number", "description": "Only for view lighter: degrees that the faces of two neighbours may lean apart and still be joined. 0 changes nothing visible; round shapes need up to 50, and the light then turns from corner to corner"},
+        "uv": {"type": "number", "description": "Only for view lighter: how far, in cubes, the drawing of two neighbours may be from continuing exactly. Rods need .08"},
         "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting"}}}},
     {"name": "trace", "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {**REF, "project": {"type": "string"}}}},
     {"name": "look", "description": "See one or up to four reference pictures large, with a grid in their own pixels. Use it with zone to look closely at one area at a time and to read the pixel of a corner before giving it to camera. Look at small zones: details are missed in the whole picture.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
@@ -225,7 +227,7 @@ TOOLS = [
         "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "light", "optimize"]}}}}]
 
 
 def tell_light(l, yaw):
@@ -707,40 +709,78 @@ class Server:
         return text, pic, got["ok"]
 
 
+def answer(server, m):
+    """The answer to one message of the protocol, or None if it asks for none."""
+    if "id" not in m or "method" not in m:
+        return None
+    what, a = m["method"], m.get("params") or {}
+    if what == "initialize":
+        result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.2.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
+    elif what == "tools/list":
+        result = {"tools": TOOLS}
+    elif what == "ping":
+        result = {}
+    elif what == "tools/call":
+        try:
+            text, pic, ok = server.call(a.get("name"), a.get("arguments") or {})
+            result = {"content": [{"type": "text", "text": text}], "isError": not ok}
+            if pic:
+                result["content"].append({"type": "image", "data": base64.b64encode(pic).decode(), "mimeType": "image/png"})
+        except Exception as e:      # the server must survive any request
+            result = {"content": [{"type": "text", "text": str(e) if isinstance(e, Trouble) else f"{type(e).__name__}: {e}"}], "isError": True}
+    else:
+        return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": f"Unknown method: {what}"}}
+    return {"jsonrpc": "2.0", "id": m["id"], "result": result}
+
+
 def serve(server):
     out = sys.stdout
     sys.stdout = sys.stderr      # nothing but the protocol may be written there
-
-    def send(d):
-        out.write(json.dumps(d) + "\n")
-        out.flush()
-
     for raw in sys.stdin:
         try:
-            m = json.loads(raw)
+            d = answer(server, json.loads(raw))
         except ValueError:
             continue
-        if "id" not in m or "method" not in m:
-            continue
-        what, a = m["method"], m.get("params") or {}
-        if what == "initialize":
-            result = {"protocolVersion": a.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "godot-studio", "version": "2.2.0"}, "instructions": "Call guide(start) before making anything. Then edit files and call show after every change."}
-        elif what == "tools/list":
-            result = {"tools": TOOLS}
-        elif what == "ping":
-            result = {}
-        elif what == "tools/call":
-            try:
-                text, pic, ok = server.call(a.get("name"), a.get("arguments") or {})
-                result = {"content": [{"type": "text", "text": text}], "isError": not ok}
-                if pic:
-                    result["content"].append({"type": "image", "data": base64.b64encode(pic).decode(), "mimeType": "image/png"})
-            except Exception as e:      # the server must survive any request
-                result = {"content": [{"type": "text", "text": str(e) if isinstance(e, Trouble) else f"{type(e).__name__}: {e}"}], "isError": True}
-        else:
-            send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": f"Unknown method: {what}"}})
-            continue
-        send({"jsonrpc": "2.0", "id": m["id"], "result": result})
+        if d:
+            out.write(json.dumps(d) + "\n")
+            out.flush()
+
+
+def listen(server, where):
+    """The same protocol at a socket of this computer, one message per connection, for a program that cannot keep
+    this one open (studio/ask.py). `stop` closes it at once, even in the middle of a look; alone, it closes after IDLE."""
+    sys.stdout = sys.stderr
+    Path(where).unlink(missing_ok=True)
+    door = socket.socket(socket.AF_UNIX)
+    door.bind(where)
+    os.chmod(where, 0o600)
+    door.listen(4)
+    door.settimeout(5)
+    atexit.register(lambda: Path(where).unlink(missing_ok=True))
+    one, last, busy = threading.Lock(), [time.time()], [0]
+
+    def attend(c):
+        try:
+            with c, c.makefile("rw", encoding="utf-8") as f:
+                m = json.loads(f.readline())
+                if m.get("method") == "stop":
+                    return os.kill(os.getpid(), signal.SIGTERM)
+                busy[0] += 1
+                try:
+                    with one:
+                        d = answer(server, m)
+                finally:
+                    busy[0] -= 1
+                    last[0] = time.time()
+                f.write(json.dumps(d) + "\n")
+        except (ValueError, OSError):
+            pass
+
+    while busy[0] or time.time() - last[0] < IDLE:
+        try:
+            threading.Thread(target=attend, args=(door.accept()[0],), daemon=True).start()
+        except socket.timeout:
+            pass
 
 
 def main():
@@ -748,6 +788,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
+    p.add_argument("--listen", metavar="SOCKET", help="serve at this socket of the computer instead of the standard input")
     p.add_argument("--view")
     p.add_argument("--mode", default="shaded")
     p.add_argument("--reference", action="append", help="for compare it can be given several times")
@@ -768,6 +809,8 @@ def main():
     p.add_argument("--clip", help="moments of this animation")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
     p.add_argument("--top", action="store_true", help="add the top view")
+    p.add_argument("--smooth", type=float, help="for --view lighter: degrees that neighbouring faces may lean apart")
+    p.add_argument("--uv", type=float, help="for --view lighter: how far the drawing of two neighbours may be from continuing, in cubes")
     p.add_argument("--tall", type=float, help="real height of the reference, in metres")
     p.add_argument("--wide", type=float, help="real width of the reference")
     p.add_argument("--figure", type=int, help="which figure of the reference, from the left")
@@ -776,14 +819,18 @@ def main():
     p.add_argument("--times", nargs="+", type=float)
     p.add_argument("--out", default="sheet.png")
     a = p.parse_args()
+    if a.what == ["tools"]:      # what the server offers, for those that wrap it (entries.mjs reads studio/tools.json)
+        return print(json.dumps(TOOLS, indent=1))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     server = Server(a.project)
+    if a.listen:
+        return listen(server, a.listen)
     if not a.what:
         return serve(server)
     names = dict(zip(("target", "piece", "state") if a.what[0] == "show" else ("scene",), a.what[1:]))
     if a.what[0] == "show":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
-        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("smooth", a.smooth), ("uv", a.uv), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
     elif a.what[0] == "look":
         names = {"pictures": a.what[1:], "zone": a.zone}
     elif a.what[0] in ("camera", "measure"):

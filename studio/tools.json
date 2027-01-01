@@ -1,0 +1,634 @@
+[
+ {
+  "name": "show",
+  "description": "See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.\nAny style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {\"states\": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "res:// path, path inside the project, or absolute path"
+    },
+    "piece": {
+     "type": "string",
+     "description": "Piece of a library. Empty: all of them"
+    },
+    "state": {
+     "type": "string"
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "sheet",
+      "front",
+      "back",
+      "left",
+      "right",
+      "top",
+      "iso",
+      "iso_back",
+      "parts",
+      "weight",
+      "lighter",
+      "read",
+      "joints",
+      "before",
+      "camera"
+     ],
+     "description": "sheet: four views. lighter: the piece as it is and with its flat faces joined by the native program, side by side, with the triangles of each. parts: each part with its colour and a letter, plus a table of sizes and contacts. weight: where the triangles are, shape by shape, with the mesh drawn as lines, and what could be drawn instead of modelled. read: outline, greys and seen from afar. joints: a character with Skeleton3D, each joint bent, and which ones open. before: previous version next to the new one. camera: through the scene's own camera"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "shaded",
+      "wire",
+      "clay"
+     ],
+     "description": "clay hides the colours, to judge the shape"
+    },
+    "focus": {
+     "description": "Close-up: name of a part, or [x, y, z, radius] in metres",
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 4,
+       "maxItems": 4
+      }
+     ]
+    },
+    "reference": {
+     "type": "string",
+     "description": "Image to put next to the piece"
+    },
+    "times": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 9,
+     "description": "Seconds at which to photograph something that moves, e.g. [0, 0.2, 0.4]"
+    },
+    "only": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these parts, by the start of their name: for a picture that shows a head and not the whole body"
+    },
+    "clip": {
+     "type": "string",
+     "description": "Name of an animation of the character: six moments of it, and whether the feet sink"
+    },
+    "set": {
+     "type": "object",
+     "description": "Properties of the root node to change first, e.g. {\"speed\": 0.75}"
+    },
+    "light": {
+     "type": "string",
+     "enum": [
+      "studio",
+      "own",
+      "night"
+     ],
+     "description": "night: dark, with ground, to judge what the piece lights up. own: only the lights of the scene. It is chosen alone if the scene brings its environment"
+    },
+    "top": {
+     "type": "boolean",
+     "description": "Add the top view to the sheet"
+    },
+    "smooth": {
+     "type": "number",
+     "description": "Only for view lighter: degrees that the faces of two neighbours may lean apart and still be joined. 0 changes nothing visible; round shapes need up to 50, and the light then turns from corner to corner"
+    },
+    "uv": {
+     "type": "number",
+     "description": "Only for view lighter: how far, in cubes, the drawing of two neighbours may be from continuing exactly. Rods need .08"
+    },
+    "project": {
+     "type": "string",
+     "description": "Folder of the Godot project, if it was not given when starting"
+    }
+   }
+  }
+ },
+ {
+  "name": "trace",
+  "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "reference"
+   ],
+   "properties": {
+    "reference": {
+     "type": "string",
+     "description": "Path of the picture"
+    },
+    "tall": {
+     "type": "number",
+     "description": "Real height of the figure, in metres. The most useful thing you can give"
+    },
+    "wide": {
+     "type": "number",
+     "description": "Real width, if the height is not known"
+    },
+    "figure": {
+     "type": "integer",
+     "description": "Which one, from the left, if the picture has several"
+    },
+    "crop": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Part of the picture to use: left, top, right, bottom, from 0 to 1"
+    },
+    "limit": {
+     "type": "number",
+     "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "look",
+  "description": "See one or up to four reference pictures large, with a grid in their own pixels. Use it with zone to look closely at one area at a time and to read the pixel of a corner before giving it to camera. Look at small zones: details are missed in the whole picture.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "pictures"
+   ],
+   "properties": {
+    "pictures": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "maxItems": 4
+    },
+    "zone": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Only this part, larger: left, top, right, bottom, in pixels of the picture"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "measure",
+  "description": "The measures of a thing from ONE 3/4 picture, before building it. You only point at corners and say along which axis the edge between two of them runs: you never guess a coordinate. It finds from where it is seen, gives every corner in metres, says which edge or corner is wrong, and leaves the camera ready for compare and critique. Read the pixels first with look.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "reference"
+   ],
+   "properties": {
+    "reference": {
+     "type": "string"
+    },
+    "points": {
+     "type": "object",
+     "description": "{\"foot\": [405, 901], \"post top\": [405, 400]}: corners in pixels of the picture. null removes one"
+    },
+    "edges": {
+     "type": "array",
+     "items": {
+      "type": "array"
+     },
+     "description": "[[\"foot\", \"post top\", \"y\"], ...]: from one corner to another, along x (across the front of the thing), y (up) or z (between its back and its front). Only straight edges parallel to an axis: not slopes. At least two along x and two along z, far from each other. null as axis removes one. They can be imaginary: from the foot of a post to the foot of the next one. A name that is not in points is a corner that is not seen: use it to link, for example [foot, under, y] and [wheel bottom, under, x], with under in ground"
+    },
+    "ground": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Corners that touch the ground"
+    },
+    "middle": {
+     "type": "object",
+     "description": "{\"flag tip\": \"xz\", \"ridge front\": \"x\"}: corners with no edge to the others, that are in the middle of the thing in that axis"
+    },
+    "mirror": {
+     "type": "array",
+     "items": {
+      "type": "array"
+     },
+     "description": "[[\"post L top\", \"post R top\"]]: pairs at the same distance from the middle. They put x = 0 in the true middle"
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2,
+     "description": "The first time: from where it is seen, roughly. [turn, height] in degrees. Turn: 0 its front; 90 its left side; -90 its right side. If you see its front on the left of the picture and its left side on the right, about 45; if its front is on the right, about -45. Height: 0 level, 90 from above; a usual game picture, 30"
+    },
+    "tall": {
+     "type": "number",
+     "description": "The first time: real height in metres of the highest corner marked"
+    },
+    "zone": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Only this part, larger: left, top, right, bottom, in pixels of the picture"
+    },
+    "fresh": {
+     "type": "boolean",
+     "description": "Forget the earlier marks of this picture"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "camera",
+  "description": "Find from where each reference picture was taken, and where in space the points marked on it are. Needed for 3/4 or perspective pictures and for several angles of the same thing. Give for each picture: points {name: [x, y]} in its pixels, with the SAME name for the same corner in every picture; and axes, straight edges known to run along x (to the left of the thing), y (up) or z (to its front), each as [x1, y1, x2, y2] from its smaller to its larger coordinate, 2 or 3 per axis. For a flat drawing give view instead of axes. known fixes the scale: at least two points with real metres. It answers with each camera, each point as x, y, z with its margin, and the marks that do not fit. Marks are kept: call again with only what is new or corrected (null removes a point). Afterwards compare uses these cameras.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "pictures"
+   ],
+   "properties": {
+    "pictures": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 6,
+     "items": {
+      "type": "object",
+      "required": [
+       "reference"
+      ],
+      "properties": {
+       "reference": {
+        "type": "string"
+       },
+       "points": {
+        "type": "object",
+        "description": "{\"hat corner\": [231, 143]}"
+       },
+       "axes": {
+        "type": "object",
+        "description": "{\"x\": [[x1, y1, x2, y2]], \"y\": [...], \"z\": [...]}"
+       },
+       "view": {
+        "type": "string",
+        "enum": [
+         "front",
+         "left",
+         "right",
+         "back",
+         "top",
+         "free"
+        ],
+        "description": "Only for flat drawings seen straight"
+       }
+      }
+     }
+    },
+    "known": {
+     "type": "object",
+     "description": "{name: [x, y, z]} in metres, in the coordinates of YOUR piece (where that corner is in your model, or will be), null for what is not known. A point in the middle of a symmetric thing has x = 0: [0, null, null]"
+    },
+    "mirror": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "description": "Pairs that are the same on both sides: [[\"ear L\", \"ear R\"]]. With a single picture this is what gives the depth"
+    },
+    "fresh": {
+     "type": "boolean",
+     "description": "Forget the earlier marks of these pictures"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "compare",
+  "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "references": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 3,
+     "description": "Several pictures with their camera found"
+    },
+    "zone": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Only this part, larger: left, top, right, bottom, in pixels of the picture"
+    },
+    "target": {
+     "type": "string"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "front",
+      "back",
+      "left",
+      "right",
+      "top",
+      "fit"
+     ]
+    },
+    "reference": {
+     "type": "string",
+     "description": "Path of the picture"
+    },
+    "tall": {
+     "type": "number",
+     "description": "Real height of the figure, in metres. The most useful thing you can give"
+    },
+    "wide": {
+     "type": "number",
+     "description": "Real width, if the height is not known"
+    },
+    "figure": {
+     "type": "integer",
+     "description": "Which one, from the left, if the picture has several"
+    },
+    "crop": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Part of the picture to use: left, top, right, bottom, from 0 to 1"
+    },
+    "limit": {
+     "type": "number",
+     "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "blueprint",
+  "description": "Turns flat views of one thing (front, side, top: a sheet, a blueprint) into cubes by itself: finds the size of the cube, matches the views to each other and gives the body that fits them all, each view written in letters, and a file that cubes.gd reads (read). Do this BEFORE reading corners by eye and typing numbers. It says when the views contradict each other and when the picture has no clean grid. It cannot see hollows that no outline shows.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "reference",
+    "views"
+   ],
+   "properties": {
+    "reference": {
+     "type": "string"
+    },
+    "views": {
+     "type": "object",
+     "description": "Each flat view and its rectangle in pixels [x0, y0, x1, y1], with some background around and no letters. Names: front, back, left (its head points to the left of the picture), right, top (head down), top_head_up, top_head_left, top_head_right. Example: {\"front\": [74, 76, 888, 700], \"left\": [952, 76, 1766, 700]}"
+    },
+    "cube": {
+     "type": "number",
+     "description": "Size of the cube in pixels, if you know it: width of the thing / cubes that you count"
+    },
+    "split": {
+     "type": "integer",
+     "description": "2: reads half cubes, for faces"
+    },
+    "mirror": {
+     "type": "boolean",
+     "description": "Its two halves are equal. Default true"
+    },
+    "unit": {
+     "type": "number",
+     "description": "Metres of each cube in the file. Default .03"
+    },
+    "save": {
+     "type": "string",
+     "description": "File to write, .json"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "simplify",
+  "description": "Turns a piece made of many cubes (cubes.gd) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. Takes 5 to 40 seconds. Needs uv.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "description": "The state with its parts loose, not joined"
+    },
+    "boxes": {
+     "type": "integer",
+     "description": "How many at most. Without it, the fewest that keep 95 % of the outline"
+    },
+    "keep": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Parts that deserve more boxes, by the start of their name: head, horns, hand"
+    },
+    "save": {
+     "type": "string",
+     "description": "Scene to write, .scn"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "critique",
+  "description": "The strictest look at a piece against a picture, or against one panel of a sheet of details (zone). It finds the exact framing by itself, photographs the piece in it and says where they differ and in what: shape, colour, light, small lights (eyes, runes) and fine detail, zone by zone, enlarged in pairs. Call it again after each change: it keeps the framing and says whether you got closer. For the light of the scene to count, give as target a scene or a piece with its own WorldEnvironment. The first time takes 15 to 90 seconds and downloads a vision model of 88 MB; needs uv.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "reference"
+   ],
+   "properties": {
+    "target": {
+     "type": "string"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "reference": {
+     "type": "string"
+    },
+    "zone": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4,
+     "description": "Only this part, larger: left, top, right, bottom, in pixels of the picture"
+    },
+    "only": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these parts, by the start of their name: for a picture that shows a head and not the whole body"
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2,
+     "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"
+    },
+    "light": {
+     "type": "string",
+     "enum": [
+      "picture",
+      "again",
+      "studio"
+     ],
+     "description": "picture (default): finds the light of the picture once, remembers it and puts it on yours. again: finds it again, after repainting a lot. studio: neutral light. A piece with its own WorldEnvironment always keeps its own"
+    },
+    "flat": {
+     "type": "boolean",
+     "description": "The first time: the picture is an exact flat view (front, side, top) and from is its exact angle. Only size and place are looked for"
+    },
+    "focus": {
+     "description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres",
+     "type": [
+      "string",
+      "array"
+     ]
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "weigh",
+  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "scene"
+   ],
+   "properties": {
+    "scene": {
+     "type": "string",
+     "description": "res:// path of a .tscn"
+    },
+    "all": {
+     "type": "boolean",
+     "description": "Also list the heaviest and densest meshes"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "guide",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "topic"
+   ],
+   "properties": {
+    "topic": {
+     "type": "string",
+     "enum": [
+      "start",
+      "method",
+      "picture",
+      "blueprint",
+      "compare",
+      "pieces",
+      "characters",
+      "joints",
+      "motion",
+      "animals",
+      "styles",
+      "simplify",
+      "light",
+      "optimize"
+     ]
+    }
+   }
+  }
+ }
+]

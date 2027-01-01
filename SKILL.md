@@ -27,7 +27,7 @@ Do not open your own Godot windows to take photos. On a Linux desktop, a virtual
 For anything larger than one simple object, read [references/method.md](references/method.md) first: the brief, the order of the steps and how to look.
 
 1. Decide the real measures, in metres, and what makes it recognizable. Write them in the brief of the piece. Ask only what you cannot infer.
-2. Write **one function per piece** in a library: `const LIST := {"lamp": {"states": ["on", "off"], "tris": 3000, "floor": true}}` and `static func make(name, state) -> Node3D`. `tris` is its limit and `floor` says that it stands on the ground.
+2. Write **one function per piece** in a library: `const LIST := {"lamp": {"states": ["on", "off"], "tris": 3000, "floor": true}}` and `static func make(name, state) -> Node3D`. `tris` is its limit and `floor` says that it stands on the ground. `const BUDGET := "budget"` (or `mid`, `flagship`) in the library, or `{"budget": "budget"}` in `res://voxel_forge.json`, compares every piece with the triangle budget of the game: [light.md](references/light.md).
 3. `show(target, piece)`. Read the text first: it gives file and line of each error, and every `FIX` has coordinates circled in the picture. `DECIDE` lists suspicions with measures: correct each one or know why it is right.
 4. **Look at the picture.** OK means that nothing is broken, not that it looks right. Compare shape first, then colour, then light.
 5. Change the largest difference, one at a time, and call `show` again. `view: "before"` puts both versions side by side.
@@ -51,6 +51,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
 | The light version of a cube piece: crowds, far away | `simplify`. [references/simplify.md](references/simplify.md) |
+| A piece with too many triangles, or before using one many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and [references/light.md](references/light.md): what to model and what to draw |
 | A slow scene | [references/optimize.md](references/optimize.md) |
 
 For the voxel kit, copy `<skill>/project/voxel_forge/` to `res://voxel_forge/` (the path matters) and add `voxel_forge/cache/` to `.gitignore`. Other styles do not need to copy anything.

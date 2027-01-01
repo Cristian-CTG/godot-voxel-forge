@@ -1,0 +1,40 @@
+{
+  "name": "voxel-forge",
+  "displayName": "Voxel Forge",
+  "version": "2.2.0",
+  "description": "See and check 3D pieces made with code in Godot 4: four views with rulers, what to fix and where, in about 0.1 s",
+  "about": "A studio that photographs any 3D thing of a Godot project (a library of pieces, a script, a scene or a .glb) from four sides with rulers, and says what is wrong and where: flickering faces, floating parts, triangles over the limit, a wrong size. It also turns reference pictures into measures, compares a piece with its picture and finds what makes a scene slow. A panel shows each piece of the project with its report. Comes with a kit to build voxel machines, tools, people and animals in GDScript. Needs Godot 4.8 (Forward+) and Python 3.9; tested on Linux with KWin.",
+  "homepage": "https://github.com/Cristian-CTG/godot-voxel-forge",
+  "categories": [
+    "3d"
+  ],
+  "programs": {
+    "python3": {
+      "about": "Python 3.9 or later, to run the studio",
+      "find": [
+        "python3",
+        "python",
+        "/usr/bin/python3"
+      ]
+    },
+    "godot": {
+      "about": "Godot 4.8 or later",
+      "find": [
+        "godot",
+        "godot4",
+        "/usr/bin/godot"
+      ]
+    }
+  },
+  "entries": "./entries.mjs",
+  "pages": [
+    {
+      "id": "studio",
+      "place": "project",
+      "file": "pages/panel.html",
+      "title": "Voxel Forge",
+      "area": "right"
+    }
+  ],
+  "skills": "./skills"
+}
