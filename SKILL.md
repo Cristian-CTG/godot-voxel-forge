@@ -50,6 +50,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
+| A mesh that exists already, or a round shape made elsewhere, as cubes | `voxelize`. [references/voxelize.md](references/voxelize.md) |
 | The light version of a cube piece: crowds, far away | `simplify`. [references/simplify.md](references/simplify.md) |
 | A piece with too many triangles, or before using one many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and [references/light.md](references/light.md): what to model and what to draw |
 | A slow scene | [references/optimize.md](references/optimize.md) |

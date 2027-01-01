@@ -578,6 +578,62 @@
   }
  },
  {
+  "name": "voxelize",
+  "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "only": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these parts, by the start of their name"
+    },
+    "cubes": {
+     "type": "number",
+     "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene",
+     "minimum": 2,
+     "maximum": 190
+    },
+    "colours": {
+     "type": "integer",
+     "description": "How many colours at most (12). Few: large clean faces",
+     "minimum": 1,
+     "maximum": 62
+    },
+    "mirror": {
+     "type": "boolean",
+     "description": "Both halves equal, copied from its left (+x)"
+    },
+    "turn": {
+     "type": "number",
+     "description": "Degrees around y, if it does not face +z"
+    },
+    "save": {
+     "type": "string",
+     "description": "res:// path of the scene, .scn"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "weigh",
   "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.",
   "inputSchema": {
@@ -602,7 +658,7 @@
  },
  {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -624,6 +680,7 @@
       "animals",
       "styles",
       "simplify",
+      "voxelize",
       "light",
       "optimize"
      ]

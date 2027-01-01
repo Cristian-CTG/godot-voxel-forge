@@ -66,6 +66,17 @@ Tested with 30 known lights on three pieces: direction wrong by 2 degrees (media
 - To judge several versions, all must be seen in the framing found with the last one.
 - When the number stops moving, look at both pictures in large. It was there, and not in the number, where a flat snout was seen.
 
+## Part by part
+
+The number of the whole hides small faults: with the pupils taken out, the whole lost 0.4 and the features of the face 8.2. So each part has its own number, looked at from near. Its state has to have the parts loose.
+
+- **Worst first**, with what differs in words, and its pair of pictures in the last row of the sheet.
+- **WORSE** in a part that you did not want to touch: undo that.
+- **NO LONGER SEEN**: it was taken out, or something covers it.
+- **STUCK**: two changes to that part did not make it better. Change the way of doing it, do not move it another centimetre.
+- A change counts only above the noise of that part, measured by moving the framing less than the eye sees.
+- It says *what is seen in the place of your part*. If the thumb is in another place, its number is low although it is well made: look at the pair.
+
 ## Material and light
 
 First correct the shape, then the glass, the light and the glow: a wrong shape pushes the colours to hide it. Check the result in a picture that you did not use to adjust.

@@ -104,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes", "mesh": &"_mesh_out", "cubed": &"_cubed"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -2092,6 +2092,95 @@ static func _boxed(look: Material, pic: Texture2D) -> Material:
 		k.texture_repeat = false
 	return k
 
+# --- voxelize: any mesh in, cubes out -------------------------------------------------------------------------------------
+## Writes what is seen of the piece as whole arrays: one by one, a million of triangles would take minutes here
+func _mesh_out(ask: Dictionary) -> Dictionary:
+	_changed()
+	var got := _open(ask)
+	if got[2]: return _fail(got[2], ask)
+	if got[1].size() > 1 and not ask.get("piece", ""): return _fail("Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return "%s %s" % [q[0], q[1]])), ask)
+	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1]) if got[1] else got[0]
+	if n == null: return _fail("make() returned nothing", ask)
+	_stage.add_child(n)
+	await process_frame
+	var lack := _only(n, ask)
+	if lack:
+		n.free()
+		return _fail(lack, ask)
+	var turn := Basis(Vector3.UP, deg_to_rad(float(ask.get("turn", 0.0))))
+	var looks := StreamPeerBuffer.new()
+	var body := StreamPeerBuffer.new()
+	var known := {}
+	var many := 0
+	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
+		if o.mesh == null or not o.is_visible_in_tree(): continue
+		for i in o.mesh.get_surface_count():
+			if o.mesh is ArrayMesh and o.mesh.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES: continue
+			var ar: Array = o.mesh.surface_get_arrays(i)
+			var k: Material = o.get_active_material(i)
+			if not known.has(k):
+				known[k] = known.size()
+				var tint := Color.WHITE
+				var im: Image
+				if k is BaseMaterial3D:
+					tint = k.albedo_color
+					if k.albedo_texture: im = k.albedo_texture.get_image()
+				if im:
+					im = im.duplicate()
+					if im.is_compressed(): im.decompress()
+					im.clear_mipmaps()
+					im.convert(Image.FORMAT_RGBA8)
+				looks.put_u32(im.get_width() if im else 0)
+				looks.put_u32(im.get_height() if im else 0)
+				looks.put_u32(1 if im and k.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 0)      # leaves: what is clear is not there
+				for c: float in [tint.r, tint.g, tint.b]: looks.put_float(c)
+				if im: looks.put_data(im.get_data())
+			var ps: PackedVector3Array = Transform3D(turn, Vector3.ZERO) * o.global_transform * (ar[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var at: PackedInt32Array = ar[Mesh.ARRAY_INDEX] if ar[Mesh.ARRAY_INDEX] else PackedInt32Array()
+			var inks: bool = ar[Mesh.ARRAY_COLOR] != null and (k is ShaderMaterial or k is BaseMaterial3D and k.vertex_color_use_as_albedo)
+			for v: int in [known[k], ps.size(), at.size(), 1 if ar[Mesh.ARRAY_TEX_UV] else 0, 0 if not inks else 1 if k is BaseMaterial3D and k.vertex_color_is_srgb else 2]: body.put_u32(v)
+			body.put_data(ps.to_byte_array())
+			if ar[Mesh.ARRAY_TEX_UV]: body.put_data((ar[Mesh.ARRAY_TEX_UV] as PackedVector2Array).to_byte_array())
+			if inks: body.put_data((ar[Mesh.ARRAY_COLOR] as PackedColorArray).to_byte_array())
+			body.put_data(at.to_byte_array())
+			many += 1
+	n.free()
+	if many == 0: return _fail("There is no mesh to read", ask)
+	var f := FileAccess.open(ask.into, FileAccess.WRITE)
+	f.store_buffer("VXM1".to_ascii_buffer())
+	f.store_float(float(ask.cubes))
+	for v: int in [int(ask.colours), int(bool(ask.get("mirror", false))), known.size()]: f.store_32(v)
+	f.store_buffer(looks.data_array)
+	f.store_32(many)
+	f.store_buffer(body.data_array)
+	f.close()
+	return {"ok": true, "text": ""}
+## A scene with those cubes, that needs no code. The same file is what cubes.gd reads
+func _cubed(ask: Dictionary) -> Dictionary:
+	var own := "res://voxel_forge/cubes.gd"
+	var kit: GDScript = load(own) if FileAccess.file_exists(own) else load(get_script().resource_path.get_base_dir().path_join("../project/voxel_forge/cubes.gd"))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ask.cubes))
+	var c: RefCounted = kit.new(d.cube)
+	c.read(ask.cubes, Vector3i(0, 0, -int(d.size[2]) / 2))
+	c.move = Vector3(.5, 0, .5)
+	var n := Node3D.new()
+	n.name = String(ask.save).get_file().get_basename().to_pascal_case()
+	var o := MeshInstance3D.new()
+	o.name = "cubes"
+	o.mesh = c.mesh()
+	var k := StandardMaterial3D.new()
+	k.vertex_color_use_as_albedo = true
+	k.roughness = .9
+	o.material_override = k
+	n.add_child(o)
+	o.owner = n
+	var tris: int = o.mesh.surface_get_array_len(0) / 3
+	var s := PackedScene.new()
+	var bad := s.pack(n)
+	if bad == OK: bad = ResourceSaver.save(s, ask.save, ResourceSaver.FLAG_COMPRESS)
+	n.free()
+	return {"ok": true, "text": "", "tris": tris} if bad == OK else _fail("The scene could not be saved in %s: %s" % [ask.save, error_string(bad)], ask)
+
 func _only(n: Node3D, ask: Dictionary) -> String:
 	var want: Array = ask.get("only", [])
 	if want.is_empty(): return ""
@@ -2139,11 +2228,12 @@ func _shots(ask: Dictionary) -> Dictionary:
 	_lights.visible = true
 	var parts := {}
 	for q: Array in see.named: parts[q[0]] = [q[1].get_center().x, q[1].get_center().y, q[1].get_center().z, q[1].get_longest_axis_size()]
+	var names: Array = see.parts.map(func(q: Array) -> String: return String(q[0].name))
 	var c: Vector3 = see.box.get_center()
 	n.queue_free()
 	await process_frame
 	var err := _errors(ask)
-	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts, "own": own}
+	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts, "own": own, "names": names}
 var _sky: Environment
 ## The light of a picture, as critique found it: one sun and what comes from everywhere. Colours in linear light
 func _lit(q: Dictionary) -> DirectionalLight3D:

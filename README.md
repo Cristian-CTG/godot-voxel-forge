@@ -38,11 +38,12 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | Ask for | When |
 |---|---|
 | `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
+| `voxelize` | You have a mesh (`.glb`, `.obj`, a scene) from Blender, Tripo or any other place. It becomes cubes with its colours: a draft of volume |
 | `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
 | `compare` | The large shapes, in centimetres |
-| `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further |
+| `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further, and a number for each part, so that an eye without pupil does not get lost in the average |
 
 It was adjusted with the judgement of one person on three pieces: a help to look, not a judge. [How it was tested](references/compare.md).
 
@@ -66,6 +67,7 @@ Other styles do not need the kit:
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
 | `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust, and shows both side by side in the studio (`--view lighter`). In the 15 pieces of the demo, 17 % fewer triangles: from none to 34 % |
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
+| `native/voxelize` | The work of `voxelize`, in Rust: a mesh of 22,000 triangles in a tenth of a second. Without it, `voxelize` does not work |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |

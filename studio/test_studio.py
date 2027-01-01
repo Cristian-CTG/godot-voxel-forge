@@ -952,6 +952,56 @@ Image.fromarray(im).save(sys.argv[1])""")
         text, _ = self.call_tool("blueprint", reference="sheet.png", views={**views, "right": views["left"]})
         self.assertIn("do not fit with the other views. Much", text)
 
+    def test_part_by_part(self):
+        """What the last change did to each part, and when to stop insisting."""
+        import studio
+        now = lambda n, changed=.5: {"eye": {"is": n, "say": [], "noise": .2, "changed": changed}, "boot": {"is": 60, "say": [], "noise": .2, "changed": 0}}
+        said, past = studio.tell_parts(now(50), {})
+        self.assertEqual(len(said), 1)
+        for n, word, stuck in ((42, "WORSE: eye -8.0", False), (50, "Better: eye +8.0", False), (50.3, "neither better nor worse: eye", True), (58, "Better: eye +7.7", False), (58, "neither", False)):
+            said, past = studio.tell_parts(now(n), past)
+            self.assertIn(word, "\n".join(said))
+            self.assertEqual("STUCK: eye" in "\n".join(said), stuck, n)
+            self.assertNotIn("boot", "\n".join(said[1:]))
+        self.assertIn("No part changed", "\n".join(studio.tell_parts(now(58, 0), past)[0]))
+        self.assertIn("NO LONGER SEEN: boot", "\n".join(studio.tell_parts({"eye": now(58, 0)["eye"]}, past)[0]))
+
+    def test_waits_for_the_graphics_card(self):
+        import studio
+        s, tries, real = studio.Studio(self.dir), [], studio.time.sleep
+        def busy():
+            tries.append(1)
+            if len(tries) < 3: raise studio.Trouble("Godot did not start:\nERROR: Couldn't create Vulkan device (VkResult error -3).")
+        s.start_once, studio.time.sleep = busy, lambda n: None
+        try:
+            s.start()
+            self.assertEqual(len(tries), 3)
+            tries.clear()
+            s.start_once = lambda: (_ for _ in ()).throw(studio.Trouble("Godot did not start:\nCouldn't create Vulkan device"))
+            with self.assertRaisesRegex(studio.Trouble, "It is not your piece"): s.start()
+            s.start_once = lambda: tries.append(1) or (_ for _ in ()).throw(studio.Trouble("Godot did not start:\nanother thing"))
+            with self.assertRaisesRegex(studio.Trouble, "another thing"): s.start()
+            self.assertEqual(len(tries), 1)      # only that reason is worth waiting for
+        finally:
+            studio.time.sleep = real
+
+    def test_voxelize(self):
+        """A closed body is filled, its colours are kept, and what was made by the user is not written over."""
+        import studio
+        if not studio.native("voxelize"): self.skipTest("native/voxelize is not built: cargo build --release")
+        (self.dir / "two.gd").write_text('extends Node3D\nfunc _init() -> void:\n' + "".join(f"\tvar m{i} := MeshInstance3D.new()\n\tvar b{i} := BoxMesh.new()\n\tb{i}.size = Vector3({x}, 2, 1)\n\tvar k{i} := StandardMaterial3D.new()\n\tk{i}.albedo_color = Color({c})\n\tb{i}.material = k{i}\n\tm{i}.mesh = b{i}\n\tm{i}.position.y = {y}\n\tadd_child(m{i})\n" for i, (x, c, y) in enumerate(((2, ".8, .1, .1", 1), (1, ".1, .1, .8", 3)))))
+        text, bad = self.call_tool("voxelize", target="two.gd", cubes=16, save="two_cubes.scn")
+        self.assertFalse(bad, text)
+        d = json.loads((self.dir / "two_cubes.json").read_text())
+        self.assertEqual(d["size"], [8, 16, 4])
+        count = {c: sum(f.count(k) for f in d["floors"]) for k, c in d["colours"].items()}
+        self.assertEqual(sum(count.values()), 8 * 8 * 4 + 4 * 8 * 4)      # full inside too
+        self.assertEqual(len(count), 2)
+        self.assertIn("2.00 x 4.00 x 1.00 m", text)
+        (self.dir / "own.scn").write_text("of the user")
+        self.assertTrue(self.call_tool("voxelize", target="two.gd", save="own.scn")[1])
+        self.assertEqual((self.dir / "own.scn").read_text(), "of the user")
+
     @unittest.skipUnless(os.environ.get("EYE"), "slow, and downloads 88 MB: EYE=1 to run it")
     def test_critique(self):
         """A picture taken from a known place: it finds the framing, and knows that a robot without eyes is further from it."""
@@ -990,6 +1040,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         text, bad = self.call_tool("critique", **ask)
         self.assertIn("FURTHER", text)
         self.assertIn("Small light", text)
+        self.assertRegex(text, r"WORSE: .*head")
 
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()
