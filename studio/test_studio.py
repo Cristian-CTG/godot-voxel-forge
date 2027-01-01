@@ -248,6 +248,38 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertTrue(bad, text)
         self.assertIn("every number would lie", text)
 
+    def test_measure(self):
+        """A box with a roof over wheels, seen from a known place: corners in metres, a wrong axis is named, and a piece built with them matches."""
+        m = cameras.looking(-42, 32)
+        cam = (m, 90.0, -1.3 * m[0][1], -1.3 * m[1][1], 0.0)
+        real = {"foot": (-.6, .3, .5), "top": (-.6, 2, .5), "foot R": (.6, .3, .5), "top R": (.6, 2, .5), "top B": (-.6, 2, -.5), "wheel": (-.9, 0, .5), "tip": (0, 2.6, 0), "foot B": (-.6, .3, -.5)}
+        px = {n: [round(q + s / 2) for q, s in zip(cameras.look_pixel(cam, p), (320, 400))] for n, p in real.items()}
+        (self.dir / "box34.png").write_bytes(Path(self.picture()).read_bytes() + b"34")
+        ask = {"reference": "box34.png", "points": px, "edges": [["foot", "top", "y"], ["foot R", "top R", "y"], ["top", "top R", "x"], ["foot", "foot R", "x"], ["top B", "top", "z"], ["foot B", "foot", "z"], ["foot", "under", "y"], ["wheel", "under", "x"]],
+               "ground": ["under", "wheel"], "middle": {"tip": "xz"}, "mirror": [["top", "top R"]], "from": [-30, 22], "tall": 2.6, "fresh": True}
+        text, bad = self.call_tool("measure", **ask)
+        self.assertFalse(bad, text)
+        self.assertNotIn("LOOK AGAIN", text)
+        turn, up = map(int, re.search(r"seen from (\d+) degrees to its right and (\d+) from above", text).groups())
+        self.assertLess(abs(turn - 42) + abs(up - 32), 4, text)
+        for n in ("top", "top R", "foot", "top B"):
+            got = [float(v) for v in re.search(rf"^  {n}: (\S+), (\S+), (\S+)$", text, re.M).groups()]
+            self.assertLess(max(abs(a - b) for a, b in zip(got, real[n])), .06, f"{n} {text}")
+        # a slope marked as an axis is named and does not bend the rest
+        text, _ = self.call_tool("measure", reference="box34.png", edges=[["top", "tip", "x"]])
+        self.assertIn("LOOK AGAIN: the edge top - tip does not run along x", text)
+        self.assertRegex(text, rf"seen from {turn} degrees")
+        # from here this slope looks exactly like z: only what was said of the middle can tell
+        text, _ = self.call_tool("measure", reference="box34.png", edges=[["top", "tip", None], ["top R", "tip", "z"]])
+        self.assertIn("'tip' is said to be in the middle in x and z", text)
+        text, _ = self.call_tool("measure", reference="box34.png", edges=[["top R", "tip", None]])
+        self.assertNotIn("LOOK AGAIN", text)
+        text, bad = self.call_tool("measure", reference="box34.png", points={"far": [20, 20]})
+        self.assertIn("Without a place: far", text)
+        text, bad = self.call_tool("measure", reference="box34.png", edges=[["a", "b", "x"]], points={"a": [1, 1], "b": [50, 1]}, ground=["a"], fresh=True, tall=1, **{"from": [0, 20]})
+        self.assertTrue(bad)
+        self.assertIn("another along z", text)
+
     def test_one_wrong_corner_is_not_a_strong_lens(self):
         """The only vertical ended at the corner of a wheel, 4 degrees off: the camera came out with a lens of 70 degrees, almost inside the thing."""
         m = cameras.looking(-45, 35)

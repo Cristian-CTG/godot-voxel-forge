@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -43,13 +44,14 @@ def net():
             part.rename(path)
         o = ort.SessionOptions()
         o.log_severity_level = 3
+        o.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)      # two pictures at once, each with half of the threads, take a third less
         _net = ort.InferenceSession(str(path), o, providers=[p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()])
     return _net
 
 
-def patches(im):
+def patches(im, side=None):
     """What each patch shows, as a direction: two patches that show the same thing point the same way, whatever their pixels."""
-    n = SIDE * 14
+    n = (side or SIDE) * 14
     x = (np.asarray(im.resize((n, n), Image.BICUBIC), np.float32) / 255 - [.485, .456, .406]) / [.229, .224, .225]
     f = net().run(None, {net().get_inputs()[0].name: x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0][1:]
     return f / np.linalg.norm(f, axis=1, keepdims=True)
@@ -219,6 +221,11 @@ def on_paper(path, back):
     return out
 
 
+def touches(mask):
+    """Is the thing cut by the border? Then its outline does not say where its middle is."""
+    return max(mask[:2].mean(), mask[-2:].mean(), mask[:, :2].mean(), mask[:, -2:].mean()) > .08
+
+
 def outline(im, level):
     """Outline of a photo of the piece, against its own plain background."""
     if getattr(im, "cut", None) is not None:
@@ -228,13 +235,16 @@ def outline(im, level):
     return np.linalg.norm(a - np.median(edge, axis=0), axis=2) > level
 
 
-def refine(ref, start, shoot, mask=None, level=None, flat=False):
+def refine(ref, start, shoot, mask=None, level=None, flat=False, sure=False):
     """start: (yaw, up, pixels per metre, x, y of the middle of the piece). shoot([q]) -> pictures. Returns the best and its likeness."""
     w, h = ref.im.size
     small = {}
+    tiny = SIDE // 2      # to get near, small photos are enough, and they take a quarter of the time
+    f = patches(ref.im, tiny)
+    on = ref.on.reshape(tiny, 2, tiny, 2).mean((1, 3)).ravel() > .5
 
-    def value(im):
-        v = alike(ref, patches(im))
+    def value(im, near):
+        v = alike(ref, patches(im)) if near or not on.any() else float((f * patches(im, tiny)).sum(1)[on].mean())
         if mask is None:
             return v
         if im.size not in small:
@@ -243,20 +253,55 @@ def refine(ref, start, shoot, mask=None, level=None, flat=False):
         # where it ends helps to place it; with much weight, the camera turns to hide the faults of the piece
         return v + (1.0 if flat else .25) * (m & o).sum() / max(1, (m | o).sum())
 
-    look = lambda l: [value(im) for im in shoot(l)]
+    seen = {}
+    many = ThreadPoolExecutor(2)
+    net()
+
+    def look(l, near=False):      # some places are reached by two ways
+        key = lambda q: (near, *(round(c, 3) for c in q))
+        new = list({key(q): q for q in l if key(q) not in seen}.items())
+        ahead = {}
+        for (k, _), im in zip(new, shoot([q for _, q in new], not near) if new else []):
+            ahead[k] = many.submit(value, im, near)
+        seen.update({k: v.result() for k, v in ahead.items()})
+        return [seen[key(q)] for q in l]
+
     # first the size and the place, around what was said
+    def lay(q):
+        """Moves and scales it until its outline lies over the one of the picture"""
+        for _ in range(3):
+            o = outline(shoot([q], True)[0], level)
+            if not o.any():
+                return q
+            big = np.asarray(Image.fromarray(mask).resize((o.shape[1], o.shape[0])))
+            k = w / o.shape[1]
+            (ay, ax), (by, bx) = [[c.mean() * k for c in np.where(z)] for z in (big, o)]
+            z = float(np.clip(math.sqrt(big.sum() / o.sum()), .4, 2.5))
+            q = (q[0], q[1], q[2] * z, ax + (q[3] - bx) * z, ay + (q[4] - by) * z)
+            if abs(z - 1) < .02 and math.hypot(ax - bx, ay - by) < .01 * w:
+                break
+        return q
+
+    laid = mask is not None and not touches(mask)
+    if laid:
+        start = lay(start)
     yaw, up, s, x, y = start
-    first = [(yaw, up, s * z, w / 2 + (x - w / 2) * z + i * w * .16, h / 2 + (y - h / 2) * z + j * h * .16) for z in (.72, .85, 1.0, 1.18, 1.4) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+    first = [start] if laid and sure else [(yaw, up, s * z, w / 2 + (x - w / 2) * z + i * w * .16, h / 2 + (y - h / 2) * z + j * h * .16) for z in ((.85, 1.0, 1.18) if laid else (.72, .85, 1.0, 1.18, 1.4)) for i in (-1, 0, 1) for j in (-1, 0, 1)]
     v = look(first)
     order = np.argsort(v)[::-1][:3]
     pool = [(v[i], first[i]) for i in order]
-    for dy, du, dz, dp in ((12, 8, 1.12, .07), (7, 5, 1.06, .04), (4, 3, 1.03, .02), (2, 1.5, 1.015, .01)):
+    last = False
+    for dy, du, dz, dp in (((7, 0, 1.06, .04),) if sure else ((12, 8, 1.12, .07), (7, 5, 1.06, .04))) + ((4, 3, 1.03, .02), (2, 1.5, 1.015, .01)):
+        near = dy < 5
+        if near != last:
+            last = near      # the numbers of small photos are not comparable with those of large ones
+            pool = list(zip(look([q for _, q in pool], near), [q for _, q in pool]))
         for again in range(2):
             trial = []
             for _, q in pool:
-                for a, b, z, i, j in (() if flat else ((dy, 0, 1, 0, 0), (-dy, 0, 1, 0, 0), (0, du, 1, 0, 0), (0, -du, 1, 0, 0))) + ((0, 0, dz, 0, 0), (0, 0, 1 / dz, 0, 0), (0, 0, 1, dp, 0), (0, 0, 1, -dp, 0), (0, 0, 1, 0, dp), (0, 0, 1, 0, -dp)):
+                for a, b, z, i, j in (() if flat or sure and dy > 5 else ((dy, 0, 1, 0, 0), (-dy, 0, 1, 0, 0), (0, du, 1, 0, 0), (0, -du, 1, 0, 0))) + ((0, 0, dz, 0, 0), (0, 0, 1 / dz, 0, 0), (0, 0, 1, dp, 0), (0, 0, 1, -dp, 0), (0, 0, 1, 0, dp), (0, 0, 1, 0, -dp)):
                     trial.append((q[0] + a, max(-60, min(88, q[1] + b)), q[2] * z, w / 2 + (q[3] - w / 2) * z + i * w, h / 2 + (q[4] - h / 2) * z + j * h))
-            v = look(trial)
+            v = look(trial, near)
             pool = sorted(pool + list(zip(v, trial)), key=lambda t: -t[0])
             pool = pool[:2 if dy > 5 else 1]
     return pool[0][1], pool[0][0]
@@ -453,8 +498,8 @@ def main():
 
     light = ask.get("light")
 
-    def shoot(l, large=False, how=None, lit=None, suns=None):
-        z = 1.0 if large else min(1.0, SIDE * 14 / max(w, h))
+    def shoot(l, tiny=False, large=False, how=None, lit=None, suns=None):
+        z = 1.0 if large else min(1.0, SIDE * (7 if tiny else 14) / max(w, h))
         size = (round(w * z), round(h * z))
         cams = [cameras.save(lens((q[0], q[1], q[2] * z, q[3] * z, q[4] * z), *size, mid), size) for q in l]
         print(json.dumps({"shoot": cams, "size": size, "how": how, "light": lit, "suns": suns}), file=out, flush=True)
@@ -470,12 +515,14 @@ def main():
         at = ask.get("at") or mid
         d = [a - b for a, b in zip(at, mid)]
         start = (ask["yaw"], ask["up"], s, w / 2 - s * sum(a * b for a, b in zip(m[0], d)), h / 2 + s * sum(a * b for a, b in zip(m[1], d)))
-        q, v = refine(ref, start, shoot, mask, level, ask.get("flat", False))
+        if ask.get("start"):
+            start = (*ask["start"][:2], *(c * k for c in ask["start"][2:]))
+        q, v = refine(ref, start, shoot, mask, level, ask.get("flat", False), bool(ask.get("start")))
     if ask.get("relight") and light is None:
         m = cameras.looking(q[0], q[1])
         small = im.resize((round(w * z), round(h * z)), Image.LANCZOS) if (z := min(1.0, SIDE * 14 / max(w, h))) < 1 else im
-        light = light_of(small, None if mask is None else np.asarray(Image.fromarray(mask).resize(small.size)), m[2], lambda l: shoot([q], False, "albedo") if l == [None] else shoot([q] * len(l), False, None, None, l))
-    photo = shoot([q], True, None, light if ask.get("relight") else None)[0]
+        light = light_of(small, None if mask is None else np.asarray(Image.fromarray(mask).resize(small.size)), m[2], lambda l: shoot([q], how="albedo") if l == [None] else shoot([q] * len(l), suns=l))
+    photo = shoot([q], large=True, lit=light if ask.get("relight") else None)[0]
     ref = Seen(full)
     mine = Seen(photo)
     maps, score = compare(ref, mine)

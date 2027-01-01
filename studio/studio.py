@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cameras
+import measure
 KIT = HERE.parent
 HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "godot-voxel-forge"
 WAIT = 90          # seconds before a request is given up and Godot is restarted
@@ -191,6 +192,13 @@ TOOLS = [
     {"name": "trace", "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {**REF, "project": {"type": "string"}}}},
     {"name": "look", "description": "See one or up to four reference pictures large, with a grid in their own pixels. Use it with zone to look closely at one area at a time and to read the pixel of a corner before giving it to camera. Look at small zones: details are missed in the whole picture.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
         "pictures": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}, "zone": ZONE, "project": {"type": "string"}}}},
+    {"name": "measure", "description": "The measures of a thing from ONE 3/4 picture, before building it. You only point at corners and say along which axis the edge between two of them runs: you never guess a coordinate. It finds from where it is seen, gives every corner in metres, says which edge or corner is wrong, and leaves the camera ready for compare and critique. Read the pixels first with look.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {
+        "reference": {"type": "string"}, "points": {"type": "object", "description": "{\"foot\": [405, 901], \"post top\": [405, 400]}: corners in pixels of the picture. null removes one"},
+        "edges": {"type": "array", "items": {"type": "array"}, "description": "[[\"foot\", \"post top\", \"y\"], ...]: from one corner to another, along x (across the front of the thing), y (up) or z (between its back and its front). Only straight edges parallel to an axis: not slopes. At least two along x and two along z, far from each other. null as axis removes one. They can be imaginary: from the foot of a post to the foot of the next one. A name that is not in points is a corner that is not seen: use it to link, for example [foot, under, y] and [wheel bottom, under, x], with under in ground"},
+        "ground": {"type": "array", "items": {"type": "string"}, "description": "Corners that touch the ground"}, "middle": {"type": "object", "description": "{\"flag tip\": \"xz\", \"ridge front\": \"x\"}: corners with no edge to the others, that are in the middle of the thing in that axis"},
+        "mirror": {"type": "array", "items": {"type": "array"}, "description": "[[\"post L top\", \"post R top\"]]: pairs at the same distance from the middle. They put x = 0 in the true middle"},
+        "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where it is seen, roughly. [turn, height] in degrees. Turn: 0 its front; 90 its left side; -90 its right side. If you see its front on the left of the picture and its left side on the right, about 45; if its front is on the right, about -45. Height: 0 level, 90 from above; a usual game picture, 30"},
+        "tall": {"type": "number", "description": "The first time: real height in metres of the highest corner marked"}, "zone": ZONE, "fresh": {"type": "boolean", "description": "Forget the earlier marks of this picture"}, "project": {"type": "string"}}}},
     {"name": "camera", "description": "Find from where each reference picture was taken, and where in space the points marked on it are. Needed for 3/4 or perspective pictures and for several angles of the same thing. Give for each picture: points {name: [x, y]} in its pixels, with the SAME name for the same corner in every picture; and axes, straight edges known to run along x (to the left of the thing), y (up) or z (to its front), each as [x1, y1, x2, y2] from its smaller to its larger coordinate, 2 or 3 per axis. For a flat drawing give view instead of axes. known fixes the scale: at least two points with real metres. It answers with each camera, each point as x, y, z with its margin, and the marks that do not fit. Marks are kept: call again with only what is new or corrected (null removes a point). Afterwards compare uses these cameras.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
         "pictures": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "object", "required": ["reference"], "properties": {
             "reference": {"type": "string"}, "points": {"type": "object", "description": "{\"hat corner\": [231, 143]}"},
@@ -287,6 +295,67 @@ def remember(path):
 def marks_of(path):
     k = remember(path)
     return {"marks": k.get("points", {}), "found": k.get("found", {}), "lines": k.get("lines", [])}
+
+
+def measures(args, project):
+    """The measure tool: joins the new marks with the earlier ones, solves and explains."""
+    path = find(args["reference"], project)
+    size = size_of(path)
+    old = {} if args.get("fresh") else remember(path).get("asked", {})
+    points = {k: v for k, v in {**old.get("points", {}), **(args.get("points") or {})}.items() if v}
+    edges = {tuple(sorted(e[:2])): e for e in old.get("edges", [])}
+    for e in args.get("edges") or []:
+        if len(e) == 3 and e[2] is None:
+            edges.pop(tuple(sorted(e[:2])), None)
+            continue
+        if len(e) != 3:
+            raise Trouble('each edge is [from, to, axis], for example ["foot", "post top", "y"]')
+        edges[tuple(sorted(e[:2]))] = list(e)
+    ground = args.get("ground") or old.get("ground") or []
+    ground = [ground] if isinstance(ground, str) else ground
+    middle = {**old.get("middle", {}), **(args.get("middle") or {})}
+    middle = {k: v for k, v in middle.items() if v and k in points}
+    near, tall = args.get("from") or old.get("from"), args.get("tall") or old.get("tall")
+    if not near or not tall:
+        raise Trouble("The first time give from: [turn, height] in degrees, roughly (for example [-40, 30]), and tall: the real height in metres of the highest point marked")
+    mirror = args.get("mirror") or old.get("mirror") or []
+    asked = {"points": points, "mirror": mirror, "edges": list(edges.values()), "ground": ground, "middle": middle, "from": near, "tall": tall}
+    try:
+        r = measure.solve(size, points, asked["edges"], ground, near, tall, middle, mirror)
+    except measure.Wrong as e:
+        raise Trouble(str(e))
+    cam = cameras.save(r["cam"], size)
+    far = sorted(r["far"].values())
+    big = max(size)
+    half = far[len(far) // 2]
+    lost_out = [n for n, d in sorted(r["far"].items(), key=lambda t: -t[1]) if d > max(8.0, big * .018)]
+    lines = [f"{path.name}: seen from {abs(r['turn']):.0f} degrees to its {'left' if r['turn'] >= 0 else 'right'} and {r['up']:.0f} from above, {r['cam'][1]:.0f} pixels per metre. Half of the marks fit within {half:.1f} pixels"]
+    for q in r["wrong"]:
+        lines.append(f"  LOOK AGAIN: the edge {q['edge'][0]} - {q['edge'][1]} does not run along {q['edge'][2]}: {q['turn']:.0f} degrees off." + (f" It runs like {q['like']}." if q["like"] else f" It runs like none of the three: a slope, or a wrong corner (if '{q['edge'][0]}' is right, '{q['edge'][1]}' should be near [{q['there'][0]:.0f}, {q['there'][1]:.0f}]).") + " It was left out")
+    lines += [f"  LOOK AGAIN: {q}" for q in r["clash"]]
+    for n in lost_out[:5]:
+        lines.append(f"  LOOK AGAIN: '{n}' is {r['far'][n]:.0f} pixels from where its edges put it: a wrong pixel, or another corner")
+    bad = ""
+    if half > max(6.0, big * .012) or len(r["wrong"]) * 2 > len(edges):
+        bad = f"half of the marks are more than {half:.0f} pixels away" if half > max(6.0, big * .012) else "most of its edges do not run along the axis that was said"
+        lines.insert(0, f"THESE MEASURES ARE WRONG ({bad}), and compare will not use them. Look at the picture: is from the right side? x runs across the front of the thing, z from its back to its front. If it is a photo taken close, with strong perspective, use camera")
+    lines.append("Each corner, in metres. x: to the left of the thing (seen from its front, your right). y: up, 0 is the ground. z: to its front. 0 in x and z is the middle of what you marked:")
+    lines += [f"  {n}: {p[0]:+.2f}, {p[1]:+.2f}, {p[2]:+.2f}" for n, p in r["points"].items()]
+    lines.append("Lengths:")
+    lines += [f"  {a} - {b}: {abs(r['points'][b]['xyz'.index(ax)] - r['points'][a]['xyz'.index(ax)]):.2f} along {ax}" for a, b, ax in r["good"] if a in r["points"] and b in r["points"]]
+    if r["lost"]:
+        lines.append(f"Without a place: {', '.join(r['lost'])}. Join each one by an edge to a point that has it, or say middle if it is in the middle of the thing")
+    lines.append("To measure something else, call again with only the new points and edges. Everything is remembered")
+    lines.append("LOOK at the picture: pink, where each mark falls once solved; red x, green y, blue z from the origin. They must follow the thing")
+    at = lambda q: [round(a + b / 2, 1) for a, b in zip(cameras.look_pixel(r["cam"], q), size)]
+    found = {n: at(p) for n, p in r["points"].items()}
+    zero, long = at([0, 0, 0]), tall * .3
+    cross = [[*zero, *at(q), c] for q, c in (([long, 0, 0], "#ff5050"), ([0, long, 0], "#60ff60"), ([0, 0, long], "#5090ff"))]
+    keep = {"points": {n: q for n, q in points.items()}, "axes": {}, "view": None, "known": {n: p for n, p in r["points"].items()}, "mirror": [], "with": [], "cam": cam, "found": found, "lines": cross, "bad": bad, "asked": asked}
+    d = drawer(path)
+    d.parent.mkdir(parents=True, exist_ok=True)
+    d.write_text(json.dumps(keep), encoding="utf-8")
+    return {"refs": [{"path": str(path), "marks": points, "found": found, "lines": cross, "zone": args.get("zone")}], "say": "\n".join(lines) + "\n"}
 
 
 def solve(args, project):
@@ -424,6 +493,19 @@ class Server:
         key = hashlib.sha1(pic.read_bytes() + repr((zone, a.get("piece"), *a.get("only", []))).encode()).hexdigest()[:20]
         note = HOME / "framing" / (key + ".json")
         past = json.loads(note.read_text()) if note.is_file() else {}
+        seen = remember(pic)
+        ready = None      # measure already knows from where it is seen
+        if seen.get("asked") and not seen.get("bad") and not a.get("flat") and not a.get("focus"):
+            m, pxm, tx, ty, _ = seen["cam"]["raw"]
+            turn, up = cameras.angles((m, pxm, tx, ty, 0))
+            if not a.get("from") or abs((a["from"][0] - turn + 180) % 360 - 180) < 35:
+                ready = [turn, up]
+        if a.get("from") and past.get("from") == a["from"]:      # the same again: what was found is kept, or the numbers would not be comparable
+            a = {k: v for k, v in a.items() if k != "from"}
+        elif ready and (not past or a.get("from")):
+            a = {**a, "from": a.get("from") or ready}
+        else:
+            ready = None
         if not past and not a.get("from"):
             raise Trouble("The first time say from where the picture is seen: from: [turn, height], for example [-40, 20]. If you changed zone, piece or only, it is a new comparison, and its number cannot be compared with the earlier ones")
         ask = {"op": "shots", "target": a["target"], "piece": a.get("piece"), "state": a.get("state"), "only": a.get("only")}
@@ -452,6 +534,10 @@ class Server:
                 if at:
                     say.update(at=at[:3], tall=at[3])
                 say["middle"] = got["middle"]
+                if ready:
+                    at = cameras.look_pixel((m, pxm, tx, ty, 0), got["middle"])
+                    left = zone or [0, 0]
+                    say["start"] = [*ready, pxm, at[0] + seen["cam"]["pixels"][0] / 2 - left[0], at[1] + seen["cam"]["pixels"][1] / 2 - left[1]]
             else:
                 say["known"] = past["camera"]
             say["relight"] = not got.get("own") and a.get("light") != "studio"
@@ -498,7 +584,7 @@ class Server:
         lines += [f"  Small spot of colour at pixel {z['at']} of the reference: yours has {max(0, z['has']) * 100:.0f} % of it" for z in end["spots"][:6]]
         lines.append("The number only serves to compare two versions of your piece in this same picture: 100 is never reached. LOOK at the pairs and name each thing that is different before touching anything")
         note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "light": end.get("light") or past.get("light")}))
+        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "from": a.get("from") or past.get("from"), "light": end.get("light") or past.get("light")}))
         return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
 
     def call(self, name, args):
@@ -517,7 +603,7 @@ class Server:
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name not in ("show", "trace", "compare", "look", "camera", "critique", "blueprint"):
+        if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint"):
             raise Trouble(f"Unknown tool: {name}")
         for key, rule in next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"].items():
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
@@ -530,6 +616,8 @@ class Server:
             args = {"refs": [{"path": str(find(p, project)), "zone": args.get("zone"), **marks_of(find(p, project))} for p in args["pictures"]]}
         elif name == "camera":
             args = solve(args, project)
+        elif name == "measure":
+            args = measures(args, project)
         elif name == "compare":
             paths = [find(p, project) for p in args.pop("references", None) or [args.get("reference")] if p]
             if not paths:
@@ -540,16 +628,16 @@ class Server:
                 kept = [remember(p) for p in paths]
                 if any("cam" in k for k in kept):
                     if not all("cam" in k for k in kept):
-                        raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use camera on it, or leave it out")
+                        raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use measure or camera on it, or leave it out")
                     wrong = [f"{p.name}: {k['bad']}" for p, k in zip(paths, kept) if k.get("bad")]
                     if wrong:
-                        raise Trouble("The camera found for this picture is wrong, and through it every number would lie: " + "; ".join(wrong) + ". Correct its marks with camera (its answer says LOOK AGAIN where), or give view for a flat picture")
+                        raise Trouble("The camera found for this picture is wrong, and through it every number would lie: " + "; ".join(wrong) + ". Correct its marks with measure or camera (its answer says LOOK AGAIN where), or give view for a flat picture")
                     args["refs"] = [{"path": str(p), "cam": k["cam"], "zone": zone} for p, k in zip(paths, kept)]
                     name = "match"
                 elif len(paths) > 1 or zone:
-                    raise Trouble("zone and several references need the camera of each picture: use camera on them first. Without it there is only the outline of one whole picture, from a view (crop leaves things out)")
+                    raise Trouble("zone and several references need the camera of each picture: use measure (one 3/4 picture) or camera on them first. Without it there is only the outline of one whole picture, from a view (crop leaves things out)")
         say = args.pop("say", "")
-        if name == "camera":
+        if name in ("camera", "measure"):
             name = "look"
         args["op"] = name
         for k in ("target", "reference"):      # a path inside the project, however it was written
@@ -646,7 +734,7 @@ def main():
         names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
     elif a.what[0] == "look":
         names = {"pictures": a.what[1:], "zone": a.zone}
-    elif a.what[0] == "camera":
+    elif a.what[0] in ("camera", "measure"):
         names = json.loads(Path(a.what[1]).read_text(encoding="utf-8"))
     elif a.what[0] == "guide":
         names = {"topic": a.what[1] if len(a.what) > 1 else "start"}

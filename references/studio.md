@@ -28,6 +28,7 @@ Other agents: a stdio MCP server with that same command. Without `--project`, it
 | `show` | A picture and a report: errors with file and line, measures, triangles, flickering faces, faces turned inwards, holes, repeated faces, pieces off the ground, parts that hover or touch nothing, and what changed since last time |
 | `trace` | A reference picture read as numbers: proportions by height, symmetry, colours and a grid in metres. See [picture.md](picture.md) |
 | `compare` | A piece against its reference: how much the outline matches and where it differs, in centimetres |
+| `measure` | The corners of a thing in metres, from one 3/4 picture and the axis of its edges. See [picture.md](picture.md) |
 | `camera` | The place from which one or several pictures were seen, from marked points |
 | `blueprint` | Flat views turned into cubes. See [blueprint.md](blueprint.md) |
 | `critique` | What still differs from a picture, in the same framing and light. See [compare.md](compare.md) |

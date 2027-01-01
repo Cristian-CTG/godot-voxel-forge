@@ -4,9 +4,10 @@
 |---|---|
 | Flat views (front, side, top) | [blueprint.md](blueprint.md), and then from step 4 |
 | One flat view | `trace`, build, `compare` with that view |
-| **3/4 or perspective, one or several** | List of parts, `camera` with marks, build, `compare` through that camera until nothing large is missing, and only then `critique` |
+| **3/4, seen from rather far (most pictures of games and assets)** | List of parts, `measure`, build with its numbers, `compare`, and only then `critique` |
+| A photo taken close, with strong perspective, or several angles of the same thing | The same, with `camera` instead of `measure` |
 
-Do not jump to `critique`: with parts missing or out of place, its number hardly moves and does not say why. In a test, two agents made the same tower from a 3/4 picture. The one that used `camera` and `compare` ended with 81, and the one that only used `critique`, with 66 and without a beam that was in plain sight.
+Do not jump to `critique`: with parts missing or out of place, its number hardly moves and does not say why. In a test, two agents made the same tower from a 3/4 picture. The one that measured first ended with a faithful tower; the one that only used `critique` forgot a beam that was in plain sight.
 
 A model names what it sees in a picture very well, and measures it badly. So do not write proportions from memory of the picture: `trace` reads them, and `compare` says what is left to fix.
 
@@ -35,9 +36,35 @@ Three lists. They become the brief (`parts`, `must`):
 - The cyan grid is in metres: use it to place what is inside the outline (a drawer, a window), which the numbers do not say.
 - Colours carry the light of the picture. Take the most lit tone of each material and compare it afterwards in the studio. The values it gives go as they are in `albedo_color`. Only colours stored in the vertices need `srgb_to_linear()` or `vertex_color_is_srgb`.
 
-## A 3/4 picture, or several angles
+## A 3/4 picture: `measure`
 
-Do not compare them by eye. Find the camera, and if there are several pictures, solve them together with `camera`:
+You point at corners and say along which axis the edge between them runs. You never guess a coordinate: the tool finds from where it is seen and gives every corner in metres.
+
+1. `look` at the picture, enlarged and by zones, to read the pixels. Each corner at the end of a beam, a wall or a roof.
+2. Decide the front of the thing. **x** runs across its front, **y** goes up, **z** runs between its back and its front.
+3. Call `measure`:
+
+```json
+{"reference": "cart.png", "from": [-40, 30], "tall": 1.4,
+ "points": {"foot FL": [212, 480], "top FL": [212, 300], "foot FR": [388, 395], "top FR": [388, 216], "top BL": [96, 244], "lamp": [240, 90]},
+ "edges": [["foot FL", "top FL", "y"], ["foot FR", "top FR", "y"], ["top FL", "top FR", "x"], ["foot FL", "foot FR", "x"], ["top BL", "top FL", "z"]],
+ "ground": ["foot FL"], "mirror": [["top FL", "top FR"]], "middle": {"lamp": "xz"}}
+```
+
+- `from`: roughly. If you see its front on the right of the picture, about -45; on the left, about 45. `tall`: real height of the highest corner marked.
+- `edges`: only between points that are on a line parallel to an axis. **The eave of a roof is; its slope, a brace or a ladder is not.** At least two along x and two along z, long ones.
+- Every point must be joined, one way or another, to one on `ground`. A name without pixel is a hidden corner, and serves to join: if the posts do not touch the ground because there are wheels, `["post", "under", "y"]`, `["wheel bottom", "under", "x"]` and `"ground": ["under", "wheel bottom"]`.
+- `mirror`: a pair at the same distance from the middle. It puts x = 0 in the middle.
+
+4. Read the answer. `LOOK AGAIN` names the edge or the corner that is wrong, and where it should be. Correct and call again with only what changes. Look at the picture that comes back: the three lines must follow the thing.
+5. Measure **everything large** before building: each part of your list needs its corners. Beams, bridges, roofs, wheels. Copy those numbers to your code, each one with its name.
+6. What the picture hides is the same on the other side, unless something says otherwise.
+
+By hand: `python3 studio.py measure marks.json --project GAME --out measured.png`
+
+## Perspective, or several angles: `camera`
+
+For photos taken close, and for several pictures of the same thing. Solve them together:
 
 1. `look` at each picture, enlarged and with its grid of pixels, to read the corners.
 2. Give the same name to the same corner in every picture where it is seen.

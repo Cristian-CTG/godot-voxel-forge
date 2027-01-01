@@ -38,7 +38,8 @@ Cada `FIX` con número aparece rodeado en la imagen. Los errores de código trae
 | Pide | Cuándo |
 |---|---|
 | `blueprint` | La imagen tiene vistas rectas (frente, lado, arriba). Mide los cubos y da el volumen que encaja en todas |
-| `trace`, `camera` | Cualquier otra imagen. Proporciones, colores y desde dónde se ve |
+| `measure` | Una imagen de tres cuartos. Señalas esquinas; encuentra la cámara y las da en metros |
+| `trace`, `camera` | Una vista recta, o varios ángulos y fotos hechas de cerca |
 | `compare` | Las formas grandes, en centímetros |
 | `critique` | Los detalles. Encuentra el mismo encuadre y la misma luz, y dice en qué difiere la tuya: forma, color, luz y detalle. Tras cada cambio: más cerca o más lejos |
 

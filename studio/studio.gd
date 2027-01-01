@@ -1765,6 +1765,23 @@ func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, li
 		var w: int = f.w
 		var h: int = f.h
 		var px := Vector2i(w, h)
+		# where the piece was built does not matter, only its shape: it is moved to where it matches best
+		var full_z := Rect2i(Vector2i(Vector2(zone.position) * w / float(full.x)), Vector2i(Vector2(zone.size) * w / float(full.x)).maxi(1)).intersection(Rect2i(Vector2i.ZERO, px))
+		var gone := Vector2.ZERO
+		var size_off := 1.0
+		for turn in 4:
+			var m := _moved(f.mask, (await _through(q.cam, px, "id", see)).get_data(), w, h, full_z)
+			if m.is_empty() or m[2] < m[3] + (4.0 if turn == 0 else 1.0): break
+			var go: Vector2 = m[0] * full.x / float(w) / float(q.cam.raw[1])      # metres, in the plane of the picture
+			q.cam = (q.cam as Dictionary).duplicate()
+			q.cam.at = [0, 1, 2].map(func(c: int) -> float: return q.cam.at[c] - q.cam.right[c] * go.x + q.cam.up[c] * go.y)
+			gone += go
+			if q.cam.flat and absf(m[1] - 1.0) > .015:      # and its size too: a tower of 4 m and one of 4.3 m have the same shape
+				size_off *= m[1]
+				q.cam.size = q.cam.size / m[1]
+				q.cam.raw = [q.cam.raw[0], q.cam.raw[1] * m[1], q.cam.raw[2], q.cam.raw[3], q.cam.raw[4]]
+		if gone.length() > .01: lines.append("%s: your piece was moved %.0f cm to lay it over the picture (its origin is not that of the marks). That is not a fault of its shape" % [file, gone.length() * 100.0])
+		if absf(size_off - 1.0) > .03: lines.append("%s: and seen %.0f %% %s, to compare only its shape. Is its total height the one you gave as tall?" % [file, absf(size_off - 1.0) * 100.0, "larger" if size_off > 1.0 else "smaller"])
 		var ids := (await _through(q.cam, px, "id", see)).get_data()
 		var nor := (await _through(q.cam, px, "normal", see)).get_data()
 		var alb := (await _through(q.cam, px, "albedo", see)).get_data()
@@ -1842,7 +1859,7 @@ func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, li
 				e[3][p] = e[3].get(p, 0) + 1
 			bad[Vector2i(x, y)] = kind
 		lines.append("%s: outline %.0f %%, inside %.0f %% (places that have the colour of the reference, with its light taken into account)%s" % [file, 100.0 * both / maxi(1, any), 100.0 * equal / maxi(1, inside), ". Only that part of the picture" if q.get("zone", []) else ""])
-		if 100.0 * both / maxi(1, any) < 80.0: lines.append("  TOO FAR FOR THE NUMBERS TO MEAN ANYTHING (less than 80 %). Look at YOUR EDGES ON THE REFERENCE. If everything is moved, turned or of another size, it is not the shape: the camera is wrong, or the corners of known are not where your model has them. Correct that before touching the piece")
+		if 100.0 * both / maxi(1, any) < 80.0: lines.append("  TOO FAR FOR THE NUMBERS TO MEAN ANYTHING (less than 80 %). Look at YOUR EDGES ON THE REFERENCE. Is it turned? Then the camera is wrong: correct its marks. If not, its large proportions are wrong or a large part is missing: read the corners again with measure, and compare its numbers with those of your code")
 		if shade > (both + any) * .005: lines.append("  Some of what is missing looks like a shadow on the ground and was not counted")
 		lines.append_array(_zones(cells, cell, 1.0 / k, name_of, float(q.cam.raw[1])))
 		var said := []
@@ -1921,6 +1938,39 @@ func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, li
 		list.append_array([a, mine, edges, {"name": "RED missing, BLUE too much, YELLOW other colour", "image": map, "grid": g}])
 	else: list.append_array([a, mine, edges])
 	ask.shape = maxf(ask.get("shape", 0.0), clampf(cut.size.y / float(cut.size.x), .4, 1.3))
+## Would the outline match if all of it were somewhere else, or of another size? [shift in pixels, scale, percentage, percentage as it is]
+static func _moved(ref: PackedByteArray, alb: PackedByteArray, w: int, h: int, z: Rect2i) -> Array:
+	var mine := PackedVector2Array()
+	var area := 0
+	var a := Vector2.ZERO
+	var b := Vector2.ZERO
+	for y in range(z.position.y, z.end.y, 3): for x in range(z.position.x, z.end.x, 3):
+		if ref[y * w + x]:
+			area += 1
+			a += Vector2(x, y)
+	for y in range(0, h, 3): for x in range(0, w, 3): if alb[(y * w + x) * 4 + 3] > 127:
+		mine.append(Vector2(x, y))
+		b += Vector2(x, y)
+	if area < 40 or mine.size() < 40: return []
+	a /= area
+	b /= mine.size()
+	var now := 0
+	for p in mine: if z.has_point(Vector2i(p)) and ref[int(p.y) * w + int(p.x)]: now += 1
+	var best := [Vector2.ZERO, 1.0, 0.0, 100.0 * now / (area + mine.size() - now)]
+	var near := [a - b, sqrt(area / float(mine.size()))]
+	for step: float in [6.0, 3.0]:
+		var from := near.duplicate()
+		for s: float in [from[1] * .94, from[1], from[1] * 1.06] if step > 4 else [from[1] * .97, from[1], from[1] * 1.03]: for j in range(-2, 3): for i in range(-2, 3):
+			var d: Vector2 = from[0] + Vector2(i, j) * step * h / 400.0
+			var both := 0
+			for p in mine:
+				var q := Vector2i((p - b) * s + b + d)
+				if z.has_point(q) and ref[q.y * w + q.x]: both += 1
+			var t := 100.0 * both * s * s / (area + mine.size() * s * s - both * s * s)
+			if t > best[2]:
+				best = [d, s, t, best[3]]
+				near = [d, s]
+	return best
 static func nor_of(d: PackedByteArray, i: int, c: int, lin: PackedFloat32Array) -> float: return lin[d[i * 4 + c]] * 2.0 - 1.0
 ## Per channel: general light and light by direction (x, y, z), so that colour x light looks like the reference. Two rounds, the second without what does not fit
 static func _light_of(ref: PackedByteArray, nor: PackedByteArray, alb: PackedByteArray, mask: PackedByteArray, lin: PackedFloat32Array, w: int, h: int) -> Array:

@@ -40,7 +40,7 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 
 | What | How |
 |---|---|
-| Anything, from a reference picture | Read [references/picture.md](references/picture.md) first: the way depends on the picture. 3/4: `camera` and `compare`. Flat: `trace` and `compare` |
+| Anything, from a reference picture | Read [references/picture.md](references/picture.md) first: the way depends on the picture. 3/4: `measure`, build with its numbers, `compare`. Flat: `trace` and `compare` |
 | Voxel machines, furniture, buildings | `forge.gd`. [references/pieces.md](references/pieces.md) |
 | Voxel hand tools | `carve.gd` and `bake.gd`. Same guide |
 | Voxel people | `figure.gd`. [references/characters.md](references/characters.md) |

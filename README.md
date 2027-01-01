@@ -38,7 +38,8 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | Ask for | When |
 |---|---|
 | `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
-| `trace`, `camera` | Any other picture. Proportions, colours and the place it was seen from |
+| `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
+| `trace`, `camera` | One flat view, or several angles and photos taken close |
 | `compare` | The large shapes, in centimetres |
 | `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further |
 
