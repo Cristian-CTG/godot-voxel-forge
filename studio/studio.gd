@@ -104,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes", "mesh": &"_mesh_out", "cubed": &"_cubed"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes", "mesh": &"_mesh_out", "neutral": &"_neutral", "cubed": &"_cubed"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -2021,6 +2021,78 @@ func _cells(ask: Dictionary) -> Dictionary:
 	f.store_string(JSON.stringify(l))
 	f.close()
 	return {"ok": true, "text": "", "tris": tris, "meshes": l.size()}
+## The whole piece in the file of native/forge: from there it goes to any engine, without this one
+func _neutral(ask: Dictionary) -> Dictionary:
+	_changed()
+	var rig: GDScript = load("res://voxel_forge/rig.gd") if FileAccess.file_exists("res://voxel_forge/rig.gd") else null
+	if rig and "apart" in rig: rig.apart = true
+	var got := _from_cubes(ask)
+	if rig and "apart" in rig: rig.apart = false
+	if got[2]: return _fail(got[2], ask)
+	var n: Node3D = got[0]
+	var out := {"name": ask.get("piece", "") if ask.get("piece", "") else "piece", "bones": [], "parts": [], "faces": [], "clips": []}
+	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false).pop_front()
+	var flat := func(l: Array) -> Array: return l.reduce(func(a: Array, v: Variant) -> Array: a.append_array([v.x, v.y, v.z]); return a, [])
+	if sk: for i in sk.get_bone_count():
+		var t := sk.get_bone_rest(i)
+		var q := t.basis.get_rotation_quaternion()
+		out.bones.append({"name": sk.get_bone_name(i), "parent": sk.get_bone_name(sk.get_bone_parent(i)) if sk.get_bone_parent(i) >= 0 else "", "at": flat.call([t.origin]), "turn": [q.x, q.y, q.z, q.w]})
+	var bone := func(o: MeshInstance3D) -> String:
+		var b: Variant = o.mesh.surface_get_arrays(0)[Mesh.ARRAY_BONES]
+		return sk.get_bone_name(b[0]) if sk and b else ""
+	for q: Array in got[1]:
+		var c: RefCounted = q[1]
+		var t: Transform3D = (Transform3D() if sk else _in_piece(n, q[0])) * q[2] * q[3] * Transform3D(Basis.from_scale(Vector3.ONE * c.size), Vector3.ZERO) * Transform3D(Basis(), c.move - Vector3(.5, 0, .5))
+		var l := []
+		for p: Vector3i in c.cells:
+			l.append_array([p.x, p.y, p.z])
+			for d: Vector3i in c.DIRS:
+				var k: Color = c.seen(p, d) if not c.cells.has(p + d) else c.cells[p]
+				l.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255) + (1 << 24 if k.a > 1.0 else 0))
+		out.parts.append({"name": String(q[0].name), "bone": bone.call(q[0]), "put": flat.call([t.basis.x, t.basis.y, t.basis.z, t.origin]), "cells": l})
+	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if not o.mesh is ArrayMesh or o.mesh.get_blend_shape_count() == 0: continue
+		var ar: Array = o.mesh.surface_get_arrays(0)
+		var at: Array = Array(ar[Mesh.ARRAY_INDEX]) if ar[Mesh.ARRAY_INDEX] else range(ar[Mesh.ARRAY_VERTEX].size())
+		for i in range(0, at.size(), 3):      # Godot draws the side whose corners go as a clock; the others, the opposite one
+			var k: int = at[i + 1]
+			at[i + 1] = at[i + 2]
+			at[i + 2] = k
+		var pick := func(l: PackedVector3Array) -> Array: return flat.call(at.map(func(i: int) -> Vector3: return l[i]))
+		var inks := []
+		for i in range(0, at.size(), 3):
+			var k: Color = ar[Mesh.ARRAY_COLOR][at[i]].linear_to_srgb()
+			inks.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255))
+		var shapes := {}
+		var others: Array = o.mesh.surface_get_blend_shape_arrays(0)
+		for i in others.size(): shapes[String(o.mesh.get_blend_shape_name(i))] = pick.call(others[i][Mesh.ARRAY_VERTEX])
+		out.faces.append({"name": String(o.name), "bone": bone.call(o), "points": pick.call(ar[Mesh.ARRAY_VERTEX]), "inks": inks, "shapes": shapes})
+	var play: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false).pop_front()
+	if play and sk: for k: String in play.get_animation_list():
+		var a := play.get_animation(k)
+		var l := []
+		for i in a.get_track_count():
+			var who := String(a.track_get_path(i).get_concatenated_subnames())
+			var kind := a.track_get_type(i)
+			if sk.find_bone(who) < 0 or not kind in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D]: continue
+			var times := range(a.track_get_key_count(i)).map(func(j: int) -> float: return a.track_get_key_time(i, j))
+			var keys := []
+			for j in times.size():
+				var v: Variant = a.track_get_key_value(i, j)
+				keys.append_array([v.x, v.y, v.z, v.w] if v is Quaternion else [v.x, v.y, v.z])
+			l.append({"bone": who, "times": times, ("turns" if kind == Animation.TYPE_ROTATION_3D else "places"): keys})
+		out.clips.append({"name": k, "tracks": l})
+	n.free()
+	var f := FileAccess.open(ask.into, FileAccess.WRITE)
+	f.store_string(JSON.stringify(out, "", false, true))
+	f.close()
+	return {"ok": true, "text": ""}
+static func _in_piece(n: Node, o: Node3D) -> Transform3D:
+	var t := Transform3D()
+	while o and o != n:
+		t = o.transform * t
+		o = o.get_parent() as Node3D
+	return t
 ## Changes each mesh for its boxes, joins them and saves a scene that needs no code
 func _boxes(ask: Dictionary) -> Dictionary:
 	var got := _from_cubes(ask)

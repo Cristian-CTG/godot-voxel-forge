@@ -240,9 +240,15 @@ TOOLS = [
         "target": {"type": "string", "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"}, "piece": {"type": "string"}, "state": {"type": "string"}, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name"},
         "cubes": {"type": "number", "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene", "minimum": 2, "maximum": 190}, "colours": {"type": "integer", "description": "How many colours at most (12). Few: large clean faces", "minimum": 1, "maximum": 62},
         "mirror": {"type": "boolean", "description": "Both halves equal, copied from its left (+x)"}, "turn": {"type": "number", "description": "Degrees around y, if it does not face +z"}, "save": {"type": "string", "description": "res:// path of the scene, .scn"}, "project": {"type": "string"}}}},
+    {"name": "export", "description": "Takes a piece made of cubes to any engine, as .glb: Godot, Roblox, Unity, Unreal, Blender or the web, with its skeleton, clips, expressions and wear in one drawing. Joins faces of different colours, so it has fewer triangles with the same shape. A piece written in JSON (guide export) needs no Godot at all. With levels, one lighter file for each distance.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string", "description": "A library .gd made with cubes.gd, or a piece .json"}, "piece": {"type": "string"}, "state": {"type": "string"},
+        "to": {"type": "string", "enum": ["godot", "roblox", "unity", "unreal", "blender", "web"], "description": "godot if it is not said. roblox: meshes of 20000 triangles at most and a larger drawing, because it blurs it"},
+        "levels": {"type": "array", "items": {"type": "integer"}, "description": "Boxes of each level of distance, from near to far: [385, 180, 95]"}, "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes in those levels"},
+        "loose": {"type": "boolean", "description": "One mesh for each part, instead of one for all"}, "scale": {"type": "number", "description": "Units of the game in a metre (1)"}, "texel": {"type": "integer", "description": "Pixels for each cube in the drawing", "minimum": 1, "maximum": 16},
+        "save": {"type": "string", "description": "Where, ending in .glb"}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "voxelize", "light", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
 
 
 def tell_parts(now, past):
@@ -587,6 +593,45 @@ class Server:
         pic = Path(seen["image"]).read_bytes() if seen.get("image") and Path(seen["image"]).is_file() else None
         return "\n".join(lines) + "\n" + seen["text"] + f"\n({time.time() - t:.1f} s)", pic, True
 
+    def export(self, a):
+        """A piece to any engine. Written in JSON it does not need Godot at all; written in GDScript, Godot only reads it once"""
+        import forge
+        t = time.time()
+        given = Path(a["target"].replace("res://", "", 1)).expanduser()
+        plain = given.suffix == ".json"
+        root = Path(a.pop("project", None) or self.default or os.getcwd()).expanduser().resolve() if plain else self.project(a)
+        full = (given if given.is_absolute() else root / given).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        out = (root / Path((a.get("save") or f"{full.stem}{'_' + a['piece'] if a.get('piece') else ''}.glb").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".glb" or not out.is_relative_to(root):
+            raise Trouble(f"save has to end in .glb and be inside {root}")
+        levels = [int(n) for n in a.get("levels") or []]
+        made = Path(str(out) + ".made")
+        for p in (out, *(out.with_name(f"{out.stem}_{i}.glb") for i in range(1, len(levels) + 1))):
+            if p.exists() and not made.exists():
+                raise Trouble(f"{p.name} already exists and was not made by export. Give another name in save")
+        with tempfile.TemporaryDirectory() as d:
+            source, pic = full, Path(d) / "photo.png"
+            if not plain:
+                with self.lock:
+                    if root not in self.studios:
+                        self.studios[root] = Studio(root)
+                    source = Path(d) / "piece.json"
+                    target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
+                    got = self.studios[root].ask({"op": "neutral", "target": target, "into": str(source), **{k: a[k] for k in ("piece", "state") if a.get(k)}})
+                if not got["ok"]:
+                    return got["text"], None, False
+            out.parent.mkdir(parents=True, exist_ok=True)
+            made.write_text("Made by export: it can be written again\n")
+            try:
+                lines, files = forge.export(source, out, a.get("to") or "godot", levels, a.get("keep") or (), bool(a.get("loose")), float(a.get("scale") or 1), a.get("texel"), pic)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
+            photo = pic.read_bytes()
+        lines += ["Saved: " + ", ".join(str(p) for p in files), "The picture was drawn from the same file, without any engine. Open it in yours before you call it done"]
+        return "\n".join(lines) + f"\n({time.time() - t:.1f} s)", photo, True
+
     def voxelize(self, a, project):
         t = time.time()
         exe = native("voxelize")
@@ -773,6 +818,8 @@ class Server:
             if topic not in files:
                 raise Trouble("Topics: " + ", ".join(files))
             return files[topic].read_text(encoding="utf-8"), None, True
+        if name == "export":
+            return self.export(args)
         project = self.project(args)
         if name == "weigh":
             env = apart()
@@ -926,7 +973,7 @@ def listen(server, where):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--listen", metavar="SOCKET", help="serve at this socket of the computer instead of the standard input")
     p.add_argument("--view")
@@ -947,6 +994,8 @@ def main():
     p.add_argument("--colours", type=int, help="voxelize: how many at most")
     p.add_argument("--mirror", action="store_true", help="voxelize: both halves equal")
     p.add_argument("--turn", type=float, help="voxelize: degrees around y, so that it faces +z")
+    p.add_argument("--to", help="export: godot, roblox, unity, unreal, blender or web")
+    p.add_argument("--levels", nargs="+", type=int, help="export: boxes of each level of distance")
     p.add_argument("--uneven", action="store_true", help="blueprint: its two halves are not equal")
     p.add_argument("--flat", action="store_true", help="critique: the picture is an exact flat view")
     p.add_argument("--only", nargs="+", help="only these parts, by the start of their name")
@@ -987,6 +1036,9 @@ def main():
     elif a.what[0] == "simplify":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("boxes", a.boxes), ("keep", a.keep), ("save", a.save)) if v})
+    elif a.what[0] == "export":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("to", a.to), ("levels", a.levels), ("keep", a.keep), ("save", a.save)) if v})
     elif a.what[0] == "voxelize":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("cubes", a.cubes), ("colours", a.colours), ("mirror", a.mirror), ("turn", a.turn), ("only", a.only), ("save", a.save)) if v})

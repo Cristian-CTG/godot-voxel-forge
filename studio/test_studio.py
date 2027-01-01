@@ -985,6 +985,66 @@ Image.fromarray(im).save(sys.argv[1])""")
         finally:
             studio.time.sleep = real
 
+    def glb(self, path):
+        b = Path(path).read_bytes()
+        n = struct.unpack("<I", b[12:16])[0]
+        self.assertEqual((b[:4], struct.unpack("<I", b[8:12])[0]), (b"glTF", len(b)))
+        return json.loads(b[20:20 + n]), b[28 + n:]
+
+    def test_export_without_godot(self):
+        """A piece written in JSON, to .glb: closed, looking outwards, with its bones and its clip."""
+        import studio
+        if not studio.native("forge") or not studio.native("simplify"): self.skipTest("native/forge or native/simplify is not built: cargo build --release")
+        out = self.dir / "apart"
+        out.mkdir()
+        cmd = [sys.executable, str(HERE / "forge.py"), str(HERE.parent / "examples/robot.json"), str(out / "robot.glb"), "--levels", "14", "--to", "roblox"]
+        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": ""})      # with nothing else at hand, Godot included
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ("robot.glb", "robot_1.glb"):
+            j, d = self.glb(out / name)
+            self.assertEqual([a["name"] for a in j["animations"]], ["walk"])
+            self.assertEqual([j["nodes"][i]["name"] for i in j["skins"][0]["joints"]], ["Root", "Hips", "Head", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg"])
+            p = j["meshes"][0]["primitives"][0]
+            def read(i, kind, many):
+                a = j["accessors"][i]
+                v = struct.unpack_from(f"<{a['count'] * many}{kind}", d, j["bufferViews"][a["bufferView"]]["byteOffset"])
+                return [v[k:k + many] for k in range(0, len(v), many)]
+            at, n, ix = read(p["attributes"]["POSITION"], "f", 3), read(p["attributes"]["NORMAL"], "f", 3), [i[0] for i in read(p["indices"], "H", 1)]
+            whole = 0
+            for a, b, c in zip(ix[::3], ix[1::3], ix[2::3]):
+                u, v = [[at[q][k] - at[a][k] for k in range(3)] for q in (b, c)]
+                out_ = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+                self.assertGreater(sum(x * y for x, y in zip(out_, n[a])), 0)
+                whole += sum(x * y for x, y in zip(at[a], out_)) / 6
+            self.assertGreater(whole, .08, name)      # cubic metres: a closed body seen from outside
+            self.assertLess(whole, .2, name)
+        bad = self.dir / "bad.json"
+        for text, word in (('{"parts": [{"name": "a", "bone": "x", "do": [["box", [0,0,0], [1,1,1], "#ffffff"]]}]}', "there is no bone 'x'"), ('{"parts": [{"name": "a", "do": [["ball"]]}]}', "is not a step"), ('{"parts": []}', "no cubes")):
+            bad.write_text(text)
+            r = subprocess.run([*cmd[:2], str(bad), str(out / "bad.glb")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(word, r.stderr)
+            self.assertFalse((out / "bad.glb").exists())
+
+    def test_export_of_a_library(self):
+        """The same shape as in Godot, with fewer triangles, and nothing of the user is written over."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "rig.gd"): (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        (self.dir / "pup.gd").write_text('extends RefCounted\nconst Cubes := preload("res://voxel_forge/cubes.gd")\nconst Rig := preload("res://voxel_forge/rig.gd")\nconst LIST := {"pup": {"states": ["game"]}}\nstatic func make(_k: String, _s: String) -> Node3D:\n\tvar r := Rig.new({"Hips": ["", Vector3(0, .2, 0)], "Head": ["Hips", Vector3(0, .5, 0)]})\n\tr.stand.Head = Vector3(0, 0, .5)\n\tr.moves = ["idle"]\n\tvar c := Cubes.new(.1)\n\tc.box(Vector3i(-2, 0, -1), Vector3i(2, 4, 1), Color(.8, .3, .2))\n\tc.box(Vector3i(0, 1, 1), Vector3i(0, 3, 1), Color(.2, .3, .8))\n\tr.add("Hips", c.mesh(), "body")\n\tc = Cubes.new(.1)\n\tc.box(Vector3i(-1, 5, -1), Vector3i(1, 7, 1), Color(.9, .8, .3))\n\tr.add("Head", c.mesh(), "head")\n\treturn r.build(StandardMaterial3D.new(), true)\n')
+        text, bad = self.call_tool("export", target="pup.gd", save="pup.glb")
+        self.assertFalse(bad, text)
+        j, _ = self.glb(self.dir / "pup.glb")
+        self.assertIn("pup.glb: 24 triangles", text)      # two boxes, whatever their colours
+        a = j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+        self.assertAlmostEqual(a["min"][0], -.15 * math.cos(.5) - .3 * math.sin(.5), 4)      # the head is turned: it is its corner
+        self.assertAlmostEqual(a["max"][1], .5 + .3 * math.cos(.5) + .15 * math.sin(.5), 4)
+        self.assertFalse(any("rotation" in n for n in j["nodes"]))      # and its bone is not turned at rest
+        (self.dir / "hers.glb").write_text("of the user")
+        self.assertTrue(self.call_tool("export", target="pup.gd", save="hers.glb")[1])
+        self.assertEqual((self.dir / "hers.glb").read_text(), "of the user")
+
     def test_voxelize(self):
         """A closed body is filled, its colours are kept, and what was made by the user is not written over."""
         import studio

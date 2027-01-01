@@ -634,6 +634,75 @@
   }
  },
  {
+  "name": "export",
+  "description": "Takes a piece made of cubes to any engine, as .glb: Godot, Roblox, Unity, Unreal, Blender or the web, with its skeleton, clips, expressions and wear in one drawing. Joins faces of different colours, so it has fewer triangles with the same shape. A piece written in JSON (guide export) needs no Godot at all. With levels, one lighter file for each distance.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "A library .gd made with cubes.gd, or a piece .json"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string",
+     "enum": [
+      "godot",
+      "roblox",
+      "unity",
+      "unreal",
+      "blender",
+      "web"
+     ],
+     "description": "godot if it is not said. roblox: meshes of 20000 triangles at most and a larger drawing, because it blurs it"
+    },
+    "levels": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "Boxes of each level of distance, from near to far: [385, 180, 95]"
+    },
+    "keep": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Parts that deserve more boxes in those levels"
+    },
+    "loose": {
+     "type": "boolean",
+     "description": "One mesh for each part, instead of one for all"
+    },
+    "scale": {
+     "type": "number",
+     "description": "Units of the game in a metre (1)"
+    },
+    "texel": {
+     "type": "integer",
+     "description": "Pixels for each cube in the drawing",
+     "minimum": 1,
+     "maximum": 16
+    },
+    "save": {
+     "type": "string",
+     "description": "Where, ending in .glb"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "weigh",
   "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.",
   "inputSchema": {
@@ -658,7 +727,7 @@
  },
  {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -681,6 +750,7 @@
       "styles",
       "simplify",
       "voxelize",
+      "export",
       "light",
       "optimize"
      ]

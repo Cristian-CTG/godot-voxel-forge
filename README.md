@@ -39,6 +39,7 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 |---|---|
 | `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
 | `voxelize` | You have a mesh (`.glb`, `.obj`, a scene) from Blender, Tripo or any other place. It becomes cubes with its colours: a draft of volume |
+| `export` | It is finished, and it goes to Roblox, Unity, Unreal, Blender, the web or Godot, as `.glb` with skeleton and clips. A piece written in JSON does not need Godot |
 | `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
@@ -68,6 +69,7 @@ Other styles do not need the kit:
 | `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust, and shows both side by side in the studio (`--view lighter`). In the 15 pieces of the demo, 17 % fewer triangles: from none to 34 % |
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
 | `native/voxelize` | The work of `voxelize`, in Rust: a mesh of 22,000 triangles in a tenth of a second. Without it, `voxelize` does not work |
+| `native/forge`, `studio/forge.py` | Pieces without any engine: builds them from a JSON, draws them with the processor and writes `.glb`. Needed for `export` |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |

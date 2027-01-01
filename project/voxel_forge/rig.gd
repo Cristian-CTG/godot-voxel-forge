@@ -37,8 +37,10 @@ func _standing(b: String) -> Transform3D:
 	var up: String = bones[b][0]
 	return (_standing(up) if up else Transform3D()) * Transform3D(Basis(_stood(b)), bones[b][1] - (bones[up][1] if up else Vector3.ZERO))
 
+static var apart := false      # the exporter puts it: every state comes with its parts loose, also the joined ones
 ## joined: one single mesh, for the game. Loose parts keep their names, to be checked one by one
 func build(look: Material, joined := false) -> Node3D:
+	joined = joined and not apart
 	var body := Node3D.new()
 	var sk := Skeleton3D.new()
 	sk.name = "Skeleton3D"
