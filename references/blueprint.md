@@ -10,7 +10,7 @@ It finds the size of the cube, matches the views to each other and keeps the bod
 
 ## The order
 
-1. **Mark each view** with some background around, without letters. `left`: its head points to the left of the picture. `top`: head down; `top_head_up`: head up.
+1. **Mark each view** with some background around, without letters. `left`: its head points to the left of the picture. `top`: head down; `top_head_up`, `top_head_left`, `top_head_right`: where its head points.
 2. **Read the warnings first.** `NOT A CLEAN GRID`: the cubes are not equal, usual in pictures made by an AI. Count how many cubes wide the thing is and give `cube` = pixels / cubes. `disagree`: the views contradict each other, or one has the wrong name.
 3. **Take numbers from it:** the width at each depth from above, the height at each depth from the side, where each sign starts.
 4. **Group in plates.** Do not copy each half cube: the small jumps are noise of the drawing. Steps of a cube or more, as the eye sees them.

@@ -295,6 +295,30 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertLess(abs(up - 35), 5)
         self.assertLess(cameras.save(s.cams[0], (780, 1020))["fov"], 10)
 
+    def test_a_cut_is_not_an_edge(self):
+        """A leg split at its joints shone with a line at each cut that the thing does not have."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        (self.dir / "voxel_forge/cubes.gd").write_text((HERE.parent / "project/voxel_forge/cubes.gd").read_text())
+        (self.dir / "cut.gd").write_text("""extends RefCounted
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"leg": {"states": ["a"]}}
+static func make(_k: String, _s: String) -> Node3D:
+	var c := Cubes.new(.05)
+	c.box(Vector3i(-2, 0, -2), Vector3i(2, 9, 2), Color.RED)
+	var n := Node3D.new()
+	var bad := 0
+	for h: RefCounted in c.split(func(p: Vector3i) -> bool: return p.y >= 5, Vector3(0, 5, 0), 2.0):
+		var o := MeshInstance3D.new()
+		o.mesh = h.mesh()
+		n.add_child(o)
+		var q := (o.mesh as ArrayMesh).surface_get_arrays(0)
+		for i in q[0].size(): if absf(q[1][i].y) < .5 and absf(q[0][i].dot(q[1][i])) > .12 and roundi(q[3][i].a * 31.0) & (4 if h.cells.has(Vector3i(-2, 9, -2)) else 8): bad += 1
+	n.name = "lines %d" % bad
+	return n if bad == 0 else null
+""")
+        text, bad = self.call_tool("show", target="cut.gd", piece="leg")
+        self.assertFalse(bad, text)
+
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")
         self.assertTrue(bad)
@@ -388,6 +412,13 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertNotIn("NOT A CLEAN GRID", text)
         d = json.loads((self.dir / "body.json").read_text())
         self.assertEqual(sum(c != "." for f in d["floors"] for c in f if c != "/"), 822)
+        # the same view from above, lying on each side, gives the same body
+        for way, turn in (("left", "ROTATE_270"), ("right", "ROTATE_90")):
+            code = f"import sys; from PIL import Image; im = Image.open(sys.argv[1]); t = im.crop((700, 10, 990, 410)).transpose(Image.Transpose.{turn}); o = Image.new('RGB', (1000, 740), im.getpixel((0, 0))); o.paste(im.crop((0, 0, 695, 420)), (0, 0)); o.paste(t, (20, 430)); o.save(sys.argv[2])"
+            subprocess.run(["uv", "run", "--quiet", "--no-project", "--python", "3.12", "--with", "pillow", "python", "-c", code, str(self.dir / "sheet.png"), str(self.dir / "lying.png")], check=True, env=studio.plain_env())
+            text, bad = self.call_tool("blueprint", reference="lying.png", views={"front": views["front"], "left": views["left"], f"top_head_{way}": [20, 430, 420, 720]}, save="lying.json")
+            self.assertFalse(bad, text)
+            self.assertEqual(json.loads((self.dir / "lying.json").read_text())["floors"], d["floors"], way)
         # a view turned the other way does not fit with the rest, and it says so
         text, _ = self.call_tool("blueprint", reference="sheet.png", views={**views, "right": views["left"]})
         self.assertIn("do not fit with the other views. Much", text)

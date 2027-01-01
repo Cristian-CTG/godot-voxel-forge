@@ -12,6 +12,7 @@ from scipy import ndimage as nd
 
 # view: (horizontal axis, its sign to the right of the picture, vertical axis, its sign upwards). x: left of the thing, y: up, z: its front
 VIEWS = {"front": (0, 1, 1, 1), "back": (0, -1, 1, 1), "left": (2, -1, 1, 1), "right": (2, 1, 1, 1), "top": (0, 1, 2, -1), "top_head_up": (0, -1, 2, 1)}
+LYING = {"top_head_left": Image.Transpose.ROTATE_90, "top_head_right": Image.Transpose.ROTATE_270}
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 
@@ -277,9 +278,12 @@ def run(ask):
     im = Image.open(ask["reference"]).convert("RGB")
     views = {}
     for name, zone in ask["views"].items():
-        if name not in VIEWS:
-            raise Wrong("views can be: " + ", ".join(VIEWS))
-        views[name] = im.crop(tuple(int(v) for v in zone))
+        if name not in VIEWS and name not in LYING:
+            raise Wrong("views can be: " + ", ".join([*VIEWS, *LYING]))
+        cut = im.crop(tuple(int(v) for v in zone))
+        if name in LYING:      # seen from above, with its head to one side: turned until the head is down
+            name, cut = "top", cut.transpose(LYING[name])
+        views[name] = cut
     cut = {n: figure(v) for n, v in views.items()}
     found = cell_size([s for n in views for s in steps(views[n], cut[n][0])])
     text = []

@@ -9,6 +9,7 @@ var size: float
 var grain := 1.0           # .5 in the half cubes that fine() makes, for faces and details
 var move := Vector3.ZERO
 var cells := {}      # Vector3i: Color. Alpha over 1 is light of its own
+var kin := {}        # the whole limb, in the halves that split() gives: a cut is not an edge, and must not shine like one
 var drawn := {}      # side: {Vector3i: Color}, what is painted on one face only
 func _init(s: float) -> void: size = s
 func put(p: Vector3i, c: Color) -> void: cells[p] = c
@@ -111,8 +112,10 @@ func socket(part: RefCounted, room := 1, only := Callable()) -> void:
 ## mine: which cells are of the first half. Returns [first, second]
 func split(mine: Callable, joint: Vector3, r: float) -> Array:
 	var out := [get_script().new(size), get_script().new(size)]
+	var all := kin.merged(cells)
 	for o: RefCounted in out:
 		o.drawn = drawn
+		o.kin = all
 		o.grain = grain
 		o.move = move
 	for p: Vector3i in cells:
@@ -160,9 +163,12 @@ func mesh() -> ArrayMesh:
 			_face(t, a, n, u, v, q[0], high, Color(q[1].r, q[1].g, q[1].b).srgb_to_linear(), (q[2] & 23) | (last[2] & 8))
 	return t.commit()
 static func _over(low: Array, up: Array) -> bool: return low[0] == up[0] and low[1] == up[1] and not (low[2] & 8) and not (up[2] & 4) and (low[2] & 19) == (up[2] & 19)
-func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool: return not cells.has(p + d) or cells.has(p + d + n)
+func _step(p: Vector3i, d: Vector3i, n: Vector3i) -> bool:
+	if cells.has(p + d + n): return true
+	if cells.has(p + d): return kin.has(p + d + n) and not kin.has(p + n)
+	return not kin.has(p + d) or kin.has(p + d + n) or kin.has(p + n)
 func _same(p: Vector3i, d: Vector3i, n: Vector3i, v: Vector3i, c: Color, up: bool, down: bool) -> bool:
-	return not _step(p, d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
+	return cells.has(p + d) and not _step(p, d, n) and _ink.get(p + d, cells[p + d]) == c and _step(p + d, v, n) == up and _step(p + d, -v, n) == down
 func _face(t: SurfaceTool, a: Vector3i, n: Vector3i, u: Vector3i, v: Vector3i, long: int, high: int, c: Color, edges: int) -> void:
 	var o := Vector3(a) + move + Vector3(0, .5, 0) + (Vector3(n) - Vector3(u) - Vector3(v)) * .5
 	var l := Vector3(u) * long

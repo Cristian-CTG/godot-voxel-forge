@@ -11,6 +11,7 @@ var legs := []
 var chains := []
 var duty := .72          # share of the time that a foot is on the ground: .75 or more slow and heavy, .5 trot, less to run
 var step := 0.0          # metres that the body advances over a foot. 0: from the length of the legs
+var tip := .9            # how much the foot leans when it lifts, in radians: .9 for a foot with ankle, .2 or less for a block
 var lift := .16          # how high the foot goes, against the length of the leg
 var bob := .018          # up and down of the body
 var roll := 1.5          # degrees that the body leans to each side
@@ -93,7 +94,7 @@ func beast_pose(name: String, t: float) -> Dictionary:
 				var u := (p - duty) / (1.0 - duty)
 				var e := u * u * (3.0 - 2.0 * u)
 				to = Vector3(0, h * lift * sin(PI * u), s * (e - .5))
-				toe = sin(PI * u) * (1.0 - u) * .9
+				toe = sin(PI * u) * (1.0 - u) * tip
 		_reach(l, to, toe, q)
 	return q
 ## Where each bone is with those turns

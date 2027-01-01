@@ -73,6 +73,7 @@ Six mannequins to start from: `demo/animals.gd` (dog, horse, bird, lizard, beetl
 
 - `show(..., view: "joints")` bends every joint of the animal and says which ones open.
 - `show(..., clip: "walk")` from the side, and from above for lizards, insects and snakes.
+- `show(..., clip: "walk")` says that it sinks: the foot is long or a block. Lower `tip`, which is how much it leans when it lifts.
 - `show(..., clip: "hide")` and `"rest"`: elbows go into the ground if `sink` is too large.
 
 ## Limits
