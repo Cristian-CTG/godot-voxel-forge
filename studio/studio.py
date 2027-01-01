@@ -196,7 +196,7 @@ TOOLS = [
             "reference": {"type": "string"}, "points": {"type": "object", "description": "{\"hat corner\": [231, 143]}"},
             "axes": {"type": "object", "description": "{\"x\": [[x1, y1, x2, y2]], \"y\": [...], \"z\": [...]}"},
             "view": {"type": "string", "enum": ["front", "left", "right", "back", "top", "free"], "description": "Only for flat drawings seen straight"}}}},
-        "known": {"type": "object", "description": "{name: [x, y, z]} in metres, null for what is not known. A point in the middle of a symmetric thing has x = 0: [0, null, null]"},
+        "known": {"type": "object", "description": "{name: [x, y, z]} in metres, in the coordinates of YOUR piece (where that corner is in your model, or will be), null for what is not known. A point in the middle of a symmetric thing has x = 0: [0, null, null]"},
         "mirror": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}, "description": "Pairs that are the same on both sides: [[\"ear L\", \"ear R\"]]. With a single picture this is what gives the depth"},
         "fresh": {"type": "boolean", "description": "Forget the earlier marks of these pictures"}, "project": {"type": "string"}}}},
     {"name": "compare", "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
@@ -337,7 +337,7 @@ def solve(args, project):
         d.parent.mkdir(parents=True, exist_ok=True)
         d.write_text(json.dumps(keep), encoding="utf-8")
         refs.append({"path": str(p["path"]), "marks": p["points"], "found": found, "lines": cross})
-    lines.append(f"The marks fit within {s.typical:.1f} pixels" + (". Almost nothing checks them: a wrong mark would not show" if s.spare < 3 else ""))
+    lines.append(f"Half of the marks fit within {s.typical:.1f} pixels" + (". Almost nothing checks them: a wrong mark would not show" if s.spare < 3 else ""))
     if s.weak():
         lines.append("  NOT RELIABLE: no edges are marked, and another camera may fit these points just as well, even with small margins. Mark in 'axes' two edges of the thing for each of x, y and z, and repeat")
     if s.wrong:
@@ -411,7 +411,7 @@ class Server:
         note = HOME / "framing" / (key + ".json")
         past = json.loads(note.read_text()) if note.is_file() else {}
         if not past and not a.get("from"):
-            raise Trouble("The first time say from where the picture is seen: from: [turn, height], for example [-40, 20]")
+            raise Trouble("The first time say from where the picture is seen: from: [turn, height], for example [-40, 20]. If you changed zone, piece or only, it is a new comparison, and its number cannot be compared with the earlier ones")
         ask = {"op": "shots", "target": a["target"], "piece": a.get("piece"), "state": a.get("state"), "only": a.get("only")}
         full = Path(a["target"].replace("res://", "", 1)).expanduser()
         full = (full if full.is_absolute() else project / full).resolve()
@@ -476,7 +476,7 @@ class Server:
             more = total - past["total"]
             lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .6 else ". FURTHER: consider undoing it" if more < -.6 else ". Too little to say: look at the pairs"))
         q = end["camera"]
-        lines.append(f"Framing found: {q[0]:.0f} degrees to its left, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (f", outline {end['outline'] * 100:.0f} %" if end["outline"] is not None else "") + (". LOW: check in the picture that it is the same side; if not, call again with another from" if end["like"] < .6 else ""))
+        lines.append(f"Framing found: {abs(q[0]):.0f} degrees to its {'left' if q[0] >= 0 else 'right'}, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (f", outline {end['outline'] * 100:.0f} %" if end["outline"] is not None else "") + (". TOO DIFFERENT TO JUDGE DETAILS: either it is another side (call again with another from), or large parts are missing or out of place. Write the list of parts of the picture, one by one, and say which yours lacks; put them in place with camera and compare (guide: picture) and come back" if end["like"] < .6 else ""))
         if say["relight"]:
             lines.append(tell_light(end["light"], q[0]))
         lines += [f"  {i + 1}. around pixel {z['at']}: " + "; ".join(z["say"]) for i, z in enumerate(end["zones"])]
@@ -614,7 +614,7 @@ def main():
     p.add_argument("--tall", type=float, help="real height of the reference, in metres")
     p.add_argument("--wide", type=float, help="real width of the reference")
     p.add_argument("--figure", type=int, help="which figure of the reference, from the left")
-    p.add_argument("--crop", nargs=4, type=float, help="part of the reference: left top right bottom, 0 to 1")
+    p.add_argument("--crop", nargs=4, type=float, help="trace, and compare without camera: part of the reference: left top right bottom, 0 to 1. With camera and in critique use --zone, in pixels")
     p.add_argument("--limit", type=float, help="how much the background may change between neighbouring pixels (9)")
     p.add_argument("--times", nargs="+", type=float)
     p.add_argument("--out", default="sheet.png")

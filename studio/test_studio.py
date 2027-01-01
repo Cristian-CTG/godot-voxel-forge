@@ -153,6 +153,32 @@ class Studio(unittest.TestCase):
         r = self.ask("tools/call", {"name": name, "arguments": args})
         return r["content"][0]["text"], r["isError"]
 
+    def test_many_equal_names_do_not_hide_the_rest(self):
+        """Thirty boards with one name gave hundreds of warnings, and an agent stopped reading them."""
+        (self.dir / "rack.gd").write_text("""extends RefCounted
+const LIST := {"rack": {"states": ["new"], "parts": ["frame", "group"]}}
+static func make(_k: String, _s: String) -> Node3D:
+	var n := Node3D.new()
+	var g := Node3D.new()
+	g.name = "group"
+	n.add_child(g)
+	for i in 24:
+		var o := MeshInstance3D.new()
+		var b := BoxMesh.new()
+		b.size = Vector3(1.0 + i * .008, .1, .1)
+		o.mesh = b
+		o.name = "frame %d" % i
+		o.position = Vector3(0, .05 + i * .1, 0)
+		g.add_child(o)
+	return n
+""")
+        text, _ = self.call_tool("show", target="rack.gd", piece="rack")
+        many = re.search(r"(\d+) TO DECIDE", text)
+        self.assertTrue(many, text)
+        self.assertLess(int(many[1]), 12, text)
+        self.assertRegex(text, r"And \d+ more like this between the parts called 'frame'")
+        self.assertIn("'group' exists, but it only groups others", text)
+
     def test_reads_a_picture(self):
         text, bad = self.call_tool("trace", reference=self.picture(), tall=2.0)
         self.assertFalse(bad, text)
@@ -321,8 +347,8 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertIn("say from where", text)
         text, bad = self.call_tool("critique", **ask, **{"from": [-22, 28]})
         self.assertFalse(bad, text)
-        turn, up = map(int, re.search(r"Framing found: (-?\d+) degrees to its left, (-?\d+) from above", text).groups())
-        self.assertLess(abs(turn + 35), 5, text)
+        turn, up = map(int, re.search(r"Framing found: (\d+) degrees to its right, (-?\d+) from above", text).groups())
+        self.assertLess(abs(turn - 35), 5, text)
         self.assertLess(abs(up - 18), 5, text)
         side, high = map(int, re.search(r"from (\d+) degrees to the left of the camera and (\d+) up", text).groups())
         self.assertLess(abs(side - 40), 12, text)

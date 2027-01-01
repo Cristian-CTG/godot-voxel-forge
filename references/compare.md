@@ -25,6 +25,8 @@ The numbers that follow are with neutral light or with the light of its own scen
 
 ## The order
 
+First the large shapes, with [picture.md](picture.md). If it answers `TOO DIFFERENT TO JUDGE DETAILS`, go back there.
+
 1. **Same framing first.** If the two pictures are not taken from the same place, every difference lies. `critique` finds it. You only say from which side: you recognise it better, and it measures better.
 2. **One panel at a time.** Give each panel of a sheet with `zone`. Enlarged, more is seen than in the whole picture.
 3. **Squint.** The pair in four greys shows if the large lights and shadows are in place. Before colour, and before detail.

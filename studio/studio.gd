@@ -447,7 +447,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 	see.named = _named(see)
 	for w: String in ([] if see.parts.size() == 1 and see.parts[0][0] is MeshInstance3D and see.parts[0][0].skin else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
 		see.bad += 1
-		lines.append("FIX: the part '%s' is in the brief and not in the piece" % w)
+		lines.append("FIX: the part '%s' is in the brief and not in the piece. Names of the nodes with a mesh count, by their start%s" % [w, "; '%s' exists, but it only groups others" % w if (see.root as Node).find_children(w + "*", "Node3D", true, false).any(func(o: Node) -> bool: return not o is GeometryInstance3D) else ""])
 	if facts.get("mirror", false):
 		var ax := 2 if str(facts.mirror) == "z" else 0      # true: left and right are equal. "z": front and back
 		var c := (see.box as AABB).get_center()[ax]
@@ -558,6 +558,7 @@ func _relations(see: Dictionary, lines: Array) -> void:
 		else: out.append("%s not joined to the rest: %s" % [names, "%.1f cm between %s" % [near * 100.0, who] if near > near_is else "it comes close to %s without touching" % who.get_slice(" and ", 1)])
 	if small: out.append("Small parts that touch nothing: %s" % ", ".join(small.slice(0, 8)))
 	_hover(see, out)
+	var alike := {}      # by kind: thirty boards with one name give hundreds of pairs, and the warnings that matter get lost
 	if l.size() <= 60: for i in l.size():
 		var a: AABB = _centred(l[i])
 		if l.size() > 2 and not (l[i][0] as String).begins_with("unnamed"):
@@ -571,15 +572,19 @@ func _relations(see: Dictionary, lines: Array) -> void:
 			var b: AABB = l[j][1]
 			var same := (l[i][0] as String).rstrip("0123456789 ._LRlr") == (l[j][0] as String).rstrip("0123456789 ._LRlr") and not (l[i][0] as String).begins_with("unnamed")
 			if not same: continue
+			var pair: Array = alike.get_or_add((l[i][0] as String).rstrip("0123456789 ._LRlr"), [])
 			for ax in 3:
 				var d := absf(a.size[ax] - b.size[ax])
-				if d > .004 and d < maxf(a.size[ax], b.size[ax]) * .25: out.append("'%s' and '%s' are almost equal: %s %.1f and %.1f cm" % [l[i][0], l[j][0], ["wide", "tall", "deep"][ax], a.size[ax] * 100, b.size[ax] * 100])
+				if d > .004 and d < maxf(a.size[ax], b.size[ax]) * .25: pair.append("'%s' and '%s' are almost equal: %s %.1f and %.1f cm" % [l[i][0], l[j][0], ["wide", "tall", "deep"][ax], a.size[ax] * 100, b.size[ax] * 100])
 			var e := absf(a.position.y - b.position.y)
-			if e > .004 and e < big * .06: out.append("'%s' and '%s' are almost level: their undersides are at %.1f and %.1f cm" % [l[i][0], l[j][0], a.position.y * 100, b.position.y * 100])
+			if e > .004 and e < big * .06: pair.append("'%s' and '%s' are almost level: their undersides are at %.1f and %.1f cm" % [l[i][0], l[j][0], a.position.y * 100, b.position.y * 100])
 			for ax: int in [0, 2]:
 				var c: float = see.box.get_center()[ax]
 				var o := a.get_center()[ax] - c + b.get_center()[ax] - c
-				if signf(a.get_center()[ax] - c) != signf(b.get_center()[ax] - c) and absf(o) > .008 and absf(o) < minf(big * .08, absf(a.get_center()[ax] - c) * .3): out.append("'%s' and '%s' are almost mirrored: one is %.1f cm further from the centre in %s" % [l[i][0], l[j][0], absf(o) * 100, "x" if ax == 0 else "z"])
+				if signf(a.get_center()[ax] - c) != signf(b.get_center()[ax] - c) and absf(o) > .008 and absf(o) < minf(big * .08, absf(a.get_center()[ax] - c) * .3): pair.append("'%s' and '%s' are almost mirrored: one is %.1f cm further from the centre in %s" % [l[i][0], l[j][0], absf(o) * 100, "x" if ax == 0 else "z"])
+	for k: String in alike:
+		if alike[k].size() <= 3: out.append_array(alike[k])
+		else: out.append("%s. And %d more like this between the parts called '%s': if they are different on purpose, give them different names" % [alike[k][0], alike[k].size() - 1, k])
 	see.doubts = out.size()
 	if out:
 		lines.append("DECIDE: make each one exact, or clearly different:")
@@ -828,6 +833,7 @@ func _photo_parts(n: Node3D, see: Dictionary, one: Dictionary, lines: Array) -> 
 		var on := []
 		for j in mini(l.size(), 40): if j != i and _gap(b, l[j][1]) <= .004: on.append(_letter(j))
 		lines.append("  %s, %s: %.1f x %.1f x %.1f; %.1f; %s" % [_letter(i), l[i][0], b.size.x * 100, b.size.y * 100, b.size.z * 100, b.position.y * 100, " ".join(on) if on else "NOTHING"])
+	if l.size() > 40: lines.append("  And %d parts more that are not listed: look at them with only, by the start of their name" % (l.size() - 40))
 	if l.size() < 2: lines.append("  Only one part: name the nodes, or use f.part = \"name\" in the voxel kit")
 	_relations(see, lines)
 	return list

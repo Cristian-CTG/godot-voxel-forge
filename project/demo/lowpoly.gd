@@ -55,7 +55,7 @@ static func _box(n: Node3D, at: Vector3, size: Vector3, c: Color, glow := 0.0) -
 	_add(n, m, c, Transform3D(Basis(), at), glow)
 static func _add(n: Node3D, m: Mesh, c: Color, at := Transform3D(), glow := 0.0) -> void:
 	var k := StandardMaterial3D.new()
-	k.albedo_color = c.linear_to_srgb()
+	k.albedo_color = c.linear_to_srgb()      # the colours of this file are in linear light; those that trace gives go without this
 	k.roughness = .9
 	k.emission_enabled = glow > 0.0
 	k.emission = k.albedo_color

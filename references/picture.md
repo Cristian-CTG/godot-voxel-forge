@@ -1,12 +1,20 @@
 # Making a piece from a reference picture
 
+| Your picture | The way |
+|---|---|
+| Flat views (front, side, top) | [blueprint.md](blueprint.md), and then from step 4 |
+| One flat view | `trace`, build, `compare` with that view |
+| **3/4 or perspective, one or several** | List of parts, `camera` with marks, build, `compare` through that camera until nothing large is missing, and only then `critique` |
+
+Do not jump to `critique`: with parts missing or out of place, its number hardly moves and does not say why. In a test, two agents made the same tower from a 3/4 picture. The one that used `camera` and `compare` ended with 81, and the one that only used `critique`, with 66 and without a beam that was in plain sight.
+
 A model names what it sees in a picture very well, and measures it badly. So do not write proportions from memory of the picture: `trace` reads them, and `compare` says what is left to fix.
 
 ## 1. Choose or prepare the picture
 
 - Best: one flat view (front or side), whole, with a plain background of another colour. A front and a side together fix the three measures.
 - A 3/4 picture is good for recognizing the thing and for the final comparison (`view: "fit"`), not for reading measures: width and depth are mixed in it.
-- If the picture is a photo with things behind, cut it out first or use `crop`.
+- If there are other things in the picture, leave them out: `crop` in `trace` (from 0 to 1), `zone` in `compare` and `critique` (pixels: left, top, right, bottom). Use the same `zone` always: numbers of different zones are not comparable.
 - Get one **real** measure: a door is 2.0-2.1 m, a table 0.72-0.76, a seat 0.45, a worktop 0.90. Say that you assumed it.
 
 ## 2. Write what you see, before any number
@@ -15,28 +23,42 @@ Three lists. They become the brief (`parts`, `must`):
 
 1. **Seen**: parts, from large to small, and which one holds which.
 2. **Supposed**: what the picture hides (the back, the depth, the underside). Choose the simplest thing that would work in reality and say so to the user.
+   Go over the list again with `look`, zone by zone: what is missing here will be missing in the piece.
 3. **What makes it that thing**: 2 or 3 features without which nobody would recognize it. They matter more than any percentage.
 
 ## 3. Read the numbers
 
-`trace` with `reference` and `tall`. By hand: `python3 studio.py trace cart.png --tall 1.1 --out read.png`.
+`trace` with `reference` and `tall`. By hand: `python3 studio.py trace cart.png --tall 1.1 --project GAME --out read.png`.
 
 - **Look at the picture first**: the pink line must follow the figure. If it takes shadow, raise `limit`; if it eats the figure, lower it.
 - The outline from the ground up gives the breaks of the shape: each line is a stretch of nearly constant width. A break is usually a joint between parts.
 - The cyan grid is in metres: use it to place what is inside the outline (a drawer, a window), which the numbers do not say.
-- Colours carry the light of the picture. Take the most lit tone of each material and compare it afterwards in the studio.
+- Colours carry the light of the picture. Take the most lit tone of each material and compare it afterwards in the studio. The values it gives go as they are in `albedo_color`. Only colours stored in the vertices need `srgb_to_linear()` or `vertex_color_is_srgb`.
 
-## Several angles
+## A 3/4 picture, or several angles
 
-Do not compare them by eye, one by one. Solve them together with `camera`:
+Do not compare them by eye. Find the camera, and if there are several pictures, solve them together with `camera`:
 
 1. `look` at each picture, enlarged and with its grid of pixels, to read the corners.
 2. Give the same name to the same corner in every picture where it is seen.
 3. **Always mark edges in `axes`**: two for each of x, y and z. In our tests with invented cameras, marking edges gave no wrong camera in 48 cases; without edges, 6 of 48 were wrong.
-4. In `known`, one real measure: two or three corners whose place you decide.
+4. In `known`, two or three corners whose place you decide, **in the coordinates of your model**. If you mark the foot of a post, give the x, y and z where that post is in your code: with another origin, everything looks out of place and nothing warns you.
+   With a single picture, `mirror` gives the depth: pairs of corners that are the same on both sides.
 5. For a drawing seen flat, say `view`: `front`, `left`, `back`, `right` or `top`.
 6. Read the answer. `NOT RELIABLE` means more edges are needed. `LOOK AGAIN` names the mark that disagrees. A large margin means that no picture shows that number: decide it and write it down as supposed.
 7. `compare` with `references`: the model is seen through each of those cameras, with what is missing, what is left over and the colour of each part.
+
+By hand, `camera` reads a file: `python3 studio.py camera marks.json --project GAME --out cameras.png`
+
+```json
+{"pictures": [{"reference": "cart.png",
+   "points": {"wheel front L": [212, 480], "wheel front R": [388, 455], "handle": [90, 210], "box top L": [240, 300], "box top R": [410, 282], "foot": [300, 498]},
+   "axes": {"x": [[388, 455, 212, 480], [410, 282, 240, 300]], "y": [[240, 402, 240, 300], [410, 380, 410, 282]], "z": [[90, 260, 212, 300], [130, 420, 250, 470]]}}],
+ "known": {"foot": [0, 0, 0.4], "box top L": [0.3, 0.8, 0.4], "handle": [0, null, null]},
+ "mirror": [["wheel front L", "wheel front R"], ["box top L", "box top R"]]}
+```
+
+Each edge goes from its smaller to its larger coordinate: x grows to the left of the thing, y up, z to its front.
 
 Pictures of the same thing made by an AI often do not agree with each other. Then the front one rules, and the others only tell what there is behind.
 

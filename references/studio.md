@@ -54,6 +54,7 @@ It runs the code of the project it is given, like Godot does. Use it with projec
 ## Limits
 
 - Tested on Linux with KWin and an NVIDIA card. Xvfb, Windows and macOS have not been tested.
+- `parts` names count on the nodes that have a mesh, not on those that group them.
 - `FIX` is a certain error. `DECIDE` is a suspicion with measures: it may be right, as in a lantern that hangs. Contact is judged with 3 mm per metre of piece.
 - The front is +Z; `left` is the left side of the piece itself, +X.
 - `focus`, rulers and marks are for looking, not for precise measuring: use the numbers of the report.
