@@ -2083,18 +2083,25 @@ static func _moved(ref: PackedByteArray, alb: PackedByteArray, w: int, h: int, z
 	a /= area
 	b /= mine.size()
 	var now := 0
-	for p in mine: if z.has_point(Vector2i(p)) and ref[int(p.y) * w + int(p.x)]: now += 1
-	var best := [Vector2.ZERO, 1.0, 0.0, 100.0 * now / (area + mine.size() - now)]
-	var near := [a - b, sqrt(area / float(mine.size()))]
+	var here := 0      # only what falls in the zone counts: with a piece that goes on outside of it, the rest would push
+	for p in mine: if z.has_point(Vector2i(p)):
+		here += 1
+		if ref[int(p.y) * w + int(p.x)]: now += 1
+	var cut := here < mine.size() * .97
+	var best := [Vector2.ZERO, 1.0, 0.0, 100.0 * now / maxi(1, area + here - now)]
+	var near := [Vector2.ZERO, 1.0] if cut else [a - b, sqrt(area / float(mine.size()))]
 	for step: float in [6.0, 3.0]:
 		var from := near.duplicate()
-		for s: float in [from[1] * .94, from[1], from[1] * 1.06] if step > 4 else [from[1] * .97, from[1], from[1] * 1.03]: for j in range(-2, 3): for i in range(-2, 3):
+		for s: float in [1.0] if cut else [from[1] * .94, from[1], from[1] * 1.06] if step > 4 else [from[1] * .97, from[1], from[1] * 1.03]: for j in range(-2, 3): for i in range(-2, 3):
 			var d: Vector2 = from[0] + Vector2(i, j) * step * h / 400.0
 			var both := 0
+			var inside := 0
 			for p in mine:
 				var q := Vector2i((p - b) * s + b + d)
-				if z.has_point(q) and ref[q.y * w + q.x]: both += 1
-			var t := 100.0 * both * s * s / (area + mine.size() * s * s - both * s * s)
+				if z.has_point(q):
+					inside += 1
+					if ref[q.y * w + q.x]: both += 1
+			var t := 100.0 * both * s * s / (area + inside * s * s - both * s * s)
 			if t > best[2]:
 				best = [d, s, t, best[3]]
 				near = [d, s]

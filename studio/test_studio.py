@@ -225,6 +225,31 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("look", pictures=["view0.png", "view1.png"], zone=[100, 50, 220, 200])
         self.assertFalse(bad, text)
 
+    def test_zone_does_not_move_the_piece(self):
+        """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
+        import studio
+        kit = HERE.parent / "project"
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        (self.dir / "voxel_forge/rig.gd").write_text((kit / "voxel_forge/rig.gd").read_text())
+        (self.dir / "same.gd").write_text((kit / "demo/robot.gd").read_text())
+        m = cameras.looking(35, 24)
+        cam = (m, 420.0, 0.0, -.47, .1)
+        s = studio.Studio(self.dir)
+        try:
+            got = s.ask({"op": "shots", "target": "res://same.gd", "piece": "robot", "state": "parts", "cams": [cameras.save(cam, (480, 560))], "size": [480, 560], "into": str(self.dir / "same")})
+            self.assertTrue(got["ok"], got)
+        finally:
+            s.stop()
+        at = lambda p: [q + n / 2 for q, n in zip(cameras.look_pixel(cam, p), (480, 560))]
+        box = {f"{a}{b}{c}": [(-.3, .3)[a], b * .9, (-.3, .3)[c]] for a in (0, 1) for b in (0, 1) for c in (0, 1)}
+        axes = {ax: [[*at(box[a]), *at(box[b])] for a, b in pairs] for ax, pairs in (("x", (("001", "101"), ("011", "111"))), ("y", (("001", "011"), ("101", "111"))), ("z", (("100", "101"), ("110", "111"))))}
+        text, bad = self.call_tool("camera", pictures=[{"reference": "same0.png", "points": {n: at(p) for n, p in box.items()}, "axes": axes}], known={n: box[n] for n in ("001", "111", "100")}, fresh=True)
+        self.assertFalse(bad, text)
+        for zone in (None, [120, 20, 360, 250]):
+            text, bad = self.call_tool("compare", target="same.gd", piece="robot", state="parts", reference="same0.png", **({"zone": zone} if zone else {}))
+            self.assertNotIn("was moved", text)
+            self.assertGreaterEqual(int(re.search(r"outline (\d+) %", text)[1]), 90, text)
+
     def test_bad_camera_is_refused(self):
         """An agent invented the place of every corner and marked the slope of a roof as level: it compared for 8 rounds through a camera that was wrong."""
         m = cameras.looking(35, 24)
