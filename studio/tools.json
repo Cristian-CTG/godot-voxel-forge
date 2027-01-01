@@ -713,7 +713,7 @@
    "properties": {
     "target": {
      "type": "string",
-     "description": "A piece .json, or a library .gd made with cubes.gd"
+     "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"
     },
     "piece": {
      "type": "string"

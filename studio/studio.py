@@ -247,7 +247,7 @@ TOOLS = [
         "loose": {"type": "boolean", "description": "One mesh for each part, instead of one for all"}, "scale": {"type": "number", "description": "Units of the game in a metre (1)"}, "texel": {"type": "integer", "description": "Pixels for each cube in the drawing", "minimum": 1, "maximum": 16},
         "save": {"type": "string", "description": "Where, ending in .glb"}, "project": {"type": "string"}}}},
     {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
-        "target": {"type": "string", "description": "A piece .json, or a library .gd made with cubes.gd"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
+        "target": {"type": "string", "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
         "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
@@ -608,7 +608,7 @@ class Server:
 
     def neutral(self, a, root, full, d):
         """(the piece in the file of forge, what went wrong). Godot only reads what is written for it"""
-        if full.suffix == ".json":
+        if full.suffix in (".json", ".glb"):
             return full, None
         source = d / "piece.json"
         target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
@@ -644,7 +644,7 @@ class Server:
         fix = what["report"]["fix"]
         return "\n".join([f"Saved: {out} ({out.stat().st_size / 1e6:.1f} MB). One file with everything inside: give it to the person, it opens in any browser",
                           "There: turn it, play its clips, spread its parts, and touch a fault to go to it",
-                          *([f"{len(fix)} TO FIX:"] + [f"  {f['text']}" for f in fix] if fix else ["No fault of those that are measured"]),
+                          *([f"{len(fix)} TO FIX:"] + [f"  {f['text']}" for f in fix] if fix else ["Its faults were not measured: it is not made of cubes"] if what["report"].get("unmeasured") else ["No fault of those that are measured"]),
                           *([f"While it is being made: python3 {HERE / 'view.py'} {full} opens it and shows each change as soon as the file is saved"] if full.suffix == ".json" else [])]), None, True
 
     def export(self, a):

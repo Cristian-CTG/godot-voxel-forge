@@ -52,3 +52,5 @@ view(target: "piece.json", reference: "sheet.jpg")        # one .html with every
 ```
 
 Drag turns, the wheel gets near, the right button moves. Touch a part to know its name and its size. Touch a fault, and it goes there and takes away what covers it. If the file has an error, it says so and keeps the version before.
+
+It also opens any `.glb` with one material, made in Blender or elsewhere, with its skin, clips and expressions. There it measures no faults.

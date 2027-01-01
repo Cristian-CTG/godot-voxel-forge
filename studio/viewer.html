@@ -87,13 +87,13 @@ const flat = (r, n, f) => new Float32Array([1 / r, 0, 0, 0, 0, 1 / r, 0, 0, 0, 0
 
 // --- programs
 const VS = `#version 300 es
-layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv;
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in vec3 dim;
 uniform mat4 see, sun, body; uniform vec3 aside;
-out vec3 at, no; out vec2 st; out vec4 sh;
-void main() { vec4 w = body * vec4(p, 1.) + vec4(aside, 0.); at = w.xyz; no = mat3(body) * n; st = uv; sh = sun * vec4(w.xyz + normalize(no) * .004 * SIZE, 1.); gl_Position = see * w; }`;
+out vec3 at, no, dm; out vec2 st; out vec4 sh;
+void main() { vec4 w = body * vec4(p, 1.) + vec4(aside, 0.); at = w.xyz; no = mat3(body) * n; st = uv; dm = dim; sh = sun * vec4(w.xyz + normalize(no) * .004 * SIZE, 1.); gl_Position = see * w; }`;
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
-in vec3 at, no; in vec2 st; in vec4 sh; out vec4 ink;
+in vec3 at, no, dm; in vec2 st; in vec4 sh; out vec4 ink;
 uniform sampler2D paint, glow; uniform sampler2DShadow shade; uniform vec3 to, tint; uniform int mode; uniform float chosen;
 float open() { vec3 q = sh.xyz / sh.w * .5 + .5; if (any(greaterThan(abs(q - .5), vec3(.5)))) return 1.; float s = 0.; for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += texture(shade, vec3(q.xy + vec2(i, j) / 2048., q.z - .0006)); return s / 9.; }
 void main() {
@@ -101,7 +101,7 @@ void main() {
   vec3 n = normalize(no), c = texture(paint, st).rgb, e = texture(glow, st).rgb;
   if (mode == 1 || mode == 3) { c = vec3(.48, .46, .43); e = vec3(0.); }
   if (mode == 2) { c = tint; e = vec3(0.); }
-  float l = max(0., dot(n, to)); l *= l > 0. ? open() : 0.;
+  c *= dm; float l = max(0., dot(n, to)); l *= l > 0. ? open() : 0.;
   vec3 v = c * (.40 + .15 * n.y + .95 * l) + e * 1.6;
   v = mix(v, vec3(.94, .62, .12), chosen * .35);
   ink = vec4(pow(min(v, 1.), vec3(1. / 2.2)), 1.);
@@ -129,27 +129,37 @@ const state = { yaw: 30, up: 14, far: 3, at: [0, 0, 0], mode: "colour", clip: ""
 async function load(data) {
   const raw = Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0)), v = new DataView(raw.buffer), n = v.getUint32(12, true);
   const j = JSON.parse(new TextDecoder().decode(raw.subarray(20, 20 + n))), from = 28 + n;
-  const KIND = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array }, MANY = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-  const read = (i) => { const a = j.accessors[i], b = j.bufferViews[a.bufferView], A = KIND[a.componentType], len = a.count * MANY[a.type]; return new A(raw.buffer.slice(from + b.byteOffset, from + b.byteOffset + len * A.BYTES_PER_ELEMENT)); };
-  const pics = await Promise.all(j.images.map((m) => { const b = j.bufferViews[m.bufferView]; return createImageBitmap(new Blob([raw.subarray(from + b.byteOffset, from + b.byteOffset + b.byteLength)], { type: m.mimeType }), { colorSpaceConversion: "none", premultiplyAlpha: "none" }); }));
+  const KIND = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array, 5121: Uint8Array }, MANY = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+  const cut = (view, more, A, len) => { const at = from + (j.bufferViews[view].byteOffset || 0) + (more || 0); return new A(raw.buffer.slice(at, at + len * A.BYTES_PER_ELEMENT)); };
+  const read = (i) => {
+    const a = j.accessors[i], A = KIND[a.componentType], w = MANY[a.type], s = a.sparse, out = a.bufferView === undefined ? new A(a.count * w) : cut(a.bufferView, a.byteOffset, A, a.count * w);
+    if (s) { const k = cut(s.indices.bufferView, s.indices.byteOffset, KIND[s.indices.componentType], s.count), d = cut(s.values.bufferView, s.values.byteOffset, A, s.count * w); k.forEach((p, q) => out.set(d.subarray(q * w, q * w + w), p * w)); }
+    return out;
+  };
+  const share = (i) => { const a = read(i), k = { 5121: 255, 5123: 65535 }[j.accessors[i].componentType]; return k ? Float32Array.from(a, (v) => v / k) : a; };
+  const look = (j.materials || [{}])[0], pic = (t) => t && j.images[j.textures[t.index].source], order = [pic((look.pbrMetallicRoughness || {}).baseColorTexture), pic(look.emissiveTexture)];
+  const pics = await Promise.all(order.map((m) => { if (!m) return null; const b = j.bufferViews[m.bufferView]; return createImageBitmap(new Blob([raw.subarray(from + b.byteOffset, from + b.byteOffset + b.byteLength)], { type: m.mimeType }), { colorSpaceConversion: "none", premultiplyAlpha: "none" }); }));
   const up = j.nodes.map(() => -1); j.nodes.forEach((o, i) => (o.children || []).forEach((c) => (up[c] = i)));
   const skin = j.skins && j.skins[0], meshes = [];
   for (const o of j.nodes) {
     if (o.mesh === undefined) continue;
-    const m = j.meshes[o.mesh], q = m.primitives[0], at = read(q.attributes.POSITION), ix = read(q.indices), bone = skin ? read(q.attributes.JOINTS_0)[0] : -1;
+    const m = j.meshes[o.mesh], q = m.primitives[0], at = read(q.attributes.POSITION), ix = read(q.indices), joints = skin && q.attributes.JOINTS_0 !== undefined ? read(q.attributes.JOINTS_0) : null, weights = joints ? share(q.attributes.WEIGHTS_0) : null, n = at.length / 3;
+    // one bone for the entire part, or a skin that bends
+    const whole = joints && joints.every((b, i) => b === joints[i % 4] || !weights[i]) && weights.every((w, i) => w === weights[i % 4] && (w === 0 || w === 1)), bone = whole ? joints[[0, 1, 2, 3].find((i) => weights[i])] : -1;
+    const shade = new Float32Array(n * 3).fill(1); if (q.attributes.COLOR_0 !== undefined) { const c = share(q.attributes.COLOR_0), w = c.length / n; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) shade[i * 3 + k] = c[i * w + k]; }
     const names = (m.extras && m.extras.targetNames) || [], shapes = Object.fromEntries((q.targets || []).map((t, i) => [names[i], read(t.POSITION)]));
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < at.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], at[i]); hi[k] = Math.max(hi[k], at[i]); }
-    const lines = []; if (!q.targets) for (let b = 0; b < at.length / 3; b += 4) lines.push(b, b + 1, b + 1, b + 2, b + 2, b + 3, b + 3, b);
-    meshes.push({ name: o.name, at, now: at.slice(), no: read(q.attributes.NORMAL), uv: read(q.attributes.TEXCOORD_0), ix, lines: new Uint32Array(lines), bone, shapes, lo, hi, mid: mul(add(lo, hi), .5) });
+    const lines = []; if (joints && !whole) for (let b = 0; b < ix.length; b += 3) lines.push(ix[b], ix[b + 1], ix[b + 1], ix[b + 2], ix[b + 2], ix[b]); else if (!q.targets) for (let b = 0; b < at.length / 3; b += 4) lines.push(b, b + 1, b + 1, b + 2, b + 2, b + 3, b + 3, b);
+    meshes.push({ name: o.name, at, now: at.slice(), no: read(q.attributes.NORMAL), shade, skin: joints && !whole ? { joints, weights, at: at.slice(), no: new Float32Array(at.length) } : null, uv: read(q.attributes.TEXCOORD_0), ix, lines: new Uint32Array(lines), bone, shapes, lo, hi, mid: mul(add(lo, hi), .5) });
   }
-  const clips = Object.fromEntries((j.animations || []).map((a) => [a.name, a.channels.map((c) => { const s = a.samplers[c.sampler]; return { node: c.target.node, turn: c.target.path === "rotation", times: read(s.input), keys: read(s.output) }; })]));
+  const clips = Object.fromEntries((j.animations || []).map((a) => [a.name, a.channels.filter((c) => c.target.path === "rotation" || c.target.path === "translation").map((c) => { const s = a.samplers[c.sampler]; return { node: c.target.node, turn: c.target.path === "rotation", times: read(s.input), keys: read(s.output) }; })]));
   const all = meshes.map((m) => [m.lo, m.hi]), lo = [0, 1, 2].map((k) => Math.min(...all.map((b) => b[0][k]))), hi = [0, 1, 2].map((k) => Math.max(...all.map((b) => b[1][k])));
-  return { nodes: j.nodes, up, joints: skin ? skin.joints : [], meshes, clips, pics, lo, hi, tall: Math.max(hi[1] - lo[1], .01), big: Math.hypot(...sub(hi, lo)), data, tris: meshes.reduce((s, m) => s + m.ix.length / 3, 0) };
+  return { nodes: j.nodes, up, joints: skin ? skin.joints : [], inverse: skin && skin.inverseBindMatrices !== undefined ? read(skin.inverseBindMatrices) : null, meshes, clips, pics, lo, hi, tall: Math.max(hi[1] - lo[1], .01), big: Math.hypot(...sub(hi, lo)), data, tris: meshes.reduce((s, m) => s + m.ix.length / 3, 0) };
 }
 function toCard(p) {
   for (const m of p.meshes) {
     m.vao = gl.createVertexArray(); gl.bindVertexArray(m.vao);
-    m.buffers = [m.now, m.no, m.uv].map((d, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, i ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, i < 2 ? 3 : 2, gl.FLOAT, false, 0, 0); return b; });
+    m.buffers = [m.now, m.no, m.uv, m.shade].map((d, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, i > 1 ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, i === 2 ? 2 : 3, gl.FLOAT, false, 0, 0); return b; });
     m.all = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.all); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(m.ix), gl.STATIC_DRAW);
     m.edges = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.edges); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.lines, gl.STATIC_DRAW);
   }
@@ -173,7 +183,9 @@ function pose() {
   }
   const world = [], rest = [], get = (i, l, f) => l[i] || (l[i] = piece.up[i] < 0 ? f(i) : mm(get(piece.up[i], l, f), f(i)));
   for (const m of piece.meshes) {
+    if (m.skin) piece.bent = piece.joints.map((b, i) => mm(get(b, world, (k) => place(turn[k], at[k])), piece.inverse.subarray(i * 16, i * 16 + 16)));
     if (m.bone < 0) { m.body = place([0, 0, 0, 1], [0, 0, 0]); continue; }
+    if (piece.inverse) { m.body = mm(get(piece.joints[m.bone], world, (k) => place(turn[k], at[k])), piece.inverse.subarray(m.bone * 16, m.bone * 16 + 16)); continue; }
     const b = piece.joints[m.bone], now = get(b, world, (i) => place(turn[i], at[i])), was = get(b, rest, (i) => place([0, 0, 0, 1], piece.nodes[i].translation || [0, 0, 0]));
     m.body = mm(now, place([0, 0, 0, 1], [-was[12], -was[13], -was[14]]));
   }
@@ -187,6 +199,21 @@ function faces(dt) {
     if (!moved && m.done) continue; m.done = true; m.now.set(m.at);
     for (const k of names) if (state.mix[k]) for (let i = 0; i < m.now.length; i++) m.now[i] += m.shapes[k][i] * state.mix[k];
     gl.bindBuffer(gl.ARRAY_BUFFER, m.buffers[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.now);
+  }
+}
+/** A skin that bends: each point goes with its bones */
+function skins() {
+  for (const m of piece.meshes) {
+    if (!m.skin) continue;
+    const { joints, weights, at, no } = m.skin, p = m.now, n = m.no;
+    for (let i = 0, k = 0; k < p.length; i += 4, k += 3) {
+      let x = 0, y = 0, z = 0, a = 0, b = 0, c = 0;
+      for (let q = i; q < i + 4; q++) { const w = weights[q]; if (!w) continue; const t = piece.bent[joints[q]], X = p[k], Y = p[k + 1], Z = p[k + 2], A = n[k], B = n[k + 1], C = n[k + 2];
+        x += w * (t[0] * X + t[4] * Y + t[8] * Z + t[12]); y += w * (t[1] * X + t[5] * Y + t[9] * Z + t[13]); z += w * (t[2] * X + t[6] * Y + t[10] * Z + t[14]);
+        a += w * (t[0] * A + t[4] * B + t[8] * C); b += w * (t[1] * A + t[5] * B + t[9] * C); c += w * (t[2] * A + t[6] * B + t[10] * C); }
+      at[k] = x; at[k + 1] = y; at[k + 2] = z; no[k] = a; no[k + 1] = b; no[k + 2] = c;
+    }
+    [at, no].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, m.buffers[i]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d); });
   }
 }
 const tint = (i) => { const h = i * 137.508 % 360, f = (n) => { const k = (n + h / 30) % 12; return .5 - .28 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)].map((v) => v ** 2.2); };
@@ -222,7 +249,7 @@ function panels() {
   $("tFaults").textContent = T.faults + (fix.length ? ` (${fix.length})` : "");
   const box = $("faults"); box.replaceChildren();
   fix.forEach((f, i) => { const b = document.createElement("button"); b.textContent = told(f.text); b.setAttribute("aria-pressed", String(i === state.fault)); b.onclick = () => goto(i); box.append(b); });
-  if (!fix.length) { const o = document.createElement("p"); o.className = "ok"; o.style.margin = 0; o.textContent = T.fine; box.append(o); }
+  if (!fix.length && !r.unmeasured) { const o = document.createElement("p"); o.className = "ok"; o.style.margin = 0; o.textContent = T.fine; box.append(o); }
   for (const n of r.notes || []) { const o = document.createElement("p"); o.className = "note"; o.style.margin = "6px 0 0"; o.textContent = told(n); box.append(o); }
   $("tParts").textContent = T.list; const list = $("parts"); list.replaceChildren();
   p.meshes.forEach((m, i) => {
@@ -247,7 +274,7 @@ function goto(i) {
   [...$("faults").querySelectorAll("button")].forEach((b, k) => b.setAttribute("aria-pressed", String(k === state.fault))); dirty = true;
 }
 /** The reports come in English: the same, in the language of who looks */
-const SAID = [[/^two faces flicker, (\d+) cm2 at .*?: '(.+)' and '(.+)'\..*/, "Dos caras parpadean, $1 cm²: «$2» y «$3». Deja 4 mm entre ellas o entierra una."], [/^nothing holds (\d+) cubes of '(.+)', around .*/, "Nada sujeta $1 cubos de «$2»."], [/^the (.+) turns around a place that is empty.*/, "Articulación $1: gira en un sitio vacío. Ponla en el centro del volumen, o rellénalo."], [/^the (.+) opens when it bends: (\d+) %.*/, "Articulación $1: se abre al doblarse y queda vacío el $2 %. Termina las dos partes en una bola alrededor."], [/^'(.+)' sinks ([\d.]+) cm into the ground at ([\d.]+) s/, "«$1» se hunde $2 cm en el suelo a los $3 s."], [/^its lowest point is at (-?[\d.]+) cm from the ground/, "Su punto más bajo está a $1 cm del suelo."], [/^two parts are called '(.+)'.*/, "Dos partes se llaman «$1»."]];
+const SAID = [[/^two faces flicker, (\d+) cm2 at .*?: '(.+)' and '(.+)'\..*/, "Dos caras parpadean, $1 cm²: «$2» y «$3». Deja 4 mm entre ellas o entierra una."], [/^nothing holds (\d+) cubes of '(.+)', around .*/, "Nada sujeta $1 cubos de «$2»."], [/^the (.+) turns around a place that is empty.*/, "Articulación $1: gira en un sitio vacío. Ponla en el centro del volumen, o rellénalo."], [/^the (.+) opens when it bends: (\d+) %.*/, "Articulación $1: se abre al doblarse y queda vacío el $2 %. Termina las dos partes en una bola alrededor."], [/^'(.+)' sinks ([\d.]+) cm into the ground at ([\d.]+) s/, "«$1» se hunde $2 cm en el suelo a los $3 s."], [/^Made without cubes.*/, "No es una pieza de cubos: aquí no se miden sus fallos."], [/^its lowest point is at (-?[\d.]+) cm from the ground/, "Su punto más bajo está a $1 cm del suelo."], [/^two parts are called '(.+)'.*/, "Dos partes se llaman «$1»."]];
 const JOINT = { elbow: "codo", knee: "rodilla", "shoulder, forward": "hombro, adelante", "shoulder, to the side": "hombro, al lado", hip: "cadera", neck: "cuello", Left: "izquierdo", Right: "derecho" };
 function told(t) { if (!ES) return t; for (const [k, v] of SAID) if (k.test(t)) { let o = t.replace(k, v); if (o.startsWith("Art")) for (const [a, b] of Object.entries(JOINT)) o = o.replace(a, b); return o; } return t; }
 const SIDES = { front: [0, 0], left: [90, 0], back: [180, 0], top: [0, 89], iso: [30, 14] };
@@ -259,7 +286,7 @@ const press = (box, k) => [...box.children].forEach((b) => b.setAttribute("aria-
 /** The parts that a line crosses, from near to far: [how far, which] */
 function along(e, d) {
   const out = [];
-  piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; let best = 1e9; const p = (c) => add(mp(m.body, m.now.subarray(c * 3, c * 3 + 3)).slice(0, 3), m.aside); for (let t = 0; t < m.ix.length; t += 3) { const a = p(m.ix[t]), g = sub(p(m.ix[t + 1]), a), h = sub(p(m.ix[t + 2]), a), q = cross(d, h), det = dot(g, q); if (det < 1e-12) continue; const s = sub(e, a), v = dot(s, q) / det; if (v < 0 || v > 1) continue; const c = cross(s, g), w = dot(d, c) / det; if (w < 0 || v + w > 1) continue; const far = dot(h, c) / det; if (far > 0) best = Math.min(best, far); } if (best < 1e9) out.push([best, i]); });
+  piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; let best = 1e9; const p = (c) => add(mp(m.body, (m.skin ? m.skin.at : m.now).subarray(c * 3, c * 3 + 3)).slice(0, 3), m.aside); for (let t = 0; t < m.ix.length; t += 3) { const a = p(m.ix[t]), g = sub(p(m.ix[t + 1]), a), h = sub(p(m.ix[t + 2]), a), q = cross(d, h), det = dot(g, q); if (det < 1e-12) continue; const s = sub(e, a), v = dot(s, q) / det; if (v < 0 || v > 1) continue; const c = cross(s, g), w = dot(d, c) / det; if (w < 0 || v + w > 1) continue; const far = dot(h, c) / det; if (far > 0) best = Math.min(best, far); } if (best < 1e9) out.push([best, i]); });
   return out.sort((a, b) => a[0] - b[0]);
 }
 /** Which part is under that point of the window */
@@ -274,7 +301,7 @@ function tick(now) {
   if (piece) {
     if (state.playing) { const l = long(state.clip); state.t = l ? (state.t + dt * +$("speed").value) % l : 0; shownTime(); dirty = true; }
     if (Object.entries(state.mix).some(([k, v]) => v !== (k === state.look ? 1 : 0))) dirty = true;
-    if (dirty) { dirty = false; pose(); faces(dt); frame(); if (Object.entries(state.mix).some(([k, v]) => v !== (k === state.look ? 1 : 0))) dirty = true; }
+    if (dirty) { dirty = false; pose(); faces(dt); skins(); frame(); if (Object.entries(state.mix).some(([k, v]) => v !== (k === state.look ? 1 : 0))) dirty = true; }
   }
   requestAnimationFrame(tick);
 }
@@ -289,7 +316,7 @@ async function main() {
   const g = program(VS.replace("SIZE", "0."), `#version 300 es\nprecision lowp float; void main() {}`), map = gl.createTexture(), into = gl.createFramebuffer(); shadow = { g, map, into };
   gl.bindTexture(gl.TEXTURE_2D, map); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048); for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.bindFramebuffer(gl.FRAMEBUFFER, into); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, map, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  groundMesh = gl.createVertexArray(); gl.bindVertexArray(groundMesh); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, -1, 1, 0, 1, 1, 0, -1, -1, 0, -1, -1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.vertexAttrib3f(1, 0, 1, 0);
+  groundMesh = gl.createVertexArray(); gl.bindVertexArray(groundMesh); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, -1, 1, 0, 1, 1, 0, -1, -1, 0, -1, -1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.vertexAttrib3f(1, 0, 1, 0); gl.vertexAttrib3f(3, 1, 1, 1);
   $("tClip").textContent = T.clip; $("tSpeed").textContent = T.speed; $("tLook").textContent = T.look; $("tApart").textContent = T.apart; $("ref").textContent = T.ref; $("time").setAttribute("aria-label", T.clip); canvas.setAttribute("aria-label", T.hint);
   group($("modes"), ["colour", "clay", "parts", "wire"], (k, b) => { state.mode = k; press(b, k); dirty = true; }); press($("modes"), "colour"); group($("sides"), Object.keys(SIDES), view);
   $("play").onclick = () => { state.playing = !state.playing; shownTime(); }; $("clip").onchange = (e) => setClip(e.target.value); $("time").oninput = (e) => { state.playing = false; state.t = +e.target.value; shownTime(); dirty = true; };

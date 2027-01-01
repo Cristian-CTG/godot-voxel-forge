@@ -1,7 +1,8 @@
 """A piece in the browser, without any engine: turn it, play it, spread its parts, and go to each fault.
 
 python3 studio/view.py piece.json                  opens it, and shows every change as soon as the file is saved
-python3 studio/view.py piece.json --html out.html  one file with everything inside, to send or to keep"""
+python3 studio/view.py piece.json --html out.html  one file with everything inside, to send or to keep
+Also any .glb with one material, with its skin, clips and expressions"""
 import argparse
 import base64
 import http.server
@@ -21,10 +22,17 @@ KINDS = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp"}
 
 def data(piece, picture=None, name=None):
     """What the page needs: the piece with its parts loose, and what is wrong with it"""
+    if Path(piece).suffix.lower() == ".glb":      # made elsewhere: it is seen and played, but only cubes can be checked
+        out = {"name": name or Path(piece).stem, "glb": base64.b64encode(Path(piece).read_bytes()).decode(), "report": {"fix": [], "notes": ["Made without cubes: its faults are not measured here"], "unmeasured": True}}
+        return picture_of(out, picture)
     with tempfile.TemporaryDirectory() as d:
         glb = Path(d) / "piece.glb"
         forge.run(forge.tool("forge"), "export", piece, glb, "--loose", "--most", 100000000, "--side", 8192)
         out = {"name": name or Path(piece).stem, "glb": base64.b64encode(glb.read_bytes()).decode(), "report": forge.run(forge.tool("forge"), "check", piece)}
+    return picture_of(out, picture)
+
+
+def picture_of(out, picture):
     if picture:
         p = Path(picture)
         if p.suffix.lower() not in KINDS:
