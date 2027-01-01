@@ -1901,7 +1901,15 @@ func _match_one(q: Dictionary, ask: Dictionary, see: Dictionary, list: Array, li
 	var nor := (await _through(q.cam, big, "normal", see)).get_region(cut)
 	var real := await _through(q.cam, big, "real", see)
 	var under := Image.create_empty(cut.size.x, cut.size.y, false, Image.FORMAT_RGBA8)
-	under.fill(whole.get_pixel(2, 2))
+	var tone := whole.get_pixel(2, 2)
+	if f.ok:      # the usual colour of the background: in the corner there can be another thing
+		var d: PackedByteArray = f.image.get_data()
+		for c in 3:
+			var l := PackedByteArray()
+			for i in range(0, f.w * f.h, 5): if not f.mask[i]: l.append(d[i * 4 + c])
+			l.sort()
+			if l: tone[c] = l[l.size() / 2] / 255.0
+	under.fill(tone)
 	under.blend_rect(real, cut, Vector2i.ZERO)
 	under.convert(Image.FORMAT_RGB8)
 	var over: Image = whole.get_region(zone)

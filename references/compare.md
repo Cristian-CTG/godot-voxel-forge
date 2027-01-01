@@ -19,6 +19,8 @@ The numbers that follow are with neutral light or with the light of its own scen
 
 **Do not compare numbers of different pieces or pictures.** The same person gave 8.5 to the head with 74.8 and 7 to the character with 77.8. In each piece, the better version always had the higher number.
 
+**These numbers are not a guarantee.** They rank versions of one piece; they do not say that it is good.
+
 **Differences under 1 point decide nothing.** Look at the pairs. Planted faults on the matte character: without the orange of eyes and buckles, -1.6; blue coat, -0.6; without blush on the cheeks, -0.2, which is not seen in the number.
 
 **Before trusting a change in the tool, try it on pieces of two styles.** With only a glowing piece it seemed fine, and on a matte one it lost the dark clothes and did not see that the eyes had no colour.

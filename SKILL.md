@@ -59,6 +59,7 @@ In the game, build voxel pieces between `Forge.open_shelf()` and `Forge.close_sh
 
 ## Rules
 
+- **Copying a picture depends on the model that reads this.** In our tests a medium model made a faithful piece from a 3/4 picture, and a small one did not in 5 attempts. If after three corrections the outline stays under 85 %, or parts of your list are missing, stop: show the user both pictures, say what is different, and propose flat views or a more capable model. Never present it as faithful.
 - Never say a piece is done without having looked at its last picture and without its OK.
 - **One style per scene**, people included: same cube size or same level of detail, same wear, same palette.
 - Give names to the nodes: the reports use them.

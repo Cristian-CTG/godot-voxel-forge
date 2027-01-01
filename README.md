@@ -120,6 +120,22 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint` and `critique`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
 
+## Which AI model do you need?
+
+**Copying a picture does not come out equally well with every model.** The studio measures and warns, but deciding which parts there are, and reading corners in a picture, is done by the model.
+
+Agents that knew nothing of the project received the guide, a small blurry 3/4 picture and no human help:
+
+| Model | Result |
+|---|---|
+| Claude Sonnet 5.6 (medium) | 1 of 1: a faithful tower, without errors |
+| Claude Haiku 5.5 (small) | 0 of 5 faithful: four towers and a bed. Most can be recognized, with wrong proportions or missing parts |
+
+The guide and the tools were improved between tests, so they are not equal. They are few, and only with Claude: GPT, Gemini and others have not been tested.
+
+- To copy a picture, use at least a medium model that sees images, and look at the result yourself: a good number does not guarantee a good piece.
+- With a small model, give flat views (front, side, top) if you have them, or correct it step by step. Agents without help have not been tested with flat views.
+
 ## Limits
 
 - The people stand and walk. They do not hold objects, and their hands are single blocks with a thumb.

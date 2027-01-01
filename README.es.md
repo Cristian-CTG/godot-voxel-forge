@@ -120,6 +120,22 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
 - Solo para `blueprint` y `critique`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
 
+## ¿Qué modelo de IA necesitas?
+
+**Copiar una imagen no sale igual de bien con todos los modelos.** El estudio mide y avisa, pero decidir qué partes hay y leer las esquinas de una imagen lo hace el modelo.
+
+Varios agentes que no sabían nada del proyecto recibieron la guía, una imagen de tres cuartos pequeña y borrosa, y ninguna ayuda humana:
+
+| Modelo | Resultado |
+|---|---|
+| Claude Sonnet 5.6 (intermedio) | 1 de 1: una torre fiel y sin errores |
+| Claude Haiku 5.5 (pequeño) | 0 de 5 fieles: cuatro torres y una cama. La mayoría se reconoce, con proporciones equivocadas o partes que faltan |
+
+La guía y las herramientas se mejoraron entre una prueba y otra, así que no son iguales. Son pocas y solo con Claude: GPT, Gemini y otros no se han probado.
+
+- Para copiar una imagen, usa al menos un modelo intermedio que vea imágenes y mira tú el resultado: un buen número no garantiza una buena pieza.
+- Con un modelo pequeño, dale vistas rectas (frente, lado, arriba) si las tienes, o corrígelo paso a paso. No se han probado agentes sin ayuda con vistas rectas.
+
 ## Límites
 
 - Las personas están de pie y caminan. No sostienen objetos y sus manos son un bloque con pulgar.

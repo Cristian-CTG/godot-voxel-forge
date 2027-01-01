@@ -70,6 +70,12 @@ def solve(size, points, edges, ground, near, tall, middle=None, mirror=None):
     _, turn, up = angles([q for q in way if math.hypot(*q[1]) >= 8], near)
     m = cameras.looking(turn, up)
     wrong, good = [], []
+
+    def loose_end(names):
+        text = "the marks do not fix the thing."
+        if wrong:
+            text += " These edges do not run along the axis that was said, and were left out: " + "; ".join(f"{q['edge'][0]} - {q['edge'][1]} ({q['edge'][2]}, {q['turn']:.0f} degrees off" + (f", it runs like {q['like']}" if q["like"] else "") + ")" for q in wrong) + ". Check those corners with look."
+        return Wrong(text + (" Nothing joins these to the ground: " + ", ".join(sorted(names)) if names else ""))
     for (a, b, ax), (_, v) in zip(edges, way):
         t, long = off(m, ax, v), math.hypot(*v)
         if long >= 8 and t > max(5.0, math.degrees(math.atan2(7.0, long))):
@@ -139,7 +145,7 @@ def solve(size, points, edges, ground, near, tall, middle=None, mirror=None):
                     loose.add(q)
         x = cameras.solve_linear(A, B)
         if x is None:
-            raise Wrong("the marks do not fix the thing: join the points with more edges")
+            raise loose_end(every - tied)
         place = {n: [x[at[(c, top(c, n))]] if (c, top(c, n)) in at else 0.0 for c in range(3)] for n in tied}
         far = {n: math.dist(points[n], [x[0] + sum(m[0][c] * place[n][c] for c in range(3)), x[1] - sum(m[1][c] * place[n][c] for c in range(3))]) for n in tied & set(points)}
         trust = {n: 1 / max(1.0, far[n] / 3.0) for n in far}
@@ -147,7 +153,7 @@ def solve(size, points, edges, ground, near, tall, middle=None, mirror=None):
         del place[n]
         far.pop(n, None)
     if len(place) < 3:
-        raise Wrong("the marks do not fix the thing: join the points to the ones on the ground with more edges")
+        raise loose_end(every - set(place))
     # the middle of what is marked is the origin
     mid = [(min(p[c] for p in place.values()) + max(p[c] for p in place.values())) / 2 if c != 1 else 0.0 for c in range(3)]
     pairs = [(place[a][0] + place[b][0]) / 2 for a, b in mirror or [] if a in place and b in place]

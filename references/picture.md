@@ -7,7 +7,7 @@
 | **3/4, seen from rather far (most pictures of games and assets)** | List of parts, `measure`, build with its numbers, `compare`, and only then `critique` |
 | A photo taken close, with strong perspective, or several angles of the same thing | The same, with `camera` instead of `measure` |
 
-Do not jump to `critique`: with parts missing or out of place, its number hardly moves and does not say why. In a test, two agents made the same tower from a 3/4 picture. The one that measured first ended with a faithful tower; the one that only used `critique` forgot a beam that was in plain sight.
+Do not jump to `critique`: with parts missing or out of place, its number hardly moves and does not say why. In a test, two agents of different capacity made the same tower from a 3/4 picture. The one that solved the camera first ended with a faithful tower; the one that only used `critique` forgot a beam that was in plain sight.
 
 A model names what it sees in a picture very well, and measures it badly. So do not write proportions from memory of the picture: `trace` reads them, and `compare` says what is left to fix.
 
@@ -100,6 +100,7 @@ Red: missing in yours. Blue: too much in yours.
 
 ## Limits
 
+- In our tests, small models read corners 20 or 30 pixels away from where they are, and then no tool can save the measures. If `measure` keeps saying `LOOK AGAIN` after two corrections, tell the user.
 - It reads one figure on a quiet background. A crowded photo, glass or white on white will fail; the picture `WHAT WAS UNDERSTOOD` shows it.
 - A flat view of a photo taken close has perspective: what is nearer looks larger.
 - A picture made by an AI may contradict itself between views. If front and side do not agree, follow the front and tell the user.
