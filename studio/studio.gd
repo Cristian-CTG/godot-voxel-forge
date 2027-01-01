@@ -2341,7 +2341,20 @@ func _gait(n: Node3D, play: AnimationPlayer, clip: String, lines: Array) -> void
 		lines.append("Speed: its feet go at %.2f m/s. Whoever moves it must use that one, or they slide" % usual)
 		var bad := going.filter(func(v: float) -> bool: return absf(v - usual) > usual * .25).size()
 		if bad > going.size() * .25: lines.append("Note: the foot on the ground does not go back at an even pace (%.2f to %.2f m/s): it slides in every step" % [going[0], going[-1]])
-		if clip.to_lower().contains("run"): return
+		if clip.to_lower().contains("run"):
+			var knee := sk.find_bone("LeftLowerLeg")
+			var hip := sk.find_bone("LeftUpperLeg")
+			if knee < 0 or hip < 0: return
+			var most := -180.0
+			var back := 180.0
+			for i in MANY:
+				play.seek(a.length * i / MANY, true)
+				await process_frame
+				var d := sk.global_basis * (sk.get_bone_global_pose(knee).origin - sk.get_bone_global_pose(hip).origin)
+				most = maxf(most, rad_to_deg(atan2(d.z, -d.y)))
+				back = minf(back, rad_to_deg(atan2(d.z, -d.y)))
+			if most < 45.0 or back > -5.0: lines.append("Note: a fast walk, not a run: the thigh goes from %d degrees behind to %d ahead, and a run needs about 15 to 25 behind in the push and 50 to 70 ahead with the knee up" % [roundi(-back), roundi(most)])
+			return
 		var land := 0      # the heel lands when that foot is furthest ahead
 		for i in MANY: if at[0][i].z > at[0][land].z: land = i
 		var both := []

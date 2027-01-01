@@ -90,7 +90,7 @@ var moods := {
 	"tired": {"pace": .38, "step": .72, "bounce": .8, "lift": .45, "arms": .45, "sway": 1.8, "twist": .6, "lean": .20, "head": .22, "low": .02},
 	"sneak": {"pace": .55, "step": .9, "bounce": .35, "lift": 1.5, "arms": .35, "twist": .5, "lean": .30, "head": -.26, "low": .11, "elbow": .9},
 	"heavy": {"pace": .65, "step": .95, "bounce": 1.7, "sway": 3.2, "arms": .8, "twist": 1.5, "lean": .07, "head": .02, "low": .03}}
-func _mood(name: String) -> Dictionary: return PLAIN.merged(moods.get(name.get_slice("_", 1), {}), true)
+func _mood(name: String) -> Dictionary: return PLAIN.merged(moods.get(name.get_slice("_", 1) if "_" in name else "", {}), true)
 ## Metres per second of a movement: the node must go at this one
 func pace(name: String) -> float:
 	return speed * _mood(name).pace * {"walk": 1.0, "run": 2.7}.get(name.get_slice("_", 0), 0.0)
@@ -102,7 +102,7 @@ func clips() -> Array: return moves
 func _long(name: String) -> float:
 	var k := name.get_slice("_", 0)
 	if k == "walk": return stride() * _mood(name).step * 4.0 / pace(name)
-	if k == "run": return stride() * 1.15 * _mood(name).step * 2.0 / RUN_FLOOR / pace(name)
+	if k == "run": return (RUN_AHEAD + RUN_BEHIND) * stride() / .27 * _mood(name).step / RUN_FLOOR / pace(name)
 	if k == "jump": return JUMP[0] + JUMP[1] + 2.0 * sqrt(2.0 * hop / 9.8) if hop > 0.0 else JUMP[0] + JUMP[1] + .4
 	return CLIPS[k]
 func clip(name: String) -> Animation:
@@ -200,21 +200,7 @@ func pose(name: String, t: float) -> Dictionary:
 			q.Hips = Vector3(0, -.08 * m.twist * cos(w), -.025 * m.sway * sin(w))
 			q.Spine = Vector3(.05 + m.lean + .02 * m.bounce * cos((t - .12) * TAU * 2.0), .16 * m.twist * cos(w - .15), .005 * m.sway * sin(w))
 			q.Head = Vector3(-.03 - m.lean * .6 + m.head - .015 * m.bounce * cos((t - .16) * TAU * 2.0), -.08 * m.twist * cos(w - .15), .02 * m.sway * sin(w))
-		"run":
-			var reach: float = stride() * 1.15 * m.step
-			q["_"] = Vector3(tall * .008 * m.sway * sin(w), -tall * (.085 + m.low + .035 * m.bounce * cos((t - RUN_FLOOR * .5) * TAU * 2.0)), 0)      # lowest with the foot under the body, highest with both in the air
-			for s: float in [1, -1]:
-				var p := fposmod(t + (0.0 if s > 0 else .5), 1.0)
-				if p < RUN_FLOOR: feet[_side(s)] = Vector3(0, 0, reach * (1.0 - p / RUN_FLOOR * 2.0))
-				else:
-					var u := (p - RUN_FLOOR) / (1.0 - RUN_FLOOR)
-					feet[_side(s)] = Vector3(.95 * sin(PI * minf(1.0, u * 1.35)) * (1.0 - u), tall * .30 * m.lift * sin(PI * pow(u, .8)), reach * -cos(PI * u))
-				var swing := -cos(TAU * (p - .03))
-				q[_side(s) + "UpperArm"] = Vector3(.10 - .75 * swing * m.arms, 0, s * .08)
-				q[_side(s) + "LowerArm"] = Vector3(-1.25 - .25 * -cos(TAU * (p - .09)) * m.arms, 0, 0)
-			q.Hips = Vector3(.05, -.12 * m.twist * cos(w), 0)
-			q.Spine = Vector3(.17 + m.lean, .26 * m.twist * cos(w - .12), 0)
-			q.Head = Vector3(-.14 - m.lean * .6 + m.head, -.14 * m.twist * cos(w - .12), 0)
+		"run": _run(t, tall, m, q, feet)
 		"jump": _jump(t, tall, q, feet)
 		"punch": _keys(PUNCH, t * CLIPS.punch, tall, q, feet, true)
 		"hurt": _keys(HURT, t * CLIPS.hurt, tall, q, feet)
@@ -268,7 +254,62 @@ func _keys(rows: Array, s: float, tall: float, q: Dictionary, feet: Dictionary, 
 	var all := {}
 	for r: Array in rows: all.merge(r[2])
 	for b: String in all: if bones.has(b): q[b] = _at(rows, s - (0.0 if looks and b == "Head" else LATE.get(b.trim_prefix("Left").trim_prefix("Right"), 0.0)) * (1.0 - smoothstep(.8, 1.0, s / (rows[-1][0] as float))), b)
-const RUN_FLOOR := .34      # part of the turn that each foot is on the ground: less than half, so there is a moment in the air
+# --- run: not a fast walk ------------------------------------------------------------------------------------------------
+const RUN_FLOOR := .28      # part of the turn that each foot is on the ground: less than half, so there is a moment in the air
+const RUN_AHEAD := .22      # in lengths of leg: it lands almost under the body, and pushes far behind
+const RUN_BEHIND := .48
+## The leg in the air: [moment 0..1, thigh forward, knee, tilt of the foot], in degrees. Heel to the back, knee up in front, and then it opens to land
+const RUN_AIR := [[.26, -8.0, 88.0, 92.0], [.46, 32.0, 112.0, 74.0], [.66, 64.0, 84.0, 20.0], [.85, 46.0, 34.0, -10.0]]
+func _run(t: float, tall: float, m: Dictionary, q: Dictionary, feet: Dictionary) -> void:
+	var leg := _leg("Left")
+	var up: float = .038 * m.bounce      # thrown in the air like a ball; on the ground the knee gives, and both curves join without a jerk
+	var down := up * 4.0 * RUN_FLOOR / (PI * (.5 - RUN_FLOOR))
+	var body := func(at: float) -> float:
+		var f := fposmod(at, .5)
+		return -.040 - m.low - down * sin(PI * f / RUN_FLOOR) if f < RUN_FLOOR else -.040 - m.low + up * 4.0 * (f - RUN_FLOOR) * (.5 - f) / pow(.5 - RUN_FLOOR, 2.0)
+	q["_"] = Vector3(tall * .010 * m.sway * sin(t * TAU), tall * body.call(t), 0)
+	var squeeze := -sin((fposmod(t, .5) - RUN_FLOOR * .5) * TAU * 2.0 + PI * .5)      # -1 on the ground, 1 in the air
+	for s: float in [1, -1]:
+		var side := _side(s)
+		var p := fposmod(t + (0.0 if s > 0 else .5), 1.0)
+		var tall0: float = (_leg(side)[0] as Vector3).y - (_leg(side)[2] as Vector3).y if leg else tall
+		var ahead: float = RUN_AHEAD * m.step * tall
+		var behind: float = RUN_BEHIND * m.step * tall
+		if p < RUN_FLOOR:
+			var f := p / RUN_FLOOR
+			feet[side] = Vector3(.85 * smoothstep(.40, 1.0, f), 0, lerpf(ahead, -behind, f))      # the heel leaves the ground long before the toe: that is the push
+		elif leg:
+			# in the air it is easier from the hip: [angle, distance] of the ankle, and a curve through them that leaves and lands at the speed of the ground
+			var polar := func(z: float, y: float) -> Vector2: return Vector2(atan2(z, -y), Vector2(z, y).length())
+			var ground := func(f: float) -> Vector2: return polar.call(lerpf(ahead, -behind, f), (_tiptoe(side, .85) if f > .5 else 0.0) - tall0 - tall * body.call(f * RUN_FLOOR))
+			var keys := [[0.0, ground.call(1.0), .85]]
+			for k: Array in RUN_AIR:
+				var a := deg_to_rad(k[1])
+				var b := deg_to_rad(k[1] - k[2] * lerpf(.75, 1.0, minf(1.0, m.lift)))
+				keys.append([k[0], polar.call(sin(a) * leg[3] + sin(b) * leg[4], -cos(a) * leg[3] - cos(b) * leg[4]), deg_to_rad(k[3])])
+			keys.append([1.0, ground.call(0.0), 0.0])
+			var rate := (1.0 - RUN_FLOOR) / RUN_FLOOR
+			var out: Vector2 = (ground.call(1.0) - ground.call(.97)) / .03 * rate
+			var into: Vector2 = (ground.call(.03) - ground.call(0.0)) / .03 * rate
+			var u := (p - RUN_FLOOR) / (1.0 - RUN_FLOOR)
+			var i := 0
+			while i < keys.size() - 2 and u >= keys[i + 1][0]: i += 1
+			var wide: float = keys[i + 1][0] - keys[i][0]
+			var x: float = (u - keys[i][0]) / wide
+			var way := func(k: int, n: int) -> Variant: return (keys[k + 1][n] - keys[k - 1][n]) / (keys[k + 1][0] - keys[k - 1][0])
+			var v0: Vector2 = out if i == 0 else way.call(i, 1)
+			var v1: Vector2 = into if i == keys.size() - 2 else way.call(i + 1, 1)
+			var at: Vector2 = keys[i][1] * (1 + 2 * x) * (1 - x) * (1 - x) + v0 * wide * x * (1 - x) * (1 - x) + keys[i + 1][1] * x * x * (3 - 2 * x) + v1 * wide * x * x * (x - 1)
+			var tilt := lerpf(keys[i][2], keys[i + 1][2], smoothstep(0.0, 1.0, x))
+			feet[side] = Vector3(tilt, tall0 + tall * body.call(t) - cos(at.x) * at.y, sin(at.x) * at.y)
+		# the arms drive: closed elbows, the hand from the hip to the chest, ahead when its own leg pushes behind
+		var swing := cos(TAU * (p - .27))
+		q[side + "UpperArm"] = Vector3(.28 - .64 * swing * m.arms - m.lean * .5, 0, s * .12)
+		q[side + "LowerArm"] = Vector3(-1.70 - .28 * cos(TAU * (p - .31)) * m.arms, -s * (.16 + .10 * swing), 0)
+	var turn := cos((t - .27) * TAU)      # + with the left leg behind
+	q.Hips = Vector3(.14 + m.lean * .3, .17 * m.twist * turn, 0)
+	q.Spine = Vector3(.15 + m.lean - .055 * m.bounce * squeeze, -.34 * m.twist * turn, 0)
+	q.Head = Vector3(-.21 - m.lean * .8 + m.head + .03 * m.bounce * squeeze, .17 * m.twist * turn, 0)      # looks where it goes
 const JUMP := [.10, .30]      # seconds of crouching before, and of settling after
 func _jump(t: float, tall: float, q: Dictionary, feet: Dictionary) -> void:
 	var s := t * _long("jump")

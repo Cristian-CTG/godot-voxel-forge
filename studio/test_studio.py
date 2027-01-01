@@ -331,10 +331,11 @@ static func make(k: String, _s: String) -> Node3D:
         (self.dir / "voxel_forge/rig.gd").write_text((HERE.parent / "project/voxel_forge/rig.gd").read_text())
         (self.dir / "mover.gd").write_text("""extends RefCounted
 const Rig := preload("res://voxel_forge/rig.gd")
-const LIST := {"good": {"states": ["a"]}, "floats": {"states": ["a"]}}
+const LIST := {"good": {"states": ["a"]}, "floats": {"states": ["a"]}, "firm": {"states": ["a"]}}
 class Old extends Rig:
 	func pose(name: String, t: float) -> Dictionary:
 		var q := super(name, t)
+		if name == "run": return super("walk", t)
 		q["_"].y = -.05 - .02 * cos(t * TAU * 2.0)
 		return q
 static func make(k: String, _s: String) -> Node3D:
@@ -343,6 +344,7 @@ static func make(k: String, _s: String) -> Node3D:
 		var x := .1 if s == "Left" else -.1
 		b.merge({s + "UpperArm": ["Spine", Vector3(x * 2, 1.2, 0)], s + "LowerArm": [s + "UpperArm", Vector3(x * 2, .95, 0)], s + "UpperLeg": ["Hips", Vector3(x, .78, 0)], s + "LowerLeg": [s + "UpperLeg", Vector3(x, .44, .01)], s + "Foot": [s + "LowerLeg", Vector3(x, .09, 0)]})
 	var r: Rig = Old.new(b) if k == "floats" else Rig.new(b)
+	if k == "firm": r.moods[""] = r.moods.firm
 	r.moves = ["walk", "walk_tired", "walk_heavy", "run", "jump", "punch", "hurt"]
 	r.loose = {"Tail": [Vector3(0, -.3, -.1), 2.0, .3, .4]}
 	for s: String in ["Left", "Right"]:
@@ -366,9 +368,12 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
             self.assertNotIn("sinks", text, clip)
             self.assertNotIn("slides", text, clip)
             self.assertNotIn("no weight", text, clip)
+            self.assertNotIn("a fast walk", text, clip)
             if speed:
                 self.assertRegex(text, r"feet go at (%s)" % speed)
         self.assertIn("no weight", self.call_tool("show", target="mover.gd", piece="floats", clip="walk")[0])
+        self.assertIn("a fast walk, not a run", self.call_tool("show", target="mover.gd", piece="floats", clip="run")[0])
+        self.assertRegex(self.call_tool("show", target="mover.gd", piece="firm", clip="walk")[0], r"feet go at 0.8[4-8]")      # its own normal walk
 
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""

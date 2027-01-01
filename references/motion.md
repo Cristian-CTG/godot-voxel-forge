@@ -22,7 +22,20 @@ For characters on `rig.gd`. Joints first (guide `joints`); this is what they do 
 
 Lowest exactly at contact is the usual mistake: the character floats. `show(..., clip: "walk")` warns about it, and gives the speed its feet ask for.
 
-Two steps in about 0.65 s are a fast cartoon walk, 1 s a natural one, 1.3 s a stroll, 1.7 to 2 s someone tired. Small characters go quicker. In `run` there is a moment with both feet in the air.
+Two steps in about 0.65 s are a fast cartoon walk, 1 s a natural one, 1.3 s a stroll, 1.7 to 2 s someone tired. Small characters go quicker. 
+### Run: not a fast walk
+
+| Moment | Legs | Body |
+|---|---|---|
+| Contact | Lands almost under the body, nearly straight. The other heel is up behind | Leaning forward |
+| Down | The knee gives; the other leg passes very folded | Lowest |
+| Push | The back leg stretches far behind, on the toe. **The other knee is at its highest** | Going up |
+| Flight | Both feet in the air, legs wide open | Highest |
+
+- The thigh goes from about 20 degrees behind to 60 ahead. `show` warns if it does not: that is a walk in a hurry.
+- Each foot is on the ground less than a third of the turn, and much further behind the body than ahead.
+- Elbows closed at 90 degrees or more. The hand goes from the hip to the chest, never in front of the face, and is ahead when the leg of its side pushes behind.
+- A turn of 0.5 s is a sprint, 0.67 s a run, 0.85 s or more a jog.
 
 ## 3. Character: the same walk with other numbers
 
@@ -88,6 +101,7 @@ Use the stop and one or two more, not all. Push the one who is hit from the game
 
 ## Sources
 
+- Run: [Animworks](https://anim.works/run-cycle/), [Rusty Animator](https://rustyanimator.com/run-cycle/)
 - Poses and times of the walk: [Rusty Animator](https://rustyanimator.com/walk-cycle-animation/), [Animation Explainers](https://animationexplainers.com/walk-cycle-animation/)
 - What changes in a game: [Animworks](https://anim.works/the-12-principles-of-animation-reframed-for-games), [keyframe-coach](https://github.com/Guilherme-M-Mateus/keyframe-coach)
 - Prepare, strike and come back in numbers: [GameDesignerX](https://gamedesignerx.com/blog/startup-active-recovery-an-animation-spec-your-team-can-build-against)
