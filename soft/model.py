@@ -5,6 +5,8 @@ A part written with these steps can be stopped at any of them and looked at, as 
     new, side = m.extrude([m.cell[a, b], ...], place)      # place(point, number) says where each new point goes
     m.delete([side[a, b]]); m.cut(rows[0], rows[1], .5)    # a hole, and a loop between two rows
     m.merge(a, b)                                          # two points become one
+    m.ladder([(a, b), (c, d)], .5)                         # a cut across some faces, which makes new points
+    m.dissolve(a, b)                                       # an edge goes away, and its two faces are one
     v, f = m.whole()                                       # both halves, joined in the middle
 """
 from .shape import V
@@ -71,6 +73,35 @@ class Model:
                     if x in q and y in q and q[(q.index(x) + 1) % len(q)] == y and p not in q: q.insert(q.index(x) + 1, p)
         for r, p in zip(rows, new): r.insert(k + 1, p)
         return new
+
+    def add(s, other):
+        """Another model into this one, as it is. Returns how each of its points is called here"""
+        k = len(s.v); s.v += other.v; n = len(s.f); s.f += [None if q is None else [i + k for i in q] for q in other.f]; s.cell.update({(a + k, b + k): i + n for (a, b), i in other.cell.items()}); return lambda i: i + k
+
+    def patch(s, q):
+        """A new face between what there is. It looks the way its neighbours do"""
+        have = {(a, b) for _, f in s.faces() for a, b in zip(f, f[1:] + f[:1])}; q = list(q)
+        return s.face(q[::-1] if any(e in have for e in zip(q, q[1:] + q[:1])) else q)
+
+    def ladder(s, rungs, share=.5, place=None):
+        """A cut across faces that are side by side. rungs: the edges that it crosses, in order, each from the same side. Returns the new points, one for each.
+        The edges of both ends are not touched in the faces beyond them: join those two points to another one (merge), as it is done by hand, or the cut goes on there"""
+        new = [s.put(place(s.v[a].lerp(s.v[b], share), k) if place else s.v[a].lerp(s.v[b], share)) for k, (a, b) in enumerate(rungs)]
+        for k, ((a0, b0), (a1, b1)) in enumerate(zip(rungs, rungs[1:])):
+            i = next(i for i, q in s.faces() if {a0, b0, a1, b1} <= set(q)); q = s.f[i]; m0, m1 = new[k], new[k + 1]
+            if q[(q.index(a0) + 1) % len(q)] == a1: s.f[i] = [a0, a1, m1, m0]; s.face([m0, m1, b1, b0])
+            else: s.f[i] = [a1, a0, m0, m1]; s.face([m1, m0, b0, b1])
+        return new
+
+    def dissolve(s, a, b):
+        """Takes away the edge between two points: the two faces at its sides become one. Two triangles give a face of four sides"""
+        at = {}
+        for i, q in s.faces():
+            for k in range(len(q)):
+                if (q[k], q[(k + 1) % len(q)]) in ((a, b), (b, a)): at[q[k]] = (i, k)
+        if set(at) != {a, b}: raise ValueError(f"dissolve: the edge {a}-{b} is not between two faces")
+        (i, k), (j, l) = at[a], at[b]; p, q = s.f[i], s.f[j]      # p has a -> b, and q has b -> a
+        s.f[i] = p[k + 1:] + p[:k] + q[l + 1:] + q[:l]; s.f[j] = None; s.cell = {e: (i if f == j else f) for e, f in s.cell.items()}
 
     def move(s, points, how):
         for p in points: s.v[p] = V(how(s.v[p]))

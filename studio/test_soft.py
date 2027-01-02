@@ -334,6 +334,8 @@ def build():
     assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
     back = lambda name: m.v[rows[name][-1]].y / P.T      # the S of the spine: out at the shoulder blades, in at the waist, out at the seat
     assert back("armpit") < back("waist") - .015 and back("edge") < back("waist") - .025 and back("edge") < back("armpit"), "the back is straight"
+    assert all(0 < m.v[rows[n][6]].x < .0105 * P.T for n in ("edge", "hip", "waist", "armpit", "shoulder")), "the lines beside the middle of the back are close to it"
+    assert all(m.v[rows[n][7]].y > m.v[rows[n][6]].y + .002 * P.T for n in ("hip", "waist", "under", "armpit", "shoulder")), "the middle line of the back goes in: the furrow of the spine"
     assert len(rows["neck"]) == 8 and 0 < m.v[rows["neck"][6]].x < .02 * P.T and len(rows["throat"]) == 7, "the loop of the back ends before the base of the neck, or goes past it"
     b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
 '''
@@ -351,10 +353,32 @@ def build():
         assert max(e.values()) == 1, f"step {step}: two faces on the same side of an edge"
         assert sorted(len(h) for h in m.holes()) == [8, 8], f"step {step}: it is open somewhere else than at its two ends"
     y = lambda i: m.v[i].y; k = rows["knee"]; top = [m.v[i].z for i in rows["top"]]
-    assert len(rows["over"]) == len(rows["over_back"]) == 3 and sum(len(q) == 3 for q in f) == 16, "three cuts in front and three behind, joined at the two tips"
+    assert len(rows["over"]) == len(rows["over_back"]) == 3 and all(len(q) == 4 for q in f), "three cuts in front and three behind, and after the tips are joined all the faces have four sides again"
     assert y(k[2]) > max(y(rows["over"][1]), y(rows["under"][1])) and y(k[6]) > max(y(rows["over_back"][1]), y(rows["under_back"][1])), "the kneecap goes out, and the back of the knee goes in"
     assert top[4] < top[2] < top[0] and min(top[5:]) > top[2], "the top goes down to the groin in front only"
     b = Body(); m.into(b, "clay", {"Root": 1}, "legs"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_trunk_and_legs_joined(self):
+        code = '''from soft.person import Person
+from soft.parts import LOWER, lower
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(LOWER) + 1):
+        m, rows = lower(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1, f"step {step}: two faces on the same side of an edge"
+        assert not any(len(q) == 3 for q in f), f"step {step}: a triangle. He joins with bridges and cuts, which give faces of four sides"
+    sides = collections.Counter(len(q) for q in f); assert set(sides) == {4, 5} and sides[5] == 2, sides
+    assert sorted(len(h) for h in m.holes()) == [6, 7, 8], "only the arm, the neck and the ankle are open"
+    y = lambda name, k: m.v[rows[name][k]].y / P.T; x = lambda name, k: m.v[rows[name][k]].x / P.T
+    assert y("groin", 5) < y("edge", 5) < y("pelvis", 5) < y("hip", 5) < y("waist", 5), "the back goes out row by row, and the cut is what goes out most"
+    assert 0 < y("leg_top", 5) - y("groin", 5) < .02, "the crease: the thigh is in from the seat, and only a little"
+    assert x("groin", 6) < .008 and x("leg_top", 6) < .008, "both cheeks meet in the middle"
+    assert abs(y("leg_top", 1) - y("edge", 1)) < .006, "in front the thigh goes up flush to the pelvis"
+    b = Body(); m.into(b, "clay", {"Root": 1}, "body"); return b
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s)
 
