@@ -265,8 +265,14 @@ fn run() -> Result<String, String> {
             touch[*b].push(*p);
         }
     }
+    let (mut lent, mut made): (Vec<String>, HashSet<String>) = (vec![], HashSet::new());
     for c in if g.has("--still") { &[] } else { j.need("clips")?.list()? } {
         let n = c.need("name")?.text()?;
+        let own = c.get("own").filter(|_| lib.is_none());
+        let c = own.unwrap_or(c);
+        if own.is_some() {
+            lent.push(n.into());
+        }
         let wanted = |k: &str| c.get(k).map(num).transpose();
         let mut frames = match c.get("from") {
             Some(from) => {
@@ -285,6 +291,9 @@ fn run() -> Result<String, String> {
             rig.plant(&mut frames, &soles);
             rig.lift(&mut frames, &touch, round);
             rig.plant(&mut frames, &soles);
+        }
+        if c.get("ease_arms").is_some_and(yes) && wanted("open")?.is_none() {
+            made.insert(n.into());
         }
         opened.push(wanted("open")?.unwrap_or(0.0));
         clips.push(Clip { name: n.into(), round: yes(c.need("loop")?), faced: yes(c.need("faced")?), frames });
@@ -307,6 +316,11 @@ fn run() -> Result<String, String> {
         let p = joints::Parts::new(&rig, &bodies, hang.iter().map(|h| h[0] as usize).collect(), &j.need("under")?.list()?.iter().map(words).collect::<Result<Vec<_>, _>>()?);
         if !hang.is_empty() {
             clips.iter_mut().for_each(|c| p.clear(c));
+        }
+        for (c, o) in clips.iter_mut().zip(&mut opened) {
+            if made.contains(&c.name) {
+                *o += p.ease(c, 20.0);
+            }
         }
         let l = p.through(&clips, false);
         let mut t = p.tell(&clips, &l, &opened);
@@ -402,9 +416,9 @@ fn run() -> Result<String, String> {
     let notes = if cut > 0 { quote(&format!("{cut} points followed more than 4 bones: only the 4 strongest stay")) } else { String::new() };
     let list = |l: Vec<String>| l.join(", ");
     let d = sub(hi, lo);
-    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"was\": {was}, \"unseen\": {unseen}, \"joined\": {joined}, \"ms\": {{\"clips\": {}, \"joints\": {}, \"shape, paint and file\": {}, \"photos\": {}}}}}",
+    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"lent\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"was\": {was}, \"unseen\": {unseen}, \"joined\": {joined}, \"ms\": {{\"clips\": {}, \"joints\": {}, \"shape, paint and file\": {}, \"photos\": {}}}}}",
         quote(style), d[0], d[1], d[2], list(solids.iter().map(|o| format!("{}: {}", quote(&o.name), o.tris.len())).collect()), list(parts.iter().map(|p| format!("[{}, {}]", quote(p.0), p.1)).collect()), rig.bones.len(),
-        list(clips.iter().map(|c| format!("{}: {:.3}", quote(&c.name), c.long())).collect()), list(lack.iter().map(|l| quote(l)).collect()), list(shapes.iter().map(|s| quote(&s.0)).collect()), pictures[0].side, list(fix.iter().map(|f| quote(f)).collect()),
+        list(clips.iter().map(|c| format!("{}: {:.3}", quote(&c.name), c.long())).collect()), list(lack.iter().map(|l| quote(l)).collect()), list(lent.iter().map(|l| quote(l)).collect()), list(shapes.iter().map(|s| quote(&s.0)).collect()), pictures[0].side, list(fix.iter().map(|f| quote(f)).collect()),
         t1.as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis(), (t0.elapsed() - t3).as_millis()))
 }
 

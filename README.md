@@ -27,7 +27,7 @@ The same miner, each time from a set of model sheets. An AI agent wrote her in c
 | | Cubes | Low poly | Cartoon |
 |---|---|---|---|
 | Look | Worn cubes, with stains and rust | Flat faces, one tone each | Line of ink, flat paint and one tone of shade |
-| Made with | This kit, in Godot | Python in Blender | Python in Blender |
+| Made with | This kit, in Godot | Python in Blender then, `soft` now | Python in Blender |
 | Triangles | 10,364 | 10,954 | 29,938, about half of them the line of ink |
 | Animations | 12 | 15 | 15 |
 

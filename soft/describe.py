@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from soft import moves
 from soft.shape import Body, V
 
 HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "HALF": set(), "FOLLOW": {}, "RIGID": set(), "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
@@ -94,18 +95,43 @@ def gait(name, q, tails):
     return keys, n / FPS
 
 
-def clips(piece, bones):
+def own(name, q, tails, plant):
+    keys, long = gait(name, q, tails) if "gait" in q else (q["keys"], q["seconds"])
+    return {"name": name, "keys": [[t, keys[t]] for t in sorted(keys)], "seconds": long, "base": None, "lag": {}, "loop": bool(q.get("loop")), "faced": True, "plant": plant, "ease_arms": True}
+
+
+def trunk(piece, bodies):
+    """How far the trunk goes ahead and aside, between hips and shoulders"""
+    if moves.lack(piece.BONES): return ()
+    lo, hi = piece.BONES["UpperLeg.L"][1][2], piece.BONES["UpperArm.L"][1][2]
+    def own(b):      # a beard too, and not an arm
+        while b and b not in ("Body", "Abdomen", "Torso", "Chest", "Head"): b = piece.BONES.get(b, ("",))[0] if not b.startswith(("Shoulder", "UpperArm", "UpperLeg")) else ""
+        return b and b not in piece.HANG
+    keep = {b: bool(own(b)) for b in piece.BONES}; hang = {b for b in piece.HANG if piece.BONES[b][0] == "Body"}      # what hangs from the belt moves aside
+    l = [p for b in bodies.values() for p, w in zip(b.v, b.w) if w and keep.get(max(w, key=w.get)) and max(w, key=w.get) not in hang and lo < p[2] < hi]
+    return (max(p[1] for p in l), max(abs(p[0]) for p in l)) if l else ()
+
+
+def clips(piece, bones, size=()):
     tails = {b: (t[1] - h[1], t[2] - h[2]) for b, _, h, t, *_ in bones}; out = []
     for name, q in piece.CLIPS.items():
         k = {"name": name, **{x: q[x] for x in ("back", "face", "open") if q.get(x) is not None}, "loop": bool(q.get("loop", "gait" in q)), "faced": "face" in q}
-        if "from" in q: k.update({"from": q["from"], "plant": bool(piece.FLOOR and q.get("plant", True))})
+        plant = bool(piece.FLOOR and q.get("plant", True))
+        if "from" in q:
+            k.update({"from": q["from"], "plant": plant})
+            # without the library it is made here, if it is one of those that are known
+            if name in moves.ALL and not moves.lack(piece.BONES): k["own"] = own(name, moves.move(name, piece.BONES, *size), tails, plant)
+        elif "move" in q:
+            if q["move"] not in moves.ALL: raise Trouble(f"clip {name}: there is no move '{q['move']}'. There are: {', '.join(moves.ALL)}")
+            if moves.lack(piece.BONES): raise Trouble(f"clip {name}: a move needs the bones of a person. Missing: {', '.join(moves.lack(piece.BONES))}")
+            mine = own(name, moves.move(q["move"], piece.BONES, *size), tails, plant); k.update({**mine, "loop": bool(q.get("loop", mine["loop"]))})
         elif "gait" in q or "keys" in q:
             keys, long = gait(name, q, tails) if "gait" in q else (q["keys"], q["seconds"])
             if not long > 0: raise Trouble(f"clip {name}: seconds has to be more than 0")
             base = q.get("base"); base = [base, -1] if isinstance(base, str) else list(base) if base else None
             if base and base[0] not in [c["name"] for c in out]: raise Trouble(f"clip {name}: its base '{base[0]}' has to be written before it")
             k.update(keys=[[t, keys[t]] for t in sorted(keys)], seconds=long, base=base, lag=q.get("lag") or {})
-        else: raise Trouble(f"clip {name}: it needs from, gait or keys")
+        else: raise Trouble(f"clip {name}: it needs move, from, gait or keys")
         out.append(k)
     return out
 
@@ -155,7 +181,7 @@ def describe(path):
     rnd = random.Random(7)
     hang = [[at[x], *piece.HANG[b]] for b in piece.HANG if b in at or miss_bone(b) for x in ([b, b[:-1] + "R"] if b.endswith(".L") else [b])]
     return {"ok": True, "style": piece.STYLE, "name": Path(path).stem, "paint": [tint(h, f"PAINT '{k}'") for k, h in piece.PAINT.items()], "ink": colours["ink"], "dirty": colours["dirt"], "plain": sorted(ink(c, "PLAIN") for c in piece.PLAIN), "glow": [[ink(c, "GLOW"), float(k)] for c, k in piece.GLOW.items()],
-            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "under": [sorted(s) for s in piece.UNDER], "lit": sorted(piece.LIT),
+            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones, trunk(piece, made)), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "under": [sorted(s) for s in piece.UNDER], "lit": sorted(piece.LIT),
             "patches": [[n.split(), side(v, "PATCHES"), e, ink(c, "PATCHES"), b] for n, v, e, c, b in piece.PATCHES], "stripes": [[n.split(), *axis(a), lo, hi, [[s, ink(c, "STRIPES")] for s, c in bands]] for n, a, lo, hi, bands in piece.STRIPES],
             "blush": [[n.split(), side(v, "BLUSH"), m, r, tint(c, "BLUSH"), k, b] for n, v, m, r, c, k, b in piece.BLUSH],
             "freckles": [[n.split(), side(v, "FRECKLES"), [[m[0] + rnd.gauss(0, r[0]), m[1] + rnd.gauss(0, r[1]), rnd.uniform(.0006, .0012)] for _ in range(many)], tint(c, "FRECKLES")] for n, v, m, r, many, c in piece.FRECKLES],

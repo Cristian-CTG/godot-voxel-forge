@@ -66,6 +66,8 @@ def tell(name, s, save=None):
     lines.append("The heaviest parts: " + ", ".join(f"{k} {v}" for k, v in s["parts"][:8]))
     if s["clips"]:
         lines.append("Clips: " + ", ".join(f"{k} {v:.1f} s" for k, v in s["clips"].items()))
+    if s["lent"]:
+        lines.append(f"Made here, because no library was given: {', '.join(s['lent'])}")
     if s["lack"]:
         lines.append(f"Without making: {', '.join(s['lack'])}. They come from a library: give its .glb in library")
     if s["looks"]:

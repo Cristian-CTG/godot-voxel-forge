@@ -27,7 +27,7 @@ La misma minera, cada vez a partir de un juego de láminas. Un agente de IA la e
 | | Cubos | Low poly | Dibujo animado |
 |---|---|---|---|
 | Aspecto | Cubos gastados, con manchas y óxido | Caras planas, de un tono cada una | Línea de tinta, color plano y un tono de sombra |
-| Hecha con | Este kit, en Godot | Python en Blender | Python en Blender |
+| Hecha con | Este kit, en Godot | Python en Blender al principio, `soft` ahora | Python en Blender |
 | Triángulos | 10.364 | 10.954 | 29.938, cerca de la mitad de la línea de tinta |
 | Animaciones | 12 | 15 | 15 |
 

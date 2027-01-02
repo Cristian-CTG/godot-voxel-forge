@@ -311,6 +311,16 @@ impl<'a> Parts<'a> {
             }
         }
     }
+    /// Opens the arms of a clip a little, if with that they stop going through the body
+    pub fn ease(&self, c: &mut Clip, most: f32) -> f32 {
+        let mut bad: Vec<usize> = self.through(std::slice::from_ref(c), true).iter().map(|t| t.frame).collect();
+        bad.sort_unstable();
+        bad.dedup();
+        let Some(o) = (!bad.is_empty()).then(|| self.opening(c, &bad)).flatten().filter(|o| *o <= most) else { return 0.0 };
+        self.rig.turn(&mut c.frames, "UpperArm.L", [0.0, -o, 0.0]);
+        self.rig.turn(&mut c.frames, "UpperArm.R", [0.0, o, 0.0]);
+        o
+    }
     /// How far the arms have to open so that nothing goes through, if that is enough
     fn opening(&self, c: &Clip, bad: &[usize]) -> Option<f32> {
         // first its worst moments: if they never come out, the rest does not matter

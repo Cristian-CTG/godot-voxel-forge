@@ -161,6 +161,35 @@ def build():
         self.assertAlmostEqual(max(map(ang, turn("HalfLowerArm.L"))), 75, delta=1)      # it is written in the clip: any engine plays it
         self.assertIn("HALF names the bone 'Tail'", self.make(arm.replace("PINCHED", "True") + 'HALF = {"Tail"}\n')["text"])
 
+    def test_moves_without_a_library(self):
+        every = set("idle walk run sprint crouch sneak punch hurt interact repair swing jump_start jump_air jump_land death wave".split())
+        code = '''from soft.shape import *
+from soft import moves
+PAINT = {"skin": "#7fa35c"}
+K = SIZE
+at = lambda *p: tuple(v * K for v in p)
+BONES = {"Root": ("", at(0, 0, 0), at(0, .2, 0)), "Body": ("Root", at(0, 0, .95), at(0, 0, 1.1)), "Chest": ("Body", at(0, 0, 1.2), at(0, 0, 1.45)), "Head": ("Chest", at(0, 0, 1.5), at(0, 0, 1.75)),
+ "UpperArm.L": ("Chest", at(.2, 0, 1.4), at(.27, -.01, 1.12)), "LowerArm.L": ("UpperArm.L", at(.27, -.01, 1.12), at(.30, .04, .86)), "Wrist.L": ("LowerArm.L", at(.30, .04, .86), at(.30, .05, .76)),
+ "UpperLeg.L": ("Body", at(.1, 0, .9), at(.11, .01, .5)), "LowerLeg.L": ("UpperLeg.L", at(.11, .01, .5), at(.11, -.02, .09)), "Foot.L": ("LowerLeg.L", at(.11, -.02, .09), at(.12, .13, .03))}
+CLIPS = {n: {"move": n} for n in moves.ALL}
+def build():
+    b = Body(); skin(b, [level(z * K, 0, h * K, -.1 * K, .1 * K, 8, 2.3) for z, h in ((.86, .15), (1.15, .14), (1.45, .15))], "skin", [{"Body": 1}, {"Body": .5, "Chest": .5}, {"Chest": 1}], "trunk")
+    skin(b, [level(z * K, 0, .09 * K, -.1 * K, .1 * K, 8, 2) for z in (1.48, 1.75)], "skin", {"Head": 1}, "head"); a = b.mark()
+    limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05 * K), (1, .04 * K)], "skin", "arm", n=8, root="Chest"); limb(b, BONES, ["UpperLeg.L", "LowerLeg.L"], [(0, .08 * K), (1, .05 * K)], "skin", "leg", n=8, root="Body")
+    skin(b, [level(z * K, .115 * K, .05 * K, -.08 * K, .15 * K, 8, 3) for z in (0, .07)], "skin", {"Foot.L": 1}, "foot"); b.mirror(*a); return b
+'''
+        long = []
+        for k in ("1", ".3"):
+            s = self.make(code.replace("SIZE", k))
+            self.assertEqual(set(s["clips"]), every)
+            self.assertFalse([f for f in s["fix"] if "sinks" in f or "repeat" in f or "looks" in f], s["fix"])      # feet on the ground, whole turns and the face ahead
+            long.append(s["clips"]["walk"])
+        self.assertLess(long[1], long[0] * .7)      # short legs take quicker steps
+        s = self.make(code.replace("SIZE", "1") + 'CLIPS = {"run": {"from": "Jog_Fwd_Loop", "loop": True}, "dance": {"from": "Dance_Loop"}}\n')
+        self.assertEqual((s["lent"], s["lack"]), (["run"], ["dance"]))      # what is known is made here, and the rest is said
+        self.assertIn("there is no move 'fly'", self.make(code.replace("SIZE", "1") + 'CLIPS = {"a": {"move": "fly"}}\n')["text"])
+        self.assertIn("Missing: Chest", self.make(CONE + 'CLIPS = {"a": {"move": "walk"}}\n')["text"])
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
@@ -229,7 +258,7 @@ def build():
         code = (KIT / "examples/gnome.py").read_text(encoding="utf-8") + '\nCLIPS = {"walk": {"from": "walk", "loop": True}, "lost": {"from": "walk"}}\n'
         s = self.make(code, library=str(self.dir / "lowpoly.glb"), style="lowpoly")
         self.assertEqual((s["fix"], sorted(s["clips"])), ([], ["lost", "walk"]))
-        self.assertEqual(self.make(code, style="lowpoly")["lack"], ["walk", "lost"])
+        self.assertEqual(self.make(code, style="lowpoly")["lack"], ["lost"])
         if shutil.which("godot") or shutil.which("godot4"):
             (self.dir / "project.godot").write_text("config_version=5\n", encoding="utf-8")
             self.addCleanup(server.end)

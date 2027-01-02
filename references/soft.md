@@ -64,6 +64,16 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 
 ## Clips
 
+Start here. These need no library, and are made with the measures of each character: `idle walk run sprint crouch sneak punch hurt interact repair swing jump_start jump_air jump_land death wave`.
+
+```python
+CLIPS = {n: {"move": n} for n in ("idle", "walk", "run", "punch", "death")}
+```
+
+It needs the bones of a person: `Body Chest Head`, and with `.L`, `UpperArm LowerArm Wrist UpperLeg LowerLeg Foot`. Hands go around the trunk and the beard, and the arms open up to 20 degrees if with that they stop going through the body (`"open"` in the clip sets it by hand). Short arms with a big beard still cross it in `punch` and `swing`. A clip that asks for a library and does not get it is made with the move of its name, if there is one.
+
+For the rest, by hand or from a library:
+
 ```python
 CLIPS = {"wave": {"seconds": 1.6, "loop": True, "base": ("idle", 0), "keys": {0: {"Hand.R.to": (-.34, -.08, .70)}, .4: {"Hand.R.to": (-.41, -.06, .66)}}},
          "walk": {"seconds": .8, "gait": {"Foot.L": dict(on=0, duty=.55, fwd=.085, back=.085, lift=.045), "Foot.R": dict(on=.5, ...)}},
