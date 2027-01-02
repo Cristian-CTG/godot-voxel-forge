@@ -20,7 +20,7 @@ Start from [examples/gnome.py](../examples/gnome.py): it has everything below.
 1. Read the sheet: cut each view with a grid in metres and write down the widths at each height. `trace` gives proportions and colours. Measure the colours: by eye they come out too bright.
 2. Body without arms, then one arm and one leg, then the other side with `mirror`. `still: true` while there are no clips.
 3. Head, and `look: "head"` **before showing it to anyone**. Right from four sides can be broken between them. If it looks sunken from above, it lacks cheekbones.
-4. Paint, then expressions (`look: "looks"`), then clips (`look: "clips"`), and `look: "faults"` if it says that something goes through.
+4. Paint, then expressions (`look: "looks"`), then clips (`look: "clips"`), `look: "joints"` (each one when it bends most), and `look: "faults"` if it says that something goes through.
 5. `save`, and then `show`, `critique` and `view` on the `.glb`.
 
 ## Shapes: `from soft.shape import *`
@@ -33,6 +33,7 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `level(z, x, half_width, back, front, n, p)` | A horizontal ring. p 2 is an oval, 4 almost a box |
 | `across(path, radii, n)` | Rings across a path: arms, horns, handles |
 | `limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05), (1, .04)], colour, "arm", root="Chest")` | An arm, leg or tail as one skin, with its loops and shares already at each joint. Start limbs with this |
+| `pinch(rings, shares, i, cap=1)` | For a knee or an elbow made with `skin`: the rings before and after the joint `i` meet it at both sides. `limb()` does it alone |
 | `plate(b, frame(at, looks_towards), shape, low, high, ...)`, `cushion`, `strap` | Buckles, pockets, belts that lie on something |
 | `lay(b, tree, *disc(...), ...)`, `ribbon(top, low)` | Eyes, brows and mouth, laid on the face as they are seen from the front |
 | `at = b.mark()` ... `b.mirror(*at)` | What was made since then, on the other side |
@@ -48,6 +49,7 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `face(**look)`, `LOOKS` | The head with its expressions: the same points in the same order in each one |
 | `PAINT`, `GLOW`, `PLAIN` | Colours by name; those that give light; those without paint on top (eyes, mouth) |
 | `BONES` | `{name: (parent, head, tail)}`. What ends in `.L` is repeated in `.R`. With the names of the example, library clips also work |
+| `HALF` | `{"LowerLeg.L", "LowerArm.L", "UpperArm.L"}`: a bone between each of these and its parent, that turns half. Skinning takes a short cut between two turns, and that is why a bent knee gets thin: with it, it keeps its width past 130 degrees. It is made alone, with its shares and written in every clip, so any engine plays it. If a game turns bones by itself (IK, ragdoll), it has to give `HalfX` half of the turn of `X` |
 | `HEAD` | `(x, f, z, size)`, for the photos and the light of the face |
 | `LINE(part)` | Metres of the line of ink of each part. 0 for tiny ones: the line doubles the triangles |
 | `STRIPES` | `(parts, axis, from, to, [(share, colour)])`. Both styles. In low poly, put a ring of points at each edge |
@@ -86,9 +88,25 @@ In every clip, every second frame, it also measures:
 | `has 1 loop there. It needs 3` | Rings at the joint and at each side, or `limb()` |
 | `no point is shared by both bones` | The ring on the joint, half and half |
 | `touch when still and come apart` | One skin, or one goes further into the other |
-| `gets thin when it bends` | The usual skinning of every engine loses width past some 120 degrees. Bend less |
+| `gets thin when it bends` | Put that bone in `HALF`, and see it with `look: "joints"` |
 
 Trousers that bend at the hips are not a fault, and fingers need two loops and not three. It ignores what was already inside when modelled, what sinks up to 1 cm (for 1.3 m of height), cloth over its own joint and parts marked as soft. A fist through the beard between two measured frames can escape.
+
+## A joint that bends well
+
+Measured on a leg bent 90 degrees. Width: what is left on the outer side. Volume: lost, against that of the knee.
+
+| Joint | Triangles | Width | Volume |
+|---|---|---|---|
+| One ring | 32 | 71 % | 120 % |
+| Three straight rings | 64 | 71 % | 35 % |
+| Three rings that meet at the sides (`limb`, `pinch`) | 56 | 71 % | 33 % |
+| The same without the middle one, with `HALF` | 44 | 59 to 81 % | 41 to 49 % |
+| **Three that meet at the sides, with `HALF`** | **56** | **100 %** | **18 %** |
+
+- The idea of the rings that meet comes from the channel LOW POLY PROS. It saves the triangles of the sides, which do not stretch; what keeps the width is the bone.
+- A knee or elbow pad gives half of its share to each bone, and goes 3 to 5 cm into the limb: if it only touches, it comes off when the knee bends.
+- Clothes over skin that is seen: the same rings at the same heights, and the same shares as the skin below. If not, the skin comes out where only one of the two bends.
 
 ## What is one skin, and what is apart
 

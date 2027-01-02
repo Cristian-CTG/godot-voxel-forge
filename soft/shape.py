@@ -152,7 +152,8 @@ def section(n, rx, rf, p=2.0, phase=.5):
 
 def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, seed=0, closed=False, tri=False):
     """Joins rings with the same number of points. cols: one, or one for each gap, or a function (gap, side, middle).
-    w: {bone: share}, or one for each ring; one of them can be a function of the place, for a hem that follows two legs"""
+    w: {bone: share}, or one for each ring; one of them can be a function of the place, for a hem that follows two legs, or a list with one for each point, as pinch() gives:
+    then the points that are in the same place become one"""
     n, v, f, c, ws = len(rings[0]), [], [], [], []
     for i, r in enumerate(rings):
         mid = sum((V(p) for p in r), V()) / n
@@ -161,7 +162,7 @@ def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, see
             if jit:
                 p = p + (p - mid).normalized() * jit * noise(name, seed, i, k)
             v.append(p)
-            own = w if isinstance(w, dict) else w[i]; ws.append(own(p) if callable(own) else own)
+            own = w if isinstance(w, dict) else w[i]; ws.append(own[k] if isinstance(own, list) else own(p) if callable(own) else own)
     for i in range(len(rings) if closed else len(rings) - 1):
         j = (i + 1) % len(rings)
         for k in range(n):
@@ -183,7 +184,25 @@ def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, see
     for q in f:
         if len({x // n for x in q}) == 2:
             a = (v[q[1]] - v[q[0]]).cross(v[q[2]] - v[q[0]]); out += a.dot(sum((v[x] for x in q), V()) / len(q) - sum((mids[x // n] for x in q), V()) / len(q))
+    if not isinstance(w, dict) and any(isinstance(x, list) for x in w):
+        seen, new = {}, []
+        for p in v: new.append(seen.setdefault(tuple(round(x, 6) for x in p), len(seen)))
+        first = [new.index(i) for i in range(len(seen))]; v, ws, f = [v[i] for i in first], [ws[i] for i in first], [[new[i] for i in q] for q in f]
     b.add(v, [q[::-1] for q in f] if out < 0 else f, c, ws, soft, name, turn=False)
+
+
+def pinch(rings, ws, i, phase=0.0, cap=0):
+    """The joint is ring i. The ring before and the one after it go to meet it at both sides, where the axis of the turn is: they open in front and behind, as the lines of a knee.
+    It saves the triangles of the sides, which do not stretch. For an even number of points and phase 0, so that there is one at each side.
+    cap: the side that is outside when it bends, 1 in front (a knee) or -1 behind (an elbow). There the three rings turn almost as one, and it stays round and not in a point. Gives (rings, ws), for skin()"""
+    rings, ws, n = [[V(p) for p in r] for r in rings], list(ws), len(rings[i])
+    for j in (i - 1, i + 1):
+        way = [math.sin(2 * math.pi * (q + phase) / n) for q in range(n)]; k = [abs(s) for s in way]
+        rings[j] = [m.lerp(p, s) if s > 1e-6 else m for m, p, s in zip(rings[i], rings[j], k)]
+        near, far = (x if isinstance(x, list) else [x] * n for x in (ws[i], ws[j]))
+        blend = lambda a, b, t: {o: a.get(o, 0) * (1 - t) + b.get(o, 0) * t for o in {**a, **b}}
+        ws[j] = [near[q] if k[q] < 1e-6 else blend(far[q], near[q], .6 * max(0, way[q] * cap)) for q in range(n)]
+    return rings, ws
 
 
 def level(z, x, hx, back, front, n=12, p=2.3, phase=.5):
@@ -204,8 +223,9 @@ def across(path, radii, n=6, p=2.0, up=(0, 1, 0), phase=.5):
     return out
 
 
-def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1, 0), soft=False):
+def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1, 0), soft=False, pinched=True):
     """An arm, a leg, a tail: one skin over several bones, with its loops where it bends. Three at each joint, shared, and nothing between them that is not needed.
+    They meet at both sides of the joint (see pinch; up is where it bends to, or its opposite). pinched=False leaves them straight, for what turns to every side.
     bones: BONES. chain: their names, in order. radii: [(share of the whole length, radius or (sideways, along up))]. root: the bone that holds it, which gets half of the first loop.
     cols: one colour, or [(up to which share, colour)]"""
     at = [V(bones[c][1]) for c in chain] + [V(bones[chain[-1]][2])]; long = [(y - x).length for x, y in zip(at, at[1:])]; full = sum(long)
@@ -228,7 +248,11 @@ def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1
             i = max(i for i in range(len(long)) if ends[i] <= s + 1e-9 or i == 0); rows.setdefault(s, {chain[i]: 1.0})
     if root: rows[ends[0]] = {root: .5, chain[0]: .5}
     ts = sorted(rows); col = cols if isinstance(cols, str) else [next(c for k, c in cols if (x + y) / 2 <= k or (k, c) == cols[-1]) for x, y in zip(ts, ts[1:])]
-    skin(b, across([place(t) for t in ts], [wide(t) for t in ts], n, p, up), col, [rows[t] for t in ts], name, soft=soft)
+    pinched = pinched and n % 2 == 0; rings, ws = across([place(t) for t in ts], [wide(t) for t in ts], n, p, up, 0.0 if pinched else .5), [rows[t] for t in ts]
+    for i, t in enumerate(ends[1:-1]) if pinched else ():      # as it is at rest, bent a little, says to which side it bends
+        a, j, c = at[i:i + 3]; out = (j - a - (c - a) * ((j - a).dot(c - a) / (c - a).dot(c - a))).dot(V(up)); cap = 0 if abs(out) < (c - a).length * .005 else 1 if out > 0 else -1
+        rings, ws = pinch(rings, ws, ts.index(t), cap=cap)
+    skin(b, rings, col, ws, name, soft=soft)
 
 
 def frame(at, out, up=(0, 0, 1)):

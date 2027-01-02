@@ -20,6 +20,7 @@ BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "Body": ("Root", (0, 0, .30), (0, 
          "Lantern": ("Wrist.L", (.264, .05, .245), (.264, .05, .08))}
 only, mix = lambda b: {b: 1.0}, lambda a, b, k: {a: 1 - k, b: k}
 # a lantern obeys the ground; the tip of the hat and the beard, the head
+HALF = {"LowerLeg.L", "LowerArm.L"}      # a bone that turns half, between both: knees and elbows keep their width
 HANG = {"Hat1": (2.2, .30, 12, 1), "Hat2": (1.7, .25, 30, .9), "Beard": (2.4, .40, 9, 1), "Lantern": (1.5, .18, 40, 0)}
 
 

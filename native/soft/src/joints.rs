@@ -100,7 +100,10 @@ impl<'a> Parts<'a> {
     /// Near the joint that holds them together, a limb always sinks a little in the body
     fn joined(&self, who: usize, point: usize, other: usize) -> bool {
         let p = &self.all[who];
-        let Some(k) = self.bodies[p.body].w[point].first().map(|w| w.0) else { return true };
+        // the bone that fills a joint counts as the one it follows
+        let real = |b: usize| self.rig.bones[b].half.unwrap_or(b);
+        let Some(k) = self.bodies[p.body].w[point].first().map(|w| real(w.0)) else { return true };
+        let theirs: HashSet<usize> = self.all[other].bones.iter().map(|b| real(*b)).collect();
         let holds = |from: usize, at: V3, set: &HashSet<usize>| {
             let mut last = from;
             for (n, b) in self.over(from).enumerate() {
@@ -112,7 +115,7 @@ impl<'a> Parts<'a> {
             false
         };
         let at = self.bodies[p.body].v[point];
-        holds(k, at, &self.all[other].bones) || self.all[other].bones.iter().any(|o| holds(*o, at, &HashSet::from([k])))
+        holds(k, at, &theirs) || theirs.iter().any(|o| holds(*o, at, &HashSet::from([k])))
     }
     /// A leg that goes up inside of a coat is not seen. It is if its skin comes out through the cloth while its bone stays inside
     fn covered(&self, a: usize, b: usize) -> bool {
@@ -338,7 +341,7 @@ impl<'a> Parts<'a> {
     pub fn bends(&self, clips: &[Clip]) -> Vec<String> {
         let (mut out, mut thin) = (vec![], vec![]);
         for b in 0..self.rig.bones.len() {
-            let Some(up) = self.rig.bones[b].parent.filter(|_| !self.swings.contains(&b)) else { continue };
+            let Some(up) = self.rig.bones[b].parent.filter(|_| !self.swings.contains(&b) && self.rig.bones[b].half.is_none()) else { continue };
             // how much it bends, and when
             let bend = |q: Quat| 2.0 * q[3].abs().min(1.0).acos().to_degrees();
             let Some((most, clip, frame)) = clips.iter().enumerate().flat_map(|(i, c)| c.frames.iter().enumerate().map(move |(k, f)| (bend(f[b].1), i, k))).max_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
@@ -371,7 +374,7 @@ impl<'a> Parts<'a> {
                 let mut many: Vec<usize> = sides.iter_mut().filter(|t| !t.is_empty()).map(|t| { t.sort_by(f32::total_cmp); 1 + t.windows(2).filter(|w| w[1] - w[0] > r * 0.18).count() }).collect();
                 many.sort_unstable();
                 let loops = many.get(many.len() / 2).copied().unwrap_or(0);
-                let shared = p.points.iter().any(|q| w[*q].len() > 1 && along(*q).abs() < r * 1.5);
+                let shared = p.points.iter().any(|q| (w[*q].len() > 1 || w[*q].iter().any(|k| self.rig.bones[k.0].half == Some(b))) && along(*q).abs() < r * 1.5);
                 let need = if most > 50.0 && r > self.tall * 0.01 { 3 } else { 2 }; // a finger folds well with two
                 if loops >= need && !shared {
                     out.push(format!("joint {name} bends {most:.0} degrees in {}, and no point of '{}' is shared by both bones: it breaks in a fold. Give the loop on the joint half to {} and half to {name}", clips[clip].name, p.name, self.rig.bones[up].name));
@@ -387,7 +390,7 @@ impl<'a> Parts<'a> {
                 let out = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
                 let Some(is) = self.tree(&m, i).ray(pose[b].at, out, 1.0).filter(|_| self.tree(&self.rest, i).holds(joint)) else { continue };
                 if is < r * 0.45 {
-                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. Bend it less in that clip, or see that its middle loop is on the joint, half and half", p.name, clips[clip].name, is / r * 100.0));
+                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. {}", p.name, clips[clip].name, is / r * 100.0, if self.rig.bones.iter().any(|o| o.half == Some(b)) { "Bend it less in that clip, or see that its middle loop is on the joint, half and half".into() } else { format!("Put '{name}' in HALF, and a bone that turns half will fill the joint") }));
                 }
             }
             // two parts that touch at the joint, one for each bone
@@ -399,7 +402,7 @@ impl<'a> Parts<'a> {
                     // if one goes well into the other, turning opens nothing. If they only touch, the outer side opens
                     let into = |a: usize, c: usize| self.all[a].points.iter().map(|q| self.deep(&self.rest, c, self.bodies[self.all[a].body].v[*q])).fold(0.0, f32::max);
                     let touch: Vec<usize> = p.points.iter().copied().filter(|q| self.tree(&self.rest, k).near(self.bodies[p.body].v[*q], 0.01, |_| true) < 0.002).collect();
-                    if touch.is_empty() || touch.iter().any(|q| self.bodies[p.body].w[*q].len() > 1) || into(i, k).max(into(k, i)) > 0.005 {
+                    if touch.is_empty() || touch.iter().any(|q| self.bodies[p.body].w[*q].len() > 1 || self.bodies[p.body].w[*q].iter().any(|k| self.rig.bones[k.0].half.is_some())) || into(i, k).max(into(k, i)) > 0.005 {
                         continue;
                     }
                     let m = self.when(&clips[clip], frame);

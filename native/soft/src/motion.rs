@@ -13,6 +13,7 @@ pub struct Bone {
     pub parent: Option<usize>,
     pub at: V3,
     pub way: V3, // from its head to its tail
+    pub half: Option<usize>, // it turns half of what this one does, and fills the joint
 }
 pub type Frame = Vec<(V3, Quat)>;
 #[derive(Clone)]
@@ -56,12 +57,15 @@ impl Rig {
     pub fn read(j: &Json) -> Result<Self, String> {
         let mut bones: Vec<Bone> = vec![];
         for b in j.list()? {
-            let [name, p, h, t] = b.list()? else { return Err("a bone has four things".into()) };
+            let [name, p, h, t, of] = b.list()? else { return Err("a bone has five things".into()) };
             let (p, h) = (num(p)?, many(h)?);
             if p >= bones.len() as f32 {
                 return Err("a bone comes before its parent".into());
             }
-            bones.push(Bone { name: name.text()?.into(), parent: (p >= 0.0).then_some(p as usize), at: h, way: sub(many(t)?, h) });
+            bones.push(Bone { name: name.text()?.into(), parent: (p >= 0.0).then_some(p as usize), at: h, way: sub(many(t)?, h), half: Some(num(of)?).filter(|o| *o >= 0.0).map(|o| o as usize) });
+        }
+        if bones.iter().any(|b| b.half.is_some_and(|o| o >= bones.len())) {
+            return Err("half of a bone that is not there".into());
         }
         Ok(Self { bones })
     }
@@ -81,11 +85,24 @@ impl Rig {
     }
     pub fn pose(&self, f: &Frame) -> Vec<Place> {
         let mut m: Vec<Place> = vec![];
-        for (b, (l, q)) in f.iter().enumerate() {
-            let own = Place { turn: *q, at: add(self.rel(b), *l) };
+        for b in 0..f.len() {
+            let (l, q) = self.halved(f, b);
+            let own = Place { turn: q, at: add(self.rel(b), l) };
             m.push(self.bones[b].parent.map_or(own, |p| m[p].then(own)));
         }
         m
+    }
+    /// A bone that fills a joint has no movement of its own
+    fn halved(&self, f: &Frame, b: usize) -> (V3, Quat) {
+        self.bones[b].half.map_or(f[b], |o| (f[o].0, q_mix(Place::NONE.turn, f[o].1, 0.5)))
+    }
+    /// Writes it in the clip, for who reads it without knowing this
+    pub fn settle(&self, clip: &mut [Frame]) {
+        for f in clip {
+            for b in (0..f.len()).filter(|b| self.bones[*b].half.is_some()) {
+                f[b] = self.halved(f, b);
+            }
+        }
     }
     /// What a bone moves and turns by itself to be where it is
     fn own(&self, m: &[Place], b: usize) -> (V3, Quat) {

@@ -28,7 +28,7 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
+const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips|joints|faults] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
 const WARM: V3 = [0.50, 0.50, 0.60]; // drawing: what is left of the colour in the shade
 const TONES: [f32; 4] = [1.0, 0.955, 1.04, 0.91]; // low poly: the same paint, with the small differences of its faces
 
@@ -179,8 +179,28 @@ fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Sol
         let shots = worst.iter().enumerate().map(|(set, t)| { let d = sub(t.at, mid); Shot { set, turn: d[0].atan2(-d[1]).to_degrees(), up: 12.0, mid: t.at, tall: high * 0.42 } }).collect();
         return Ok((sets, shots, [360, 360], 4));
     }
+    if what == "joints" {
+        // each joint of a limb when it bends most, seen along the axis of its turn
+        let ends = ["UpperArm.L", "LowerArm.L", "UpperLeg.L", "LowerLeg.L", "FrontUpperLeg.L", "FrontLowerLeg.L", "BackUpperLeg.L", "BackLowerLeg.L"];
+        let bend = |q: Quat| 2.0 * q[3].abs().min(1.0).acos();
+        let worst: Vec<(usize, &motion::Frame)> = ends.iter().filter_map(|n| rig.find(n)).filter_map(|b| clips.iter().filter(|c| clip.is_none_or(|n| n == c.name)).flat_map(|c| &c.frames).max_by(|x, y| bend(x[b].1).total_cmp(&bend(y[b].1))).map(|f| (b, f))).collect();
+        if worst.is_empty() {
+            return Err("there are no clips, or no limbs with the names of a person: UpperArm.L, LowerArm.L, UpperLeg.L, LowerLeg.L".into());
+        }
+        let sets = share(worst.len(), |i| posed(solids, rig, Some(&rig.pose(worst[i].1)), "", false));
+        let shots = worst.iter().enumerate().flat_map(|(set, (b, f))| {
+            let m = rig.pose(f);
+            let (q, up) = (f[*b].1, rig.bones[*b].parent.map_or(Place::NONE.turn, |p| m[p].turn));
+            let axis = q_turn(up, [q[0], q[1], q[2]]);
+            let out = sub(m[*b].at, [m[0].at[0], m[0].at[1], 0.0]);
+            let k = if axis[0] * out[0] + axis[1] * out[1] < 0.0 { -1.0 } else { 1.0 };
+            let turn = (axis[0] * k).atan2(-axis[1] * k).to_degrees();
+            [0.0, 50.0].map(|more| Shot { set, turn: turn + more, up: 5.0, mid: m[*b].at, tall: high * 0.36 })
+        }).collect();
+        return Ok((sets, shots, [320, 320], 4));
+    }
     if what != "sheet" {
-        return Err("look can be sheet, head, looks, clips or faults".into());
+        return Err("look can be sheet, head, looks, clips, joints or faults".into());
     }
     Ok((vec![still("", false)], [(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (35.0, 15.0)].map(|(turn, up)| Shot { set: 0, turn, up, mid, tall: span }).into(), [480, 560], 4))
 }
@@ -282,6 +302,7 @@ fn run() -> Result<String, String> {
         t.extend(p.bends(&clips));
         (t, l)
     };
+    clips.iter_mut().for_each(|c| rig.settle(&mut c.frames));
     let t2 = t0.elapsed();
     let tall = bare.iter().flat_map(|b| &b.v).map(|p| p[2]).fold(f32::MIN, f32::max) - bare.iter().flat_map(|b| &b.v).map(|p| p[2]).fold(f32::MAX, f32::min);
     let fine = g.text("--fine").map_or(Ok(tall * 2.0), |v| v.parse().map_err(|_| "fine is a number of millimetres"))? / 1000.0;
