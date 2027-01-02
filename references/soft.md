@@ -71,6 +71,8 @@ Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apa
 
 ### Parts, step by step
 
+> An experiment, not a reference: these parts follow the order of the steps of the channel, but they have points where his mesh has none, and the person who asked for them stopped the work there. Use `Model` and the way of looking at each step; do not take the shapes as his.
+
 A part is learnt alone before it is joined to another. `soft.model.Model` has the operations of a modeller: `tube` (rings), `extrude`, `delete`, `cut` (a loop between two rows), `column` (a loop along several), and `whole` for the mirror; `holes()` gives the open loops, which is where the next part goes. `soft.parts.torso(P, step)` is the trunk in the 12 steps of the channel, and stops at the one that is asked: `STEP=7 python3 studio/soft.py examples/parts/torso.py`. `soft.parts.leg(P, step)` is the leg in 8 (`examples/parts/leg.py`), and `soft.parts.lower(P, step)` joins both and makes the seat in 7 (`examples/parts/lower.py`).
 
 New points come from cuts, not from the hand: `cut` and `column` for whole loops, `ladder` for a cut across some faces, `strip(a, b, closed=True)` for a bridge between two loops, and `merge` and `dissolve` to tidy up. A body made this way has faces of four sides: a test fails if one of three appears. The join is a bridge of 8 faces between the hole of the trunk and the top of the leg, and a cut in its middle, which goes all around the leg: behind, that loop is the lowest of the cheek and what goes out most, and from it to the leg there is the crease; in front it is the line of the groin.
