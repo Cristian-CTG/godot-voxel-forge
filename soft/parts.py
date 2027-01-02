@@ -1,5 +1,6 @@
 """The parts of a low poly person, each one made with the steps of LOW POLY PROS and stopped at the one that is asked for.
-For now, the trunk: torso(P, step). Numbers are shares of the height of the person."""
+torso(P, step) and leg(P, step). Numbers are shares of the height of the person."""
+import math
 from .model import Model
 from .shape import V
 
@@ -46,4 +47,30 @@ def torso(P, step=len(TORSO)):
     if step >= 12:
         e = R["edge"]; c = P.crotch; cuts = [(.022, .018), (.013, -.024)]; mids = [m.put((0, y * T, c)) for _, y in cuts]; sides = [m.put((x * T, y * T, c + .001 * T)) for x, y in cuts]
         m.face([e[1], sides[0], mids[0], e[0]]); m.face([sides[0], sides[1], mids[1], mids[0]]); m.face([sides[1], e[6], e[7], mids[1]]); R["leg"] = e[1:7] + sides[::-1]
+    return m, R
+
+
+LEG = ["a cylinder of 8 sides without lids, at the thigh", "from the front: its top leans as the line of the groin, high outside and low inside, and it gets narrow to the knee. The inner line stays upright",
+       "from the side and from behind: the thigh comes forward a little. Its top goes down to the groin only in front; behind it stays level and high, under the seat", "pulled down: the calf, which goes back, and the ankle. From the side, an S. The rings of the knee and of the calf keep an angle: higher behind",
+       "from the front: the calf goes out by the outer side, and the ankle is narrow", "a loop at the middle of the thigh, leant: lower inside",
+       "the knee: three cuts, and the two outer ones are joined to the middle one at both sides, the two tips. In front and behind there are three", "from the side: in front the middle cut goes out, the kneecap; behind it is the same shape but it goes in, the hollow of the knee"]
+
+
+def leg(P, step=len(LEG)):
+    """The left leg, from the thigh to the ankle. Points of each ring: 0 outside, 2 in front, 4 inside, 6 behind"""
+    T, c, m = P.T, P.crotch, Model(); th, ca, kz, az, inner = P.thigh * T, P.calf * T, P.knee.z, P.ankle.z + .015 * T, .0085 * T
+    def ring(z, hw, hd, y=0.0, inner=inner, tilt=0.0, lean=0.0, up=None): return [V((inner + hw + math.cos(a) * hw, y + math.sin(a) * hd, z + (up[q] * T if up else tilt * math.cos(a) - lean * math.sin(a)))) for q, a in enumerate(math.pi * q / 4 for q in range(8))]
+    if step == 1: return m, dict(zip(("top", "knee"), m.tube([ring(c - .020 * T, th, th), ring(c - .115 * T, th, th)], True)))
+    side, front = step >= 3, step >= 5; y = lambda v: v * T if side else 0.0
+    rings = [ring(c + .004 * T, th * 1.16, th * 1.12 if side else th, y(-.004), .004 * T, .020 * T, 0, (.020, .014, -.002, -.018, -.020, .006, .013, .018) if side else None), ring(kz, ca * .96, ca * .94 if side else th * .8, y(.002), lean=.005 * T if step >= 4 else 0)]
+    if step >= 4: rings += [ring(kz - (kz - az) * .26, ca * (1.10 if front else .96), ca * 1.04, y(-.010), lean=.008 * T), ring(az, ca * (.58 if front else .96), ca * .68, y(-.016))]
+    rows = m.tube(rings, True); R = dict(zip(("top", "knee", "calf", "ankle"), rows)); R["join"] = R["top"]
+    if step >= 6: R["mid"] = m.cut(R["top"], R["knee"], .42, lambda p, k: V((p.x, p.y + (.004 * T if k in (1, 2, 3) else 0), p.z + .010 * T * math.cos(math.pi * k / 4))), True)
+    if step >= 7:
+        over, under = m.cut(R["mid"], R["knee"], .84, None, True), m.cut(R["knee"], R["calf"], .24, None, True)
+        for k in (0, 4): m.merge(over[k], R["knee"][k]); m.merge(under[k], R["knee"][k])      # the two tips, outside and inside
+        R["over"], R["under"], R["over_back"], R["under_back"] = over[1:4], under[1:4], over[5:8], under[5:8]
+    if step >= 8:
+        # in front all goes forward, the middle the most; behind the middle goes in and the other two stay: the same lens, hollow
+        for row, d in ((R["knee"][1:4], .006), (R["over"], .002), (R["under"], .003), ([R["knee"][6]], .007), ([R["knee"][5], R["knee"][7]], .004), (R["under_back"], -.002)): m.move(row, lambda q, d=d: (q.x, q.y + d * T, q.z))
     return m, R

@@ -4,6 +4,7 @@ A part written with these steps can be stopped at any of them and looked at, as 
     m = Model(); rows = m.tube([ring, ring, ...])        # rings from the middle of the front to the middle of the back, on the side of +x
     new, side = m.extrude([m.cell[a, b], ...], place)      # place(point, number) says where each new point goes
     m.delete([side[a, b]]); m.cut(rows[0], rows[1], .5)    # a hole, and a loop between two rows
+    m.merge(a, b)                                          # two points become one
     v, f = m.whole()                                       # both halves, joined in the middle
 """
 from .shape import V
@@ -19,14 +20,22 @@ class Model:
 
     def faces(s): return [(i, q) for i, q in enumerate(s.f) if q]
 
-    def tube(s, rings):
-        """Rows of points, all with the same number. Returns the rows of their numbers"""
+    def tube(s, rings, closed=False):
+        """Rows of points, all with the same number. closed: each row is a whole ring, as in a limb. Returns the rows of their numbers"""
         rows = [[s.put(p) for p in r] for r in rings]
-        for lo, hi in zip(rows, rows[1:]): s.strip(lo, hi)
+        for lo, hi in zip(rows, rows[1:]): s.strip(lo, hi, closed)
         return rows
 
-    def strip(s, lo, hi):
-        for k in range(len(lo) - 1): s.cell[lo[k], lo[k + 1]] = s.face([lo[k], hi[k], hi[k + 1], lo[k + 1]])
+    def strip(s, lo, hi, closed=False):
+        n = len(lo)
+        for k in range(n if closed else n - 1): j = (k + 1) % n; s.cell[lo[k], lo[j]] = s.face([lo[k], hi[k], hi[j], lo[j]])
+
+    def merge(s, a, b):
+        """The point a becomes b. Faces that are left with two points go away, and those of four can be left with three"""
+        for i, q in s.faces():
+            if a in q:
+                q = [b if p == a else p for p in q]; q = [p for k, p in enumerate(q) if p != q[k - 1]]; s.f[i] = q if len(q) > 2 else None
+        s.cell = {(b if x == a else x, b if y == a else y): i for (x, y), i in s.cell.items() if s.f[i]}
 
     def delete(s, faces):
         for i in faces: s.f[i] = None
@@ -45,10 +54,10 @@ class Model:
         for i in faces: s.f[i] = [new[p] for p in s.f[i]]
         return new, side
 
-    def cut(s, lo, hi, share=.5, place=None):
+    def cut(s, lo, hi, share=.5, place=None, closed=False):
         """A loop between two rows that are joined. Returns the new row"""
         mid = [s.put(place(s.v[a].lerp(s.v[b], share), k) if place else s.v[a].lerp(s.v[b], share)) for k, (a, b) in enumerate(zip(lo, hi))]
-        s.delete([s.cell.pop((lo[k], lo[k + 1])) for k in range(len(lo) - 1) if (lo[k], lo[k + 1]) in s.cell]); s.strip(lo, mid); s.strip(mid, hi); return mid
+        n = len(lo); s.delete([s.cell.pop(e) for e in [(lo[k], lo[(k + 1) % n]) for k in range(n if closed else n - 1)] if e in s.cell]); s.strip(lo, mid, closed); s.strip(mid, hi, closed); return mid
 
     def column(s, rows, k, share=.5, place=None):
         """A loop along some rows that are joined, between the points k and k + 1 of each. Where it ends, the next face gets one side more. Returns the new points, which go into the rows too"""

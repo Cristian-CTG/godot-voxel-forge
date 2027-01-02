@@ -339,6 +339,25 @@ def build():
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 222)
 
+    def test_a_leg_step_by_step(self):
+        code = '''from soft.person import Person
+from soft.parts import LEG, leg
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(LEG) + 1):
+        m, rows = leg(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1, f"step {step}: two faces on the same side of an edge"
+        assert sorted(len(h) for h in m.holes()) == [8, 8], f"step {step}: it is open somewhere else than at its two ends"
+    y = lambda i: m.v[i].y; k = rows["knee"]; top = [m.v[i].z for i in rows["top"]]
+    assert len(rows["over"]) == len(rows["over_back"]) == 3 and sum(len(q) == 3 for q in f) == 16, "three cuts in front and three behind, joined at the two tips"
+    assert y(k[2]) > max(y(rows["over"][1]), y(rows["under"][1])) and y(k[6]) > max(y(rows["over_back"][1]), y(rows["under_back"][1])), "the kneecap goes out, and the back of the knee goes in"
+    assert top[4] < top[2] < top[0] and min(top[5:]) > top[2], "the top goes down to the groin in front only"
+    b = Body(); m.into(b, "clay", {"Root": 1}, "legs"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
