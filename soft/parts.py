@@ -72,5 +72,5 @@ def leg(P, step=len(LEG)):
         R["over"], R["under"], R["over_back"], R["under_back"] = over[1:4], under[1:4], over[5:8], under[5:8]
     if step >= 8:
         # in front all goes forward, the middle the most; behind the middle goes in and the other two stay: the same lens, hollow
-        for row, d in ((R["knee"][1:4], .006), (R["over"], .002), (R["under"], .003), ([R["knee"][6]], .007), ([R["knee"][5], R["knee"][7]], .004), (R["under_back"], -.002)): m.move(row, lambda q, d=d: (q.x, q.y + d * T, q.z))
+        for row, d in ((R["knee"][1:4], .006), (R["over"], .002), (R["under"], .003), ([R["knee"][6]], .0035), ([R["knee"][5], R["knee"][7]], .0018), (R["under_back"], -.001)): m.move(row, lambda q, d=d: (q.x, q.y + d * T, q.z))
     return m, R
