@@ -69,6 +69,16 @@ Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apa
 
 `bust` cuts a panel out of the chest and joins a round shape of 12 faces to its edge, so there is a valley between the two. `wear(..., taut=.8)` makes the cloth go straight over that valley and over that of the seat: cloth is stretched, it is not a copy of the body. The loops of `cuts` are straight, for hems. `strands(b, rows, tips, ...)` is hair that goes down together and then ends in one point for each column.
 
+### From a drawing
+
+Ask for a sheet as the channel does: front, left side and back, strictly orthographic, the same scale and ground, white background, arms 20 degrees from the body, tight clothes, no text. Then, in this order:
+
+1. `Person(sheet={"trunk": [(height, half width, back, front)], "leg": [(height, inner, outer, back, front)], "arm": [(share, half width, half depth)], "joints": {...}})`, in shares of the height. Each ring of the body takes its numbers from there. Draw the mesh over the picture and look at it before dressing it. `ahead` moves the face forward from the neck.
+2. Clothes and hair.
+3. `Fit(outline, P, hair=(names of its parts))` of `soft.fit`: it compares the outline of the dressed person with that of the drawing at 200 heights, and pulls what is left. It is the last step and moves little: 2 % of the height each time.
+
+Measure how much both outlines coincide, and look at the surface too: a fit can give a better number and a worse model. The front and the back of a generated sheet are not the same outline (93 % in the one we used), and a symmetrical person cannot do better than that.
+
 When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.
 
 ## What the file says

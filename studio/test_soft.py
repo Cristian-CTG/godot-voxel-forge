@@ -297,6 +297,27 @@ def build():
         bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .9, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
         self.assertTrue(any("UpperArm" in f and "gets a neck" in f for f in bad), bad)
 
+    def test_the_outline_of_a_drawing(self):
+        code = '''from soft.person import *
+from soft.shape import *
+from soft.fit import Fit
+PAINT, STYLE, QUADS = {"skin": "#808080"}, "lowpoly", True
+P = Person(); BONES = P.BONES
+def rows(wide):      # the drawing: the same person, with the hips and the belly so many times wider
+    b = Body(); Person().mesh().into(b); f = Fit({"front": [[]] * 201, "side": [[]] * 201}, P); have = f.now([b]); out = {"front": [], "side": []}
+    for r in range(201):
+        k = 1 + (wide - 1) * max(0, 1 - abs(1 - r / 200 - .58) / .06); x = have.get(("trunk", "x"), {}).get(r); y = have.get(("body", "y"), {}).get(r)
+        out["front"].append([[-x[1] * k, x[1] * k]] if x else []); out["side"].append([[y[0] * k, y[1] * k]] if y else [])
+    return out
+def build():
+    b = Body(); P.mesh().into(b); was = list(b.v); head = [i for i, w in enumerate(b.w) if w.get("Head", 0) > .5]; want = rows(1.15); f = Fit(want, P).learn([b]); before = f.now([b]); f(b); after = f.now([b])
+    miss = lambda have: sum(abs(have["trunk", "x"][r][1] - want["front"][r][0][1]) for r in range(78, 92)) / 14
+    assert miss(after) < miss(before) * .4, f"{miss(before):.4f} {miss(after):.4f}"
+    assert all((b.v[i] - was[i]).length < 1e-9 for i in head), "a face is not pulled"
+    return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
