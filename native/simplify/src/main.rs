@@ -14,6 +14,9 @@ use std::process::ExitCode;
 
 const COUNTS: [usize; 9] = [15, 25, 40, 60, 90, 130, 180, 250, 350];
 const ROOM: usize = 512; // cells that fit on each side of the middle
+const PLACES: usize = 3_000_000; // of the block of one part, which is kept in memory
+const WORK: f64 = 1.5e10; // of the search of one part, about its places times the area of its front. Some 20 s
+const PIECE: f64 = 6e10; // of all the parts
 
 pub fn other_side(b: &Span) -> Span {
     [-b[1], -b[0], b[2], b[3], b[4], b[5]]
@@ -74,6 +77,27 @@ fn pair(parts: &mut [Part]) {
         });
         (parts[i].mirror, parts[i].twin) = (mirror, twin);
     }
+}
+
+/// A few cells far apart make a block that takes all the memory, and hours
+fn fits(parts: &[Part]) -> Result<(), String> {
+    let (least, most) = parts.iter().fold((f64::INFINITY, 0.0f64), |(a, b), p| (a.min(p.size), b.max(p.size)));
+    if !(least > 0.0 && most <= least * 64.0) {
+        return Err("size is the metres of a cell: more than 0, and none more than 64 times another".into());
+    }
+    let mut all = 0.0;
+    for p in parts {
+        let (lo, hi) = p.bounds();
+        let [x, y, z]: Cell = std::array::from_fn(|i| hi[i] - lo[i]);
+        let half = if p.mirror { hi[0] } else { x }; // with both halves equal, one is searched
+        let many = [x, y, z].iter().try_fold(1usize, |n, v| n.checked_mul(*v as usize)).filter(|n| *n <= PLACES);
+        let work = (half as f64 * y as f64).powi(2) * z as f64;
+        all += work;
+        if many.is_none() || work > WORK || all > PIECE {
+            return Err(format!("part '{}': too large for the search, {x} x {y} x {z} cells: split it, or bring its cells closer", p.name));
+        }
+    }
+    Ok(())
 }
 
 /// The boxes of each part when there are `count` for all: always the one that explains most
@@ -161,6 +185,7 @@ fn run() -> Result<(), String> {
     let strict = ask.given("strict").map_or(Ok(6.0), Json::num)?;
     let boxes = ask.given("boxes").map(Json::num).transpose()?.map(|n| n.max(0.0) as usize);
     pair(&mut parts);
+    fits(&parts)?;
     let parts = &parts;
 
     let most = boxes.unwrap_or(COUNTS[COUNTS.len() - 1]).min(120);
@@ -295,5 +320,31 @@ fn main() -> ExitCode {
             eprintln!("simplify: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(l: &str) -> Vec<Part> {
+        let mut parts: Vec<Part> = parse(l).unwrap().list().unwrap().iter().map(|p| read_part(p).unwrap()).collect();
+        pair(&mut parts);
+        parts
+    }
+    fn part(name: &str, far: i32, size: f64) -> String {
+        format!(r#"{{"name":"{name}","size":{size},"grain":1,"cells":[[0,0,0,0,1,1,1,1,1,1],[{far},{far},{far},0,1,1,1,1,1,1]]}}"#)
+    }
+
+    #[test]
+    fn a_block_too_large_is_said_before_making_it() {
+        assert!(fits(&parts(&format!("[{}]", part("leg", 60, 0.1)))).is_ok());
+        let e = fits(&parts(&format!("[{}]", part("wide", 4096, 0.1)))).unwrap_err();
+        assert!(e.contains("part 'wide': too large"), "{e}");
+        assert!(fits(&parts(&format!("[{}]", part("flat", 1200, 0.1).replace("1200,1200,1200", "1200,1200,0")))).is_err());
+        let many: Vec<String> = (0..9).map(|i| part(&format!("p{i}"), 99, 0.1)).collect();
+        assert!(fits(&parts(&format!("[{}]", many.join(",")))).unwrap_err().contains("part 'p6'"));
+        let e = fits(&parts(&format!("[{},{}]", part("a", 1, 1.0), part("b", 1, 1e-9)))).unwrap_err();
+        assert!(e.contains("64 times"), "{e}");
     }
 }

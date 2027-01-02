@@ -14,4 +14,5 @@
 - `picture`: PNG in RGBA. Alpha 255 gives light; 128 does not.
 - `save`: `{"parts": [{"name", "fine", "faces": [{"at", "n", "u", "d", "edges", "cell", "turn", "uv"}]}]}`, in the order of `parts`.
 - Standard output: `{"boxes", "triangles", "vertices", "drawing", "table", "outline", "each"}`.
+- A part is refused before the search if its block of cells is over 3,000,000 places, or over 1.5e10 counting its places times the area of its front (6e10 for all the parts), or if one `size` is over 64 times another.
 - If something is wrong: one line in the standard error, and it ends with 1.

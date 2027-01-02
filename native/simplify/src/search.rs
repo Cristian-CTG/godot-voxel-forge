@@ -21,6 +21,17 @@ pub struct Part {
 }
 
 impl Part {
+    /// The block of cells that the search keeps for it: from where to where
+    pub fn bounds(&self) -> (Cell, Cell) {
+        let half = i64::from(self.half);
+        let mut lo: Cell = std::array::from_fn(|i| self.cells.iter().map(|c| c[i]).min().unwrap_or(0));
+        let mut hi: Cell = std::array::from_fn(|i| self.cells.iter().map(|c| c[i] + 1).max().unwrap_or(1));
+        if self.mirror {
+            let m = hi[0].max(1 - half - lo[0]);
+            (lo[0], hi[0]) = (1 - half - m, m);
+        }
+        (lo, hi)
+    }
     pub fn flipped(&self) -> HashSet<Cell> {
         self.cells.iter().map(|c| [-c[0] - i64::from(self.half), c[1], c[2]]).collect()
     }
@@ -186,13 +197,7 @@ fn best_box(v: &Block<f64>, mirror: bool, s: &mut Vec<f64>) -> Best {
 /// Boxes of a part, from the most useful to the least. Empty space inside a box counts against it, the more the farther from the shape
 pub fn search(parts: &[Part], me: usize, strict: f64, most: usize) -> Vec<Found> {
     let p = &parts[me];
-    let half = i64::from(p.half);
-    let mut lo: Cell = std::array::from_fn(|i| p.cells.iter().map(|c| c[i]).min().unwrap_or(0));
-    let mut hi: Cell = std::array::from_fn(|i| p.cells.iter().map(|c| c[i] + 1).max().unwrap_or(1));
-    if p.mirror {
-        let m = hi[0].max(1 - half - lo[0]);
-        (lo[0], hi[0]) = (1 - half - m, m);
-    }
+    let (lo, hi) = p.bounds();
     let mut m = Block::new(std::array::from_fn(|i| (hi[i] - lo[i]) as usize), false);
     for c in &p.cells {
         let q: [usize; 3] = std::array::from_fn(|i| (c[i] - lo[i]) as usize);

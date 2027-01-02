@@ -18,7 +18,9 @@ One JSON. Metres, +y up, it faces +z and its left is +x. A short example: [examp
 
 - `follow`: `{"LeftKneePad": ["LeftLowerLeg", 0.5]}`, who turns in part with another. `bend`: `{"LowerArm": 70}`, degrees that a joint turns at most. Both are for the check of the joints.
 
-Machines write other forms: `at` and `turn` in a bone (from its parent); `cells` and `put` in a part (each cell with the colour of its six sides, and how cells become metres); `boxed` (faces with their drawing); and `faces` (drawings with `shapes`, one for each expression).
+A piece has at most 4,000,000 cubes, a corner is at most 1000 cubes from the middle, and `check` needs the cubes of all the parts inside 64,000,000 places: what passes that is said, with the name of the part.
+
+Machines write other forms: `at` and `turn` in a bone (from its parent), and `stood` (how it was turned at rest, if `expand` already took the turn away); `cells` and `put` in a part (each cell with the colour of its six sides, and how cells become metres); `boxed` (faces with their drawing); and `faces` (drawings with `shapes`, one for each expression).
 
 ## What it does
 
