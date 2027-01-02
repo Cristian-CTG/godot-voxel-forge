@@ -33,7 +33,7 @@ def tool(name):
 
 
 def run(*cmd):
-    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=280)
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, encoding="utf-8", timeout=280)
     if r.returncode:
         raise Trouble(r.stderr.strip()[-800:])
     return json.loads(r.stdout) if r.stdout.strip() else None
@@ -79,7 +79,7 @@ def fewer(piece, boxes, keep, d):
     got = run(tool("simplify"), d / "ask.json")
     wide, high, ink = pixels(d / "drawing.png")
     out = []
-    for p, q, o in zip(piece["parts"], json.loads((d / "boxes.json").read_text())["parts"], parts):
+    for p, q, o in zip(piece["parts"], json.loads((d / "boxes.json").read_text(encoding="utf-8"))["parts"], parts):
         f = frames[o["frame"]]
         world = lambda v: [sum(f[x][i] * v[x] for x in range(3)) for i in range(3)]
         boxed = []
@@ -105,7 +105,7 @@ def export(source, out, to="godot", levels=(), keep=(), loose=False, scale=1.0, 
         todo = [(out, source, None)]
         if levels:
             run(tool("forge"), "expand", source, d / "whole.json")
-            piece = json.loads((d / "whole.json").read_text())
+            piece = json.loads((d / "whole.json").read_text(encoding="utf-8"))
             for i, n in enumerate(levels, 1):
                 less, got = fewer(piece, n, list(keep), d)
                 (d / f"{i}.json").write_text(json.dumps(less))
