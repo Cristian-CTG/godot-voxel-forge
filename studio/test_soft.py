@@ -318,6 +318,24 @@ def build():
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s)
 
+    def test_a_trunk_step_by_step(self):
+        code = '''from soft.person import Person
+from soft.parts import TORSO, torso
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(TORSO) + 1):
+        m, rows = torso(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1 and all(p.x > -1e-9 for p in m.v), f"step {step}: two faces on the same side of an edge"
+        loops = sorted(len(h) for h in m.holes()); want = [7, 7] + [6] * (step >= 7) if step < 12 else [6, 7, 8]
+        assert loops == sorted(want) or step == 11 and loops == [6, 7, 8], f"step {step}: open loops of {loops}"
+        assert all(len(q) in (4, 5) for q in f), f"step {step}: a face that is not of four sides"
+    assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
+    b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 214)
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'

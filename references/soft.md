@@ -69,6 +69,12 @@ Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apa
 
 `bust` cuts a panel out of the chest and joins a round shape of 12 faces to its edge, so there is a valley between the two. `wear(..., taut=.8)` makes the cloth go straight over that valley and over that of the seat: cloth is stretched, it is not a copy of the body. The loops of `cuts` are straight, for hems. `strands(b, rows, tips, ...)` is hair that goes down together and then ends in one point for each column.
 
+### Parts, step by step
+
+A part is learnt alone before it is joined to another. `soft.model.Model` has the operations of a modeller: `tube` (rings), `extrude`, `delete`, `cut` (a loop between two rows), `column` (a loop along several), and `whole` for the mirror; `holes()` gives the open loops, which is where the next part goes. `soft.parts.torso(P, step)` is the trunk in the 12 steps of the channel, and stops at the one that is asked: `STEP=7 python3 studio/soft.py examples/parts/torso.py`.
+
+What those steps teach: the trunk is a bottle, with a tall upper row and a very low slope to the neck; the shoulder is **two faces of the side pulled out**, a short wing whose two faces below are deleted, and that is why the hole of the arm has 6 points and the arm is a cylinder of 6; the hips are a cone of two rows whose edge goes up to the sides; and the bridge between the legs joins the middle edge of the front to a narrow strip of the back with two cuts, which leaves 8 points for each leg.
+
 ### From a drawing
 
 Ask for a sheet as the channel does: front, left side and back, strictly orthographic, the same scale and ground, white background, arms 20 degrees from the body, tight clothes, no text. Then, in this order:
