@@ -13,6 +13,8 @@ pub struct Part {
     pub ink: Vec<[u32; 6]>,
     pub half: bool,
     pub off: [f64; 3],
+    pub moved: [f64; 6], // size and place after it was made, when it did not turn
+    pub frame: f64, // parts that turned the same way have the same one
     pub key: HashSet<Cell>,
     pub mirror: bool,
     pub twin: Option<usize>,

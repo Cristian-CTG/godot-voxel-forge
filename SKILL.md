@@ -32,7 +32,7 @@ For anything larger than one simple object, read [references/method.md](referenc
 4. **Look at the picture.** OK means that nothing is broken, not that it looks right. Compare shape first, then colour, then light.
 5. Change the largest difference, one at a time, and call `show` again. `view: "before"` puts both versions side by side.
 6. When it is finished, `show` the library without `piece`: all together reveal which one does not match the style.
-7. `weigh` the scene where they will live.
+7. `weigh` the scene where they will live; with `cost: true` before making pieces lighter, to know if triangles are what limits.
 
 Useful in `show`: `view: "parts"` labels each part and gives its size and what it touches, `view: "read"` shows outline, greys and how it looks from afar, `mode: "clay"` to judge shape without colour, `focus: "part"` or `[x, y, z, radius]` for a close-up, `light: "night"` for what gives light, `reference` to see an image next to it, and `times: [0, 0.2, 0.4]` for something that moves.
 
@@ -47,9 +47,12 @@ Useful in `show`: `view: "parts"` labels each part and gives its size and what i
 | Characters that move, any hard style | `rig.gd`. [references/joints.md](references/joints.md) |
 | Walks with character, actions, effects of a blow, blinking and expressions | `rig.gd`, `feel.gd`, `face.gd`. [references/motion.md](references/motion.md) |
 | Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. [references/animals.md](references/animals.md) |
-| Low poly, smooth or imported models | [references/styles.md](references/styles.md) |
+| Low poly, cartoon with a line of ink, smooth or imported models | [references/styles.md](references/styles.md) |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. [references/blueprint.md](references/blueprint.md) |
 | Something that must look like a picture, once its shape is there | `critique`. [references/compare.md](references/compare.md) |
+| A mesh that exists already, or a round shape made elsewhere, as cubes | `voxelize`. [references/voxelize.md](references/voxelize.md) |
+| The piece goes to Roblox, Unity, Unreal, Blender or the web; or there is no Godot | `export`. [references/export.md](references/export.md) |
+| Show the piece to the person, so that they turn it and play it | `view`. [references/export.md](references/export.md) |
 | The light version of a cube piece: crowds, far away | `simplify`. [references/simplify.md](references/simplify.md) |
 | A piece with too many triangles, or before using one many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and [references/light.md](references/light.md): what to model and what to draw |
 | A slow scene | [references/optimize.md](references/optimize.md) |

@@ -51,6 +51,24 @@ def apart():
     return env
 
 
+def screened(cmd, room, size=(320, 240)):
+    """Where to draw. Everything ends when Godot ends, and Godot ends when this program does."""
+    if not sys.platform.startswith("linux") or os.environ.get("STUDIO_SCREEN") == "window":
+        return cmd
+    if shutil.which("kwin_wayland") and shutil.which("dbus-run-session"):
+        run, bus = room / "run.sh", room / "bus.conf"
+        bus.write_text(BUS.replace("/tmp", str(room)))
+        words = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [cmd[0], "--display-driver", "wayland", *cmd[1:]])
+        run.write_text(f"#!/bin/sh\nexec {words}\n")
+        run.chmod(0o700)
+        return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", str(size[0]), "--height", str(size[1]), "--no-lockscreen", "--socket", f"studio-{secrets.token_hex(6)}", "--exit-with-session", str(run)]
+    if shutil.which("Xvfb") and shutil.which("xvfb-run"):
+        return ["xvfb-run", "-a", cmd[0], "--display-driver", "x11", *cmd[1:]]
+    if os.environ.get("STUDIO_SCREEN") == "hidden":
+        raise Trouble("There is no virtual screen (KWin or Xvfb), and STUDIO_SCREEN=hidden forbids opening a window.")
+    return cmd
+
+
 class Studio:
     def __init__(self, project):
         self.project = project
@@ -60,6 +78,17 @@ class Studio:
         self.dir = Path(tempfile.mkdtemp(prefix="studio-"))
 
     def start(self):
+        for wait in (3, 10, 20, None):      # another program can hold the whole graphics card for a moment
+            try:
+                return self.start_once()
+            except Trouble as e:
+                if "Couldn't create Vulkan device" not in str(e) + self.tail(200):
+                    raise
+                if wait is None:
+                    raise Trouble("The graphics card did not let Godot in, four times. It is not your piece: another program is using it (a game, a model of AI). Look at nvidia-smi, wait, and ask again. Do not close what is not yours")
+                time.sleep(wait)
+
+    def start_once(self):
         exe = godot()
         env = apart()
         if not (self.project / ".godot").is_dir():
@@ -90,21 +119,7 @@ class Studio:
         raise Trouble("Godot did not start:\n" + self.tail())
 
     def screen(self, cmd, env):
-        """Where to draw. Everything ends when Godot ends, and Godot ends when this program does."""
-        if not sys.platform.startswith("linux") or os.environ.get("STUDIO_SCREEN") == "window":
-            return cmd
-        if shutil.which("kwin_wayland") and shutil.which("dbus-run-session"):
-            run, bus = self.dir / "run.sh", self.dir / "bus.conf"
-            bus.write_text(BUS.replace("/tmp", str(self.dir)))
-            words = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [cmd[0], "--display-driver", "wayland", *cmd[1:]])
-            run.write_text(f"#!/bin/sh\nexec {words}\n")
-            run.chmod(0o700)
-            return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", "320", "--height", "240", "--no-lockscreen", "--socket", f"studio-{secrets.token_hex(6)}", "--exit-with-session", str(run)]
-        if shutil.which("Xvfb") and shutil.which("xvfb-run"):
-            return ["xvfb-run", "-a", cmd[0], "--display-driver", "x11", *cmd[1:]]
-        if os.environ.get("STUDIO_SCREEN") == "hidden":
-            raise Trouble("There is no virtual screen (KWin or Xvfb), and STUDIO_SCREEN=hidden forbids opening a window.")
-        return cmd
+        return screened(cmd, self.dir)
 
     def read(self):
         while b"\n" not in self.rest:
@@ -137,9 +152,9 @@ class Studio:
             return self.ask(what, False)
         return got
 
-    def tail(self):
+    def tail(self, many=12):
         try:
-            return "\n".join((self.dir / "godot.log").read_text(errors="replace").splitlines()[-12:])
+            return "\n".join((self.dir / "godot.log").read_text(errors="replace").splitlines()[-many:])
         except OSError:
             return ""
 
@@ -225,9 +240,66 @@ TOOLS = [
         "light": {"type": "string", "enum": ["picture", "again", "studio"], "description": "picture (default): finds the light of the picture once, remembers it and puts it on yours. again: finds it again, after repainting a lot. studio: neutral light. A piece with its own WorldEnvironment always keeps its own"},
         "flat": {"type": "boolean", "description": "The first time: the picture is an exact flat view (front, side, top) and from is its exact angle. Only size and place are looked for"},
         "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
-    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
-        "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "light", "optimize"]}}}}]
+    {"name": "voxelize", "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string", "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"}, "piece": {"type": "string"}, "state": {"type": "string"}, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name"},
+        "cubes": {"type": "number", "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene", "minimum": 2, "maximum": 190}, "colours": {"type": "integer", "description": "How many colours at most (12). Few: large clean faces", "minimum": 1, "maximum": 62},
+        "mirror": {"type": "boolean", "description": "Both halves equal, copied from its left (+x)"}, "turn": {"type": "number", "description": "Degrees around y, if it does not face +z"}, "save": {"type": "string", "description": "res:// path of the scene, .scn"}, "project": {"type": "string"}}}},
+    {"name": "export", "description": "Takes a piece made of cubes to any engine, as .glb: Godot, Roblox, Unity, Unreal, Blender or the web, with its skeleton, clips, expressions and wear in one drawing. Joins faces of different colours, so it has fewer triangles with the same shape. A piece written in JSON (guide export) needs no Godot at all. With levels, one lighter file for each distance.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string", "description": "A library .gd made with cubes.gd, or a piece .json"}, "piece": {"type": "string"}, "state": {"type": "string"},
+        "to": {"type": "string", "enum": ["godot", "roblox", "unity", "unreal", "blender", "web"], "description": "godot if it is not said. roblox: meshes of 20000 triangles at most and a larger drawing, because it blurs it"},
+        "levels": {"type": "array", "items": {"type": "integer"}, "description": "Boxes of each level of distance, from near to far: [385, 180, 95]"}, "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes in those levels"},
+        "loose": {"type": "boolean", "description": "One mesh for each part, instead of one for all"}, "scale": {"type": "number", "description": "Units of the game in a metre (1)"}, "texel": {"type": "integer", "description": "Pixels for each cube in the drawing", "minimum": 1, "maximum": 16},
+        "save": {"type": "string", "description": "Where, ending in .glb"}, "project": {"type": "string"}}}},
+    {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+        "target": {"type": "string", "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
+        "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
+    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
+        "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "cost": {"type": "boolean", "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"}, "eye": {"type": "array", "items": {"type": "number"}, "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"}, "size": {"type": "array", "items": {"type": "integer"}, "description": "With cost: pixels of the screen, [1920, 1080] by default"}, "project": {"type": "string"}}}},
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
+
+
+def tell_parts(now, past):
+    """Part by part: the worst, what the last change did to each one, and where to stop insisting. Returns (lines, what to remember)."""
+    if not now:
+        return [], {}
+    keep, better, worse, touched, stuck = {}, [], [], [], []
+    for k, p in now.items():
+        was = past.get(k)
+        sure = max(1.0, 2.5 * p["noise"])      # a smaller change can be chance
+        keep[k] = {"is": p["is"], "best": p["is"], "tries": 0, "noise": p["noise"]}
+        if not was:
+            continue
+        d = p["is"] - was["is"]
+        keep[k].update(best=max(p["is"], was["best"]), tries=was["tries"])
+        if p["is"] > was["best"] + sure:
+            keep[k]["tries"] = 0
+        elif d <= sure and (p.get("changed") or 0) > .03:      # it was worked on, and it is not better than it already was
+            keep[k]["tries"] += 1
+        if d > sure:
+            better.append(f"{k} {d:+.1f}")
+        elif d < -sure:
+            worse.append(f"{k} {d:+.1f}")
+        elif (p.get("changed") or 0) > .03:
+            touched.append(k)
+        if keep[k]["tries"] >= 2 and d <= sure and (p.get("changed") or 0) > .03:
+            stuck.append(k)
+    first = sorted(now, key=lambda k: now[k]["is"])
+    lines = ["Part by part, the worst first: " + "; ".join(f"{k} {now[k]['is']:.0f}" + (f" ({', '.join(now[k]['say'])})" if now[k]["say"] and i < 6 else "") for i, k in enumerate(first[:12]))]
+    if past:
+        if better:
+            lines.append("  Better: " + ", ".join(better))
+        if worse:
+            lines.append("  WORSE: " + ", ".join(worse) + ". If you did not mean to touch them, undo that")
+        if touched:
+            lines.append("  Changed, and neither better nor worse: " + ", ".join(touched[:10]))
+        gone = [k for k in past if k not in now]
+        if gone:
+            lines.append("  NO LONGER SEEN: " + ", ".join(gone) + ". It was taken out, renamed, or something covers it")
+        if not (better or worse or touched or gone):
+            lines.append("  No part changed enough to be seen from here")
+        if stuck:
+            lines.append("  STUCK: " + ", ".join(stuck) + ". Two changes did not help. Do not insist the same way: look at its pair in large, write what shape the picture shows, and build that part again")
+    return lines, keep
 
 
 def tell_light(l, yaw):
@@ -479,9 +551,19 @@ class Server:
     def project(self, args):
         given = args.pop("project", None) or self.default
         target = args.get("target", "")
+        if target.endswith(".json"):      # it needs no project of Godot
+            return Path(given or os.getcwd()).expanduser().resolve()
         if not given and os.path.isabs(target):
             return project_of(target)
         return project_of(given or os.getcwd())
+
+    def engine(self, project, full):
+        """Who takes the photos: Godot, or forge for what is written in JSON"""
+        import plain
+        key = full if full.suffix == ".json" else project
+        if key not in self.studios:
+            self.studios[key] = plain.Plain(full) if full.suffix == ".json" else Studio(project)
+        return self.studios[key]
 
     def simplify(self, a, project):
         t = time.time()
@@ -528,6 +610,132 @@ class Server:
         pic = Path(seen["image"]).read_bytes() if seen.get("image") and Path(seen["image"]).is_file() else None
         return "\n".join(lines) + "\n" + seen["text"] + f"\n({time.time() - t:.1f} s)", pic, True
 
+    def neutral(self, a, root, full, d):
+        """(the piece in the file of forge, what went wrong). Godot only reads what is written for it"""
+        if full.suffix in (".json", ".glb"):
+            return full, None
+        source = d / "piece.json"
+        target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
+        with self.lock:
+            got = self.engine(root, full).ask({"op": "neutral", "target": target, "into": str(source), **{k: a[k] for k in ("piece", "state") if a.get(k)}})
+        return source, None if got["ok"] else got["text"]
+
+    def view(self, a):
+        """One page with the piece inside, for the person: it opens in any browser"""
+        import forge
+        import view
+        root = self.project(a)
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else root / full).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        name = a.get("piece") or full.stem
+        out = (root / Path((a.get("save") or f"{name}.html").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".html" or not out.is_relative_to(root):
+            raise Trouble(f"save has to end in .html and be inside {root}")
+        if out.exists() and "Voxel Forge</title>" not in out.read_text(encoding="utf-8", errors="replace")[:400]:
+            raise Trouble(f"{out.name} already exists and was not made by view. Give another name in save")
+        with tempfile.TemporaryDirectory() as d:
+            source, lack = self.neutral(a, root, full, Path(d))
+            if lack:
+                return lack, None, False
+            try:
+                what = view.data(source, find(a["reference"], root) if a.get("reference") else None, name)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(view.page(what), encoding="utf-8")
+        fix = what["report"]["fix"]
+        return "\n".join([f"Saved: {out} ({out.stat().st_size / 1e6:.1f} MB). One file with everything inside: give it to the person, it opens in any browser",
+                          "There: turn it, play its clips, spread its parts, and touch a fault to go to it",
+                          *([f"{len(fix)} TO FIX:"] + [f"  {f['text']}" for f in fix] if fix else ["Its faults were not measured: it is not made of cubes"] if what["report"].get("unmeasured") else ["No fault of those that are measured"]),
+                          *([f"While it is being made: python3 {HERE / 'view.py'} {full} opens it and shows each change as soon as the file is saved"] if full.suffix == ".json" else [])]), None, True
+
+    def export(self, a):
+        """A piece to any engine. Written in JSON it does not need Godot at all; written in GDScript, Godot only reads it once"""
+        import forge
+        t = time.time()
+        given = Path(a["target"].replace("res://", "", 1)).expanduser()
+        plain = given.suffix == ".json"
+        root = Path(a.pop("project", None) or self.default or os.getcwd()).expanduser().resolve() if plain else self.project(a)
+        full = (given if given.is_absolute() else root / given).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        out = (root / Path((a.get("save") or f"{full.stem}{'_' + a['piece'] if a.get('piece') else ''}.glb").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".glb" or not out.is_relative_to(root):
+            raise Trouble(f"save has to end in .glb and be inside {root}")
+        levels = [int(n) for n in a.get("levels") or []]
+        made = Path(str(out) + ".made")
+        for p in (out, *(out.with_name(f"{out.stem}_{i}.glb") for i in range(1, len(levels) + 1))):
+            if p.exists() and not made.exists():
+                raise Trouble(f"{p.name} already exists and was not made by export. Give another name in save")
+        with tempfile.TemporaryDirectory() as d:
+            pic = Path(d) / "photo.png"
+            source, lack = self.neutral(a, root, full, Path(d))
+            if lack:
+                return lack, None, False
+            out.parent.mkdir(parents=True, exist_ok=True)
+            made.write_text("Made by export: it can be written again\n")
+            try:
+                lines, files = forge.export(source, out, a.get("to") or "godot", levels, a.get("keep") or (), bool(a.get("loose")), float(a.get("scale") or 1), a.get("texel"), pic)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
+            photo = pic.read_bytes()
+        lines += ["Saved: " + ", ".join(str(p) for p in files), "The picture was drawn from the same file, without any engine. Open it in yours before you call it done"]
+        return "\n".join(lines) + f"\n({time.time() - t:.1f} s)", photo, True
+
+    def voxelize(self, a, project):
+        t = time.time()
+        exe = native("voxelize")
+        if not exe:
+            raise Trouble("voxelize is a program in Rust, and it is not built. Once: cargo build --release in " + str(KIT / "native/voxelize"))
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else project / full).resolve()
+        target = "res://" + full.relative_to(project).as_posix() if full.is_relative_to(project) else str(full)
+        save = (a.get("save") or f"{full.stem}_{a.get('piece') or ''}_cubes.scn".replace("__", "_")).replace("res://", "", 1)
+        out = (project / save).resolve()
+        if out.suffix != ".scn" or not out.is_relative_to(project):
+            raise Trouble("save has to be a scene of the project that ends in .scn")
+        made = Path(str(out) + ".made")
+        plan = out.with_suffix(".json")
+        for p in (out, plan):
+            if p.exists() and not made.exists():
+                raise Trouble(f"{p.name} already exists and was not made by voxelize. Give another name in save")
+        cubes, colours = float(a.get("cubes") or 64), int(a.get("colours") or 12)
+        ask = {"target": target, **{k: a[k] for k in ("piece", "state", "only") if a.get(k)}}
+        with self.lock, tempfile.TemporaryDirectory() as d:
+            if project not in self.studios:
+                self.studios[project] = Studio(project)
+            s, d = self.studios[project], Path(d)
+            got = s.ask({**ask, "op": "mesh", "into": str(d / "mesh.bin"), "cubes": cubes, "colours": colours, "mirror": bool(a.get("mirror")), "turn": float(a.get("turn") or 0)})
+            if not got["ok"]:
+                return got["text"], None, False
+            began = time.time()
+            r = subprocess.run(exe + [str(d / "mesh.bin"), str(d / "cubes.json")], capture_output=True, text=True, timeout=280)
+            if r.returncode:
+                raise Trouble(r.stderr.strip()[-600:])
+            n, count = json.loads(r.stdout), time.time() - began
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(d / "cubes.json", plan)
+            made.write_text("Made by voxelize: it can be written again\n")
+            name = "res://" + out.relative_to(project).as_posix()
+            done = s.ask({"op": "cubed", "cubes": "res://" + plan.relative_to(project).as_posix(), "save": name})
+            if not done["ok"]:
+                return done["text"], None, False
+            was = s.ask({**ask, "op": "show", "view": "iso", "light": "studio"})
+            before = d / "before.png"
+            if was.get("image") and Path(was["image"]).is_file():
+                shutil.copyfile(was["image"], before)
+            seen = s.ask({"op": "show", "target": name, **({"reference": str(before)} if before.is_file() else {})})
+            pic = Path(seen["image"]).read_bytes() if seen.get("image") and Path(seen["image"]).is_file() else None
+        lines = [f"{n['triangles']} triangles of any shape -> {n['cubes']} cubes ({n['size'][0]} wide, {n['size'][1]} tall, {n['size'][2]} deep) of {n['cube'] * 100:.2f} cm, {n['colours']} colours, {done['tris']} triangles. Counted in {count:.2f} s"]
+        if n["thin"] > n["cubes"] * .2:
+            lines.append(f"CAREFUL: {n['thin']} cubes are only surface: the mesh is open there, or thinner than a cube. Look for holes, or ask for more cubes")
+        lines += [f"Saved: {name}, a scene that needs no code; and {plan.name}, for your script: var c := Cubes.new({n['cube']:.5f}); c.read(\"res://{plan.relative_to(project).as_posix()}\", Vector3i(0, 0, {-(n['size'][2] // 2)})); c.move = Vector3(.5, 0, .5)",
+                  "It is a DRAFT of volume: good proportions, and steps without intention. Take from it where each thing ends, group its steps in plates, and split it in parts for the joints (part, split)",
+                  "--- what show says of the cubes. Last picture: the original"]
+        return "\n".join(lines) + "\n" + seen["text"] + f"\n({time.time() - t:.1f} s)", pic, True
+
     def blueprint(self, a, project):
         ask = {k: v for k, v in a.items() if k != "project"}
         ask["reference"] = str(find(a["reference"], project))
@@ -570,9 +778,7 @@ class Server:
         ask["target"] = "res://" + full.relative_to(project).as_posix() if full.is_relative_to(project) else str(full)
         ask = {k: v for k, v in ask.items() if v is not None}
         with self.lock:
-            if project not in self.studios:
-                self.studios[project] = Studio(project)
-            s = self.studios[project]
+            s = self.engine(project, full)
             t = time.time()
             got = s.ask({**ask, "cams": [], "size": [8, 8], "into": ""})
             if not got["ok"]:
@@ -599,6 +805,15 @@ class Server:
             say["relight"] = not got.get("own") and a.get("light") != "studio"
             if a.get("light") != "again" and not a.get("from"):
                 say["light"] = past.get("light")
+            tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10] + ("" if isinstance(s, Studio) else " forge")      # a number of another version of the tool does not compare, nor of another engine
+            same = not a.get("from") and past.get("tool") == tool and past.get("parts")
+            # the same picture in another light is not a change of the piece
+            same = same and bool(past.get("relight")) == bool(say["relight"]) and a.get("light") != "again"
+            last = note.with_suffix(".last.png")
+            note.parent.mkdir(parents=True, exist_ok=True)
+            if not same:
+                last.unlink(missing_ok=True)
+            say.update(names=got.get("names"), last=str(last), memory=str(note.with_suffix(".npz")), noise={k: p["noise"] for k, p in past["parts"].items()} if same else {})
             eye = subprocess.Popen(eye_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=plain_env())
             noise = []
             threading.Thread(target=lambda: noise.extend(eye.stderr), daemon=True).start()
@@ -623,7 +838,6 @@ class Server:
                 eye.wait()
             if end is None:
                 raise Trouble("The second look stopped: " + "".join(noise)[-600:])
-        tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10]      # a number of another version of the tool does not compare
         was, now = (past.get("score") if not a.get("from") and past.get("tool") == tool else None), end["score"]
         total = end["total"]
         lines = [f"{pic.name}{' ' + str(zone) if zone else ''}: {total:.1f} of 100. " + ", ".join(f"{k} {v:.0f}" for k, v in now.items())]
@@ -632,6 +846,8 @@ class Server:
             more = total - past["total"]
             lines.append(f"Since last time: {more:+.1f}" + (" (" + ", ".join(f"{k} {v:+.1f}" for k, v in d.items()) + ")" if d else "") + (". CLOSER" if more > .6 else ". FURTHER: consider undoing it" if more < -.6 else ". Too little to say: look at the pairs"))
         q = end["camera"]
+        told, parts = tell_parts(end.get("parts"), past["parts"] if same else {})
+        lines += told or ["No number for each part: this state is one single mesh. Give the state that has its parts loose"]
         lines.append(f"Framing found: {abs(q[0]):.0f} degrees to its {'left' if q[0] >= 0 else 'right'}, {q[1]:.0f} from above, likeness {end['like']:.2f}" + (f", outline {end['outline'] * 100:.0f} %" if end["outline"] is not None else "") + (". TOO DIFFERENT TO JUDGE DETAILS: either it is another side (call again with another from), or large parts are missing or out of place. Write the list of parts of the picture, one by one, and say which yours lacks; put them in place with camera and compare (guide: picture) and come back" if end["like"] < .6 else ""))
         if say["relight"]:
             lines.append(tell_light(end["light"], q[0]))
@@ -640,8 +856,27 @@ class Server:
         lines += [f"  Small spot of colour at pixel {z['at']} of the reference: yours has {max(0, z['has']) * 100:.0f} % of it" for z in end["spots"][:6]]
         lines.append("The number only serves to compare two versions of your piece in this same picture: 100 is never reached. LOOK at the pairs and name each thing that is different before touching anything")
         note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "from": a.get("from") or past.get("from"), "light": end.get("light") or past.get("light")}))
+        note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "from": a.get("from") or past.get("from"), "light": end.get("light") or past.get("light"), "relight": bool(say["relight"]), "parts": parts}))
         return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
+
+    def cost(self, a, project, env):
+        """What the graphics card spends its time on: it needs a real screen size, and the card to itself."""
+        size = a.get("size") or [1920, 1080]
+        eye = a.get("eye") or []
+        if eye and len(eye) != 6:
+            raise Trouble("eye is six numbers, in metres: where the eye is and what it looks at: x y z  x y z")
+        cmd = [godot(), "--path", str(project), "--resolution", "%dx%d" % tuple(size), "--disable-vsync", "--audio-driver", "Dummy", "-s", str(KIT / "project/voxel_forge/cost_check.gd"), "--", a["scene"]] + (["eye"] + [str(float(x)) for x in eye] if eye else [])
+        with tempfile.TemporaryDirectory(prefix="studio-cost-") as room:
+            for wait in (3, 10, 20, None):      # another program can hold the whole graphics card for a moment
+                r = subprocess.run(screened(cmd, Path(room), size), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+                if "Couldn't create Vulkan device" not in r.stdout + r.stderr or wait is None:
+                    break
+                time.sleep(wait)
+        said = r.stdout + r.stderr
+        if "COST:" not in said:
+            raise Trouble("The cost could not be measured:\n" + "\n".join(said.splitlines()[-12:]))
+        keep = [l for l in r.stdout.splitlines() if l.startswith(("  ", "COST:"))]
+        return "\n".join(keep), "COST: " in r.stdout and "not found" not in r.stdout and "needs" not in r.stdout and "no 3D camera" not in r.stdout
 
     def call(self, name, args):
         """(text, picture or None, ok)"""
@@ -652,14 +887,19 @@ class Server:
             if topic not in files:
                 raise Trouble("Topics: " + ", ".join(files))
             return files[topic].read_text(encoding="utf-8"), None, True
+        if name in ("export", "view"):
+            return self.export(args) if name == "export" else self.view(args)
         project = self.project(args)
         if name == "weigh":
             env = apart()
             cmd = [godot(), "--headless", "--path", str(project), "--fixed-fps", "60", "-s", str(KIT / "project/voxel_forge/heavy_check.gd"), "--", args["scene"]] + (["all"] if args.get("all") else [])
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
+            if args.get("cost") or args.get("eye"):
+                cost, ok = self.cost(args, project, env)
+                return "\n".join(keep[:80] + [cost]), None, ok and "WEIGHT: OK" in r.stdout
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
-        if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint", "simplify"):
+        if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint", "simplify", "voxelize"):
             raise Trouble(f"Unknown tool: {name}")
         for key, rule in next(t for t in TOOLS if t["name"] == name)["inputSchema"]["properties"].items():
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
@@ -668,8 +908,21 @@ class Server:
             return self.blueprint(args, project)
         if name == "simplify":
             return self.simplify(args, project)
+        if name == "voxelize":
+            return self.voxelize(args, project)
         if name == "critique":
             return self.critique(args, project)
+        if name == "show" and args["target"].endswith(".json"):
+            import forge
+            full = Path(args["target"]).expanduser()
+            full = (full if full.is_absolute() else project / full).resolve()
+            if not full.is_file():
+                raise Trouble(f"No such file: {full}")
+            try:
+                with self.lock:
+                    return self.engine(project, full).show(args)
+            except forge.Trouble as e:
+                raise Trouble(str(e))
         if name == "look":
             args = {"refs": [{"path": str(find(p, project)), "zone": args.get("zone"), **marks_of(find(p, project))} for p in args["pictures"]]}
         elif name == "camera":
@@ -803,7 +1056,7 @@ def listen(server, where):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; view TARGET [PIECE] [STATE] [--reference PICTURE]; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--listen", metavar="SOCKET", help="serve at this socket of the computer instead of the standard input")
     p.add_argument("--view")
@@ -820,6 +1073,12 @@ def main():
     p.add_argument("--save")
     p.add_argument("--boxes", type=int, help="simplify: how many at most")
     p.add_argument("--keep", nargs="+", help="simplify: parts that deserve more boxes")
+    p.add_argument("--cubes", type=float, help="voxelize: how many cubes tall")
+    p.add_argument("--colours", type=int, help="voxelize: how many at most")
+    p.add_argument("--mirror", action="store_true", help="voxelize: both halves equal")
+    p.add_argument("--turn", type=float, help="voxelize: degrees around y, so that it faces +z")
+    p.add_argument("--to", help="export: godot, roblox, unity, unreal, blender or web")
+    p.add_argument("--levels", nargs="+", type=int, help="export: boxes of each level of distance")
     p.add_argument("--uneven", action="store_true", help="blueprint: its two halves are not equal")
     p.add_argument("--flat", action="store_true", help="critique: the picture is an exact flat view")
     p.add_argument("--only", nargs="+", help="only these parts, by the start of their name")
@@ -834,6 +1093,10 @@ def main():
     p.add_argument("--crop", nargs=4, type=float, help="trace, and compare without camera: part of the reference: left top right bottom, 0 to 1. With camera and in critique use --zone, in pixels")
     p.add_argument("--limit", type=float, help="how much the background may change between neighbouring pixels (9)")
     p.add_argument("--times", nargs="+", type=float)
+    p.add_argument("--all", action="store_true", help="weigh: also list the heaviest and densest meshes")
+    p.add_argument("--cost", action="store_true", help="weigh: also measure where the time of the graphics card goes")
+    p.add_argument("--eye", nargs=6, type=float, metavar=("X", "Y", "Z", "TO_X", "TO_Y", "TO_Z"), help="weigh --cost: where to look from and at what, in metres")
+    p.add_argument("--size", nargs=2, type=int, metavar=("WIDE", "TALL"), help="weigh --cost: pixels of the screen (1920 1080)")
     p.add_argument("--out", default="sheet.png")
     a = p.parse_args()
     if a.what == ["tools"]:      # what the server offers, for those that wrap it (entries.mjs reads studio/tools.json)
@@ -848,6 +1111,8 @@ def main():
     if a.what[0] == "show":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("smooth", a.smooth), ("uv", a.uv), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+    elif a.what[0] == "weigh":
+        names.update({k: v for k, v in (("all", a.all), ("cost", a.cost), ("eye", a.eye), ("size", a.size)) if v})
     elif a.what[0] == "look":
         names = {"pictures": a.what[1:], "zone": a.zone}
     elif a.what[0] in ("camera", "measure"):
@@ -860,6 +1125,15 @@ def main():
     elif a.what[0] == "simplify":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("boxes", a.boxes), ("keep", a.keep), ("save", a.save)) if v})
+    elif a.what[0] == "view":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("save", a.save)) if v})
+    elif a.what[0] == "export":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("to", a.to), ("levels", a.levels), ("keep", a.keep), ("save", a.save)) if v})
+    elif a.what[0] == "voxelize":
+        names = dict(zip(("target", "piece", "state"), a.what[1:]))
+        names.update({k: v for k, v in (("cubes", a.cubes), ("colours", a.colours), ("mirror", a.mirror), ("turn", a.turn), ("only", a.only), ("save", a.save)) if v})
     elif a.what[0] == "critique":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names = dict(zip(("target", "piece", "state"), a.what[1:]))

@@ -18,6 +18,23 @@ Todo lo de la imagen lo construye GDScript, sin programa de modelado ni archivos
 |---|---|
 | ![Las dos personas y el banco de trabajo, de cerca](docs/people.jpg) | ![El generador y las tuberías, de cerca](docs/machine.jpg) |
 
+## Un personaje, tres estilos
+
+![La misma minera tres veces: hecha de cubos, en low poly con caras planas y como dibujo animado con línea de tinta](docs/styles.jpg)
+
+La misma minera, cada vez a partir de un juego de láminas. Un agente de IA la escribió en código, la miró con el estudio y la corrigió, con las observaciones de una persona.
+
+| | Cubos | Low poly | Dibujo animado |
+|---|---|---|---|
+| Aspecto | Cubos gastados, con manchas y óxido | Caras planas, de un tono cada una | Línea de tinta, color plano y un tono de sombra |
+| Hecha con | Este kit, en Godot | Python en Blender | Python en Blender |
+| Triángulos | 10.364 | 10.954 | 29.938, cerca de la mitad de la línea de tinta |
+| Animaciones | 12 | 15 | 15 |
+
+![Las tres mineras de espaldas, con sus mochilas](docs/styles-back.jpg)
+
+Las dos imágenes salen del visor de este proyecto (`view`). El kit solo hace cubos y partes rígidas: en las otras dos, el estudio midió, comparó y mostró lo que Blender construía. Los modelos no están en este repositorio. Lo aprendido con cada estilo está en [references/styles.md](references/styles.md).
+
 ## El estudio
 
 ![Lámina de un generador: vistas de frente, izquierda, atrás y 3/4, con reglas en metros](docs/studio.jpg)
@@ -38,11 +55,14 @@ Cada `FIX` con número aparece rodeado en la imagen. Los errores de código trae
 | Pide | Cuándo |
 |---|---|
 | `blueprint` | La imagen tiene vistas rectas (frente, lado, arriba). Mide los cubos y da el volumen que encaja en todas |
+| `voxelize` | Tienes una malla (`.glb`, `.obj`, una escena) de Blender, Tripo u otro sitio. Se convierte en cubos con sus colores: un boceto de volumen |
+| `export` | Está terminada y va a Roblox, Unity, Unreal, Blender, la web o Godot, como `.glb` con esqueleto y animaciones. Una pieza escrita en JSON no necesita Godot |
+| `view` | La persona quiere verla: una página que abre en cualquier navegador. Se gira, se anima, se separan sus partes y se va a cada fallo |
 | `simplify` | Una pieza de cubos ya terminada, convertida en pocas cajas con un dibujo pequeño, para multitudes y distancia. Conserva esqueleto y animaciones |
 | `measure` | Una imagen de tres cuartos. Señalas esquinas; encuentra la cámara y las da en metros |
 | `trace`, `camera` | Una vista recta, o varios ángulos y fotos hechas de cerca |
 | `compare` | Las formas grandes, en centímetros |
-| `critique` | Los detalles. Encuentra el mismo encuadre y la misma luz, y dice en qué difiere la tuya: forma, color, luz y detalle. Tras cada cambio: más cerca o más lejos |
+| `critique` | Los detalles. Encuentra el mismo encuadre y la misma luz, y dice en qué difiere la tuya: forma, color, luz y detalle. Tras cada cambio: más cerca o más lejos, y un número por parte, para que un ojo sin pupila no se pierda en la media |
 
 Se ajustó con el criterio de una persona sobre tres piezas: ayuda a mirar, no es un juez. [Cómo se probó](references/compare.md).
 
@@ -66,6 +86,8 @@ Otros estilos no necesitan el kit:
 | `shelf.gd`, `tidy.gd` | Guarda las piezas terminadas y une caras. Solo se rehace lo que cambias |
 | `lighten.gd`, `native/lighten` | Une caras planas que se ven casi igual, en Rust, y muestra las dos versiones lado a lado en el estudio (`--view lighter`). En las 15 piezas de la demo, 17 % menos de triángulos: desde nada hasta 34 % |
 | `native/simplify` | El trabajo de `simplify`, en Rust: unas diez veces más rápido. Sin él, Python hace lo mismo |
+| `native/voxelize` | El trabajo de `voxelize`, en Rust: una malla de 22.000 triángulos en una décima de segundo. Sin él, `voxelize` no funciona |
+| `native/forge`, `studio/forge.py` | Piezas sin ningún motor: las construye desde un JSON, encuentra sus fallos, las dibuja con el procesador y escribe `.glb`. Hace falta para `export` y `view` |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
 | `heavy_check.gd` | Encuentra lo que vuelve lenta **cualquier** escena de Godot sin que se note |
@@ -112,6 +134,7 @@ En la carpeta de un proyecto de Godot:
 omg voxel-forge show kit/pieces.gd lamp on    # cuatro vistas con reglas, y qué corregir
 omg voxel-forge show scenes/room.tscn --view parts
 omg voxel-forge weigh scenes/room.tscn        # qué hace lenta la escena
+omg voxel-forge weigh scenes/room.tscn --cost # y en qué se va el tiempo de la tarjeta: píxeles o formas
 omg voxel-forge kit                           # copia el kit voxel a res://voxel_forge/
 omg voxel-forge --help
 ```
@@ -146,7 +169,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
 - Solo para `blueprint`, `critique` y `simplify`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
-- Solo para `--view lighter` y `lighten.gd`: Rust (`cargo build --release` en `native/lighten`, una vez). Lo mismo en `native/simplify` acelera `simplify` y le quita la necesidad de `uv`.
+- Solo para `--view lighter` y `lighten.gd`: Rust (`cargo build --release` en `native/lighten`, una vez). Lo mismo en `native/simplify` acelera `simplify` y le quita la necesidad de `uv`. `voxelize` la necesita en `native/voxelize`, y `export` y `view` en `native/forge`.
 
 ## ¿Qué modelo de IA necesitas?
 

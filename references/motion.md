@@ -99,6 +99,8 @@ body.get_node("Face").express("smile", 2.0)
 ```
 
 - Draw all of them with one function and other numbers. The points must match one by one, so never let a piece disappear: leave it thin.
+- An expression moves points and never changes a colour. Teeth, tongue and the dark of the mouth are pieces of their own: keep them inside the head, and bring them out in the expressions that open the mouth.
+- With a scarf or a high collar, check that the mouth is seen with the head at rest, and with each expression.
 - No eyelid is needed: the top of the eye comes down with its lash, and the skin behind shows.
 - Curve of a shut eye: downwards it blinks, upwards it laughs, straight it hurts. With one curve for all, every blink looks like a laugh.
 - Brows say more than the mouth. Both inner ends down: anger. Up, with the outer ends down: sadness. All high: surprise.

@@ -41,6 +41,22 @@ In an RTX 4050 Laptop, at 1200 x 900, with one light with shadows. With a single
 
 To change from one to the other with distance, `visibility_range_end` in the mesh of the original and `visibility_range_begin` in the simple one.
 
+## A whole set of levels, measured
+
+A worn character of 25450 triangles, with its stains and the shade of its corners in the drawing:
+
+| Level | Boxes | Triangles | Outline |
+|---|---|---|---|
+| Near | 385 | 4906 | 100 % |
+| Middle | 180, `keep` head, hair, helmet, scarf | 2358 | 96 % |
+| Far | 95, the same | 1228 | 90 % |
+| Background | 24, from a state with only its 24 large parts | 292 | 78 % |
+
+- Every part gets one box at least. For a few hundred triangles, give the piece a state without fingers, straps or tools, and paint the eyes on the head.
+- Put the meshes of all the levels under one skeleton, each with its `visibility_range_begin` and `visibility_range_end`: one animation moves them all.
+- With `wear`, the colours of the drawing are those of `worn.gdshader` with its starting values. Other values in the material are not copied.
+- The face made with `Rig.face()` stays as it is, and blinks.
+
 ## Limits
 
 - Only for `cubes.gd`. Pieces of `forge.gd`, `figure.gd` or imported models: not yet.

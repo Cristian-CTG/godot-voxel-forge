@@ -2,9 +2,9 @@ extends Node
 ## Gives life to a face made with Rig.face(): it blinks by itself, never at an even pace, and passes from one expression to another.
 ##     body.get_node("Face").express("smile", 2.0)      # two seconds, and back to its own. 0: until told otherwise
 ## `during` says which one goes with each movement: {"punch": "angry"}. A blow or a shout can ask for its own at any time
-var mesh: MeshInstance3D
-var during := {}
-var closed := {}              # how closed each expression already leaves the eyes, 0..1: the blink only adds the rest
+@export var mesh: MeshInstance3D      # exported, so that they stay in a saved scene
+@export var during := {}
+@export var closed := {}              # how closed each expression already leaves the eyes, 0..1: the blink only adds the rest
 var every := Vector2(1.8, 5.5)      # seconds between blinks
 var pace := 9.0               # how fast it changes: 9 takes a tenth of a second
 var _play: AnimationPlayer

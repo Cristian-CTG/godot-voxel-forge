@@ -1,0 +1,25 @@
+{
+  "name": "robot", "cube": 0.05,
+  "wear": {"#c98a2e": [3, 2, 1], "#5d6670": [1, 2, 1]},
+  "bones": [
+    {"name": "Hips", "joint": [0, 7, 0]},
+    {"name": "Head", "parent": "Hips", "joint": [0, 15, 0]},
+    {"name": "LeftUpperArm", "parent": "Hips", "joint": [5, 13.5, 0], "twin": true},
+    {"name": "LeftUpperLeg", "parent": "Hips", "joint": [2, 7, 0], "twin": true}
+  ],
+  "parts": [
+    {"name": "body", "bone": "Hips", "grain": 0.5, "do": [["box", [-4, 6.5, -2.5], [4, 15, 2.5], "#c98a2e"], ["bevel", [-4, 6.5, -2.5], [4, 15, 2.5]], ["box", [-2, 10, 2.5], [2, 13, 3], "#5d6670"], ["box", [-1, 11, 3], [1, 12, 3.5], "#7be8ff!"]]},
+    {"name": "head", "bone": "Head", "grain": 0.5, "do": [["box", [-3, 15, -2.5], [3, 20, 2.5], "#5d6670"], ["bevel", [-3, 15, -2.5], [3, 20, 2.5]], ["box", [1, 17, 2.5], [2, 18.5, 3], "#7be8ff!"], ["box", [-0.5, 20, -0.5], [0, 22, 0.5], "#c98a2e"], ["mirror"]]},
+    {"name": "arm_Left", "bone": "LeftUpperArm", "twin": true, "grain": 0.5, "do": [["box", [4, 7, -1], [6, 14, 1], "#5d6670"], ["box", [4, 5, -1.5], [6.5, 7.5, 1.5], "#c98a2e"]]},
+    {"name": "leg_Left", "bone": "LeftUpperLeg", "twin": true, "grain": 0.5, "do": [["box", [1, 1.5, -1], [3, 7, 1], "#5d6670"], ["box", [0.5, 0, -1.5], [3.5, 2, 2.5], "#c98a2e"]]}
+  ],
+  "clips": [
+    {"name": "walk", "tracks": [
+      {"bone": "Hips", "times": [0, 0.2, 0.4, 0.6, 0.8], "places": [0, 0.364, 0, 0, 0.35, 0, 0, 0.364, 0, 0, 0.35, 0, 0, 0.364, 0]},
+      {"bone": "LeftUpperLeg", "times": [0, 0.4, 0.8], "degrees": [-20, 0, 0, 20, 0, 0, -20, 0, 0]},
+      {"bone": "RightUpperLeg", "times": [0, 0.4, 0.8], "degrees": [20, 0, 0, -20, 0, 0, 20, 0, 0]},
+      {"bone": "LeftUpperArm", "times": [0, 0.4, 0.8], "degrees": [22, 0, 0, -22, 0, 0, 22, 0, 0]},
+      {"bone": "RightUpperArm", "times": [0, 0.4, 0.8], "degrees": [-22, 0, 0, 22, 0, 0, -22, 0, 0]}
+    ]}
+  ]
+}

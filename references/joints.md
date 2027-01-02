@@ -26,6 +26,8 @@ Do not mix: a cube that stretches at the elbow stops being a cube.
 
 `Rig.disc(z, y, radius)` gives the outline of the disc.
 
+With `cubes.gd`, `split(mine, joint, radius)` leaves a hidden ball in each half. In small cubes a ball is expensive: it was 85 % of the triangles of a leg, and nobody saw it. For an elbow or a knee, which turn around one axis, give that axis: `split(mine, joint, radius, 0)`. It leaves an axle in large steps, closes as well, and took a whole character from 15,646 to 10,364 triangles. When a plain limb costs more than a detailed head, look inside it first.
+
 ## 3. Where the joint goes
 
 - In the middle of the volume, not on its edge. In a rigid part this is what keeps it closed.
@@ -55,6 +57,9 @@ return r.build(material, state == "game")      # true: one single mesh, for the 
 
 - Bone names are those of `SkeletonProfileHumanoid`: `LeftUpperArm`, `LeftLowerArm`, `LeftHand`, `LeftUpperLeg`, `LeftLowerLeg`, `LeftFoot`...
 - It faces +z and its left is +x. Around x, negative brings an arm or a thigh forward and positive folds a knee.
+- Arms open at rest, or fingers half closed: draw each limb straight down on its grid, and open it with `r.stand = {"LeftUpperArm": Vector3(0, 0, .4)}`. Every movement starts from there. Cubes drawn on a slope turn into a staircase.
+- A knee pad or an elbow patch: give it its own bone, child of the thigh, and `r.follow = {"LeftKneePad": ["LeftLowerLeg", .5]}`. It turns half of what the knee does, and neither sinks nor comes off.
+- What the hand holds is a bone or a part of the hand. A bone goes in the list after the one that holds it.
 - It comes with `idle`, `walk`, `wave` and `crouch`, and on request `run`, `jump`, `punch`, `hurt` and walks with character: guide `motion`. The legs are solved so the foot stays on the ground.
 - Whoever moves the node must use `speed`, or the feet slide.
 - Full example: `demo/robot.gd`.
@@ -69,7 +74,7 @@ return r.build(material, state == "game")      # true: one single mesh, for the 
 
 - `view: "joints"` measures holes, not parts that go through each other.
 - Animations from other files have not been tested.
-- There are no fingers, no face and no cloth.
+- No cloth. Fingers and face are up to each character: bones with the names of the profile, and `Rig.face()` (guide `motion`).
 
 ## Sources
 

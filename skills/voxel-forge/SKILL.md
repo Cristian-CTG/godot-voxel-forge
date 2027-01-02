@@ -43,9 +43,12 @@ For anything larger than one simple object, read `omg voxel-forge guide method` 
 | Low poly, smooth or imported models | `guide styles` |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. `guide blueprint` |
 | Something that must look like a picture, once its shape is there | `critique`. `guide compare` |
+| A mesh that exists already, or a round shape made elsewhere, as cubes | `voxelize`. `guide voxelize` |
+| The piece goes to Roblox, Unity, Unreal, Blender or the web; or there is no Godot | `export`. `guide export` |
+| Show the piece to the person, so that they turn it and play it | `view`. `guide export` |
 | The light version of a cube piece: crowds, far away | `simplify`. `guide simplify` |
 | A piece with too many triangles, or any piece before it is used many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and `guide light`: what to model and what to draw |
-| A slow scene | `weigh`, and `guide optimize` |
+| A slow scene, or before making pieces lighter | `weigh --cost` (where the time of the graphics card goes: pixels or shapes), and `guide optimize` |
 
 Each `guide <topic>` is `omg voxel-forge guide <topic>`. `measure` and `camera` take their marks as JSON: `omg voxel-forge measure --input marks.json`.
 

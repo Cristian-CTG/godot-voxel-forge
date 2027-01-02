@@ -33,6 +33,49 @@ INSIDE_OUT = """var t := SurfaceTool.new()
 	for v in f: t.add_vertex(v)
 	o.mesh = t.commit()"""
 
+STANDS = """extends SceneTree
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const Rig := preload("res://voxel_forge/rig.gd")
+func area(m: Mesh) -> float:
+	var f := m.get_faces()
+	var a := 0.0
+	for i in range(0, f.size(), 3): a += (f[i + 1] - f[i]).cross(f[i + 2] - f[i]).length() * .5
+	return a
+func _init() -> void:
+	print("ANIMALS load ", load("res://voxel_forge/beast.gd").can_instantiate())      # they extend rig.gd: a repeated name breaks them
+	var m := []
+	for w: Dictionary in [{}, {Color.RED: [4, 2, true]}]:
+		var c := Cubes.new(.1)
+		c.wear = w
+		c.box(Vector3i(-2, 0, -2), Vector3i(2, 1, 2), Color.RED)
+		c.box(Vector3i(0, 2, 0), Vector3i(0, 4, 0), Color.RED)
+		m.append(c.mesh())
+	var big := func(k: int) -> bool: return Array(m[k].surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]).all(func(v: Vector2) -> bool: return v.x >= 262144.0)
+	var plain := Array(m[0].surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]).all(func(v: Vector2) -> bool: return v.x < 256.0 and v.y < 256.0)
+	print("WEAR same shape ", is_equal_approx(area(m[0]), area(m[1])), ", marked ", big.call(1), ", plain untouched ", plain and not big.call(0))
+	var r := Rig.new({"Hips": ["", Vector3(0, 1, 0)], "Spine": ["Hips", Vector3(0, 1.1, 0)], "LeftUpperArm": ["Spine", Vector3(.2, 1.5, 0)], "LeftLowerArm": ["LeftUpperArm", Vector3(.2, 1.2, 0)], "LeftPad": ["LeftUpperArm", Vector3(.2, 1.2, 0)]})
+	r.stand = {"LeftUpperArm": Vector3(0, 0, PI / 2)}      # drawn straight down, and it stands open
+	r.follow = {"LeftPad": ["LeftLowerArm", .5]}
+	r.moves = ["crouch"]
+	var b := BoxMesh.new()
+	b.size = Vector3(.02, .02, .02)
+	r.add("LeftLowerArm", _put(b, Vector3(.2, 1.0, 0)), "forearm")
+	var n := r.build(null)
+	root.add_child(n)
+	var sk: Skeleton3D = n.get_node("Skeleton3D")
+	var at: Vector3 = sk.get_node("forearm").mesh.get_aabb().get_center()
+	var a: Animation = n.get_node("AnimationPlayer").get_animation("crouch")
+	var t := a.find_track("Skeleton3D:LeftUpperArm", Animation.TYPE_ROTATION_3D)
+	print("STAND mesh %.2f clip %.2f" % [at.distance_to(Vector3(.7, 1.5, 0)), a.rotation_track_interpolate(t, 0.0).angle_to(Quaternion(Vector3.BACK, PI / 2))])
+	var half := a.rotation_track_interpolate(a.find_track("Skeleton3D:LeftPad", Animation.TYPE_ROTATION_3D), 1.2).get_angle()
+	print("FOLLOW half %.2f" % (half / a.rotation_track_interpolate(a.find_track("Skeleton3D:LeftLowerArm", Animation.TYPE_ROTATION_3D), 1.2).get_angle()))
+	n.free()
+	quit()
+func _put(m: Mesh, p: Vector3) -> Mesh:
+	var s := SurfaceTool.new()
+	s.append_from(m, 0, Transform3D(Basis(), p))
+	return s.commit()
+"""
 TWICE = """extends SceneTree
 const Cubes := preload("res://cubes.gd")
 func _init() -> void:
@@ -727,7 +770,7 @@ static func make(_k: String, state: String) -> Node3D:
                          for x in range(a[0], a[0] + n[0]) for y in range(a[1], a[1] + n[1]) for z in range(a[2], a[2] + n[2])}
                 other = {(-x - half, y, z) for x, y, z in cells}
                 for n, l in enumerate([cells | other] if i % 2 else [cells, other]):
-                    parts.append({"name": f"part_{i}_{n}", "size": .025 if half else .05, "grain": .5 if half else 1, "cells": [[*c, 0, *(r.choice((255, 65280, 33488896)) for _ in range(6))] for c in sorted(l)]})
+                    parts.append({"name": f"part_{i}_{n}", "size": .025 if half else .05, "grain": .5 if half else 1, **({"move": [1.05, 1, 1, .01, -.005, .02], "frame": k % 2} if i == 3 else {}), "cells": [[*c, 0, *(r.choice((255, 65280, 33488896)) for _ in range(6))] for c in sorted(l)]})
             got = []
             for name, cmd in (("python", studio.eye_command("simplify.py", False)), ("rust", exe)):
                 ask = self.dir / f"{name}.json"
@@ -784,6 +827,32 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("show", target="cut.gd", piece="leg")
         self.assertFalse(bad, text)
 
+    def test_cost_says_where_the_time_goes(self):
+        """weigh with cost draws the scene and takes each thing away: lights and shadows are listed only if there are any, and without a camera it asks for an eye."""
+        (self.dir / "room.tscn").write_text("""[gd_scene format=3]
+[sub_resource type="BoxMesh" id="b"]
+size = Vector3(4, 0.2, 4)
+[node name="Room" type="Node3D"]
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("b")
+[node name="Lamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+shadow_enabled = true
+omni_range = 9.0
+""")
+        text, bad = self.call_tool("weigh", scene="res://room.tscn", cost=True)
+        self.assertIn("no 3D camera", text)
+        self.assertTrue(bad)
+        text, bad = self.call_tool("weigh", scene="res://room.tscn", eye=[3, 2, 3, 0, 0, 0], size=[640, 360])
+        self.assertFalse(bad, text)
+        self.assertIn("WEIGHT: OK", text)
+        self.assertRegex(text, r"from \(3.0, 2.0, 3.0\): [\d.]+ ms of graphics card at 640x360")
+        self.assertIn("1 lights on, 1 with shadow, 1 of those reach the eye", text)
+        for what in ("half the resolution", "no shadows", "the widest light with shadow, off (9 m)", "noise:"):
+            self.assertIn(what, text)
+        self.assertRegex(text, r"COST: [\d.]+ ms")
+        self.assertIn("six numbers", self.call_tool("weigh", scene="res://room.tscn", eye=[1, 2, 3])[0])
+
     def test_no_face_is_drawn_twice(self):
         """A row that joined towards one side and not towards the other drew part of a cut limb twice, and it flickered."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -793,6 +862,17 @@ static func make(_k: String, _s: String) -> Node3D:
             r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=90)
             self.assertNotIn("ERROR", r.stdout + r.stderr)
             self.assertIn("TWICE 0 of 80", r.stdout)
+
+    def test_wear_stand_and_follow(self):
+        """Wear costs nothing to who does not use it; a character stands as told, and its movements start there."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "project.godot").write_text("config_version=5\n")
+            shutil.copytree(HERE.parent / "project/voxel_forge", Path(tmp) / "voxel_forge")
+            (Path(tmp) / "t.gd").write_text(STANDS)
+            r = subprocess.run([shutil.which(os.environ.get("GODOT", "godot")) or "godot4", "--headless", "--path", tmp, "-s", "t.gd"], capture_output=True, text=True, timeout=90)
+            self.assertNotIn("ERROR", r.stdout + r.stderr)
+            for what in ("ANIMALS load true", "WEAR same shape true, marked true, plain untouched true", "STAND mesh 0.00 clip 0.05", "FOLLOW half 0.50"):
+                self.assertIn(what, r.stdout)
 
     def test_wrong_words_are_explained(self):
         text, _, bad = self.show(piece="post", view="fit")
@@ -859,6 +939,29 @@ static func make(_k: String, state: String) -> Node3D:
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    def test_hinge(self):
+        """An axle instead of a ball inside a knee: it closes as well, with much less than half of the triangles."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for k in ("rig", "cubes"): (self.dir / f"voxel_forge/{k}.gd").write_text((HERE.parent / f"project/voxel_forge/{k}.gd").read_text())
+        (self.dir / "knee.gd").write_text("""extends RefCounted
+const Rig := preload("res://voxel_forge/rig.gd")
+const Cubes := preload("res://voxel_forge/cubes.gd")
+const LIST := {"knee": {"states": ["ball", "axle", "none"]}}
+static func make(_k: String, state: String) -> Node3D:
+\tvar r := Rig.new({"Hips": ["", Vector3(0, .6, 0)], "LeftLowerLeg": ["Hips", Vector3(0, .3, 0)]})
+\tvar c := Cubes.new(.015)
+\tc.box(Vector3i(-12, 0, -12), Vector3i(12, 40, 12), Color(.5, .4, .7))
+\tvar two: Array = c.split(func(p: Vector3i) -> bool: return p.y >= 20, Vector3(0, 20, 0), 0.0 if state == "none" else 9.5, 0 if state == "axle" else -1)
+\tfor i in 2: r.add(["Hips", "LeftLowerLeg"][i], two[i].mesh(), ["upper", "lower"][i])
+\treturn r.build(StandardMaterial3D.new())
+""")
+        cost = {}
+        for state in ("ball", "axle", "none"):
+            text, _, bad = self.show(target="knee.gd", piece="knee", state=state, view="joints")
+            self.assertEqual("Closed when bending: knee" in text, state != "none", text)
+            cost[state] = int(re.search(r"(\d+) triangles", text)[1])
+        self.assertLess(cost["axle"] * 4, cost["ball"], cost)
+
     @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_blueprint(self):
         """Three views drawn from a known body: it must give back that body, cube by cube."""
@@ -898,6 +1001,193 @@ Image.fromarray(im).save(sys.argv[1])""")
         text, _ = self.call_tool("blueprint", reference="sheet.png", views={**views, "right": views["left"]})
         self.assertIn("do not fit with the other views. Much", text)
 
+    def test_part_by_part(self):
+        """What the last change did to each part, and when to stop insisting."""
+        import studio
+        now = lambda n, changed=.5: {"eye": {"is": n, "say": [], "noise": .2, "changed": changed}, "boot": {"is": 60, "say": [], "noise": .2, "changed": 0}}
+        said, past = studio.tell_parts(now(50), {})
+        self.assertEqual(len(said), 1)
+        for n, word, stuck in ((42, "WORSE: eye -8.0", False), (50, "Better: eye +8.0", False), (50.3, "neither better nor worse: eye", True), (58, "Better: eye +7.7", False), (58, "neither", False)):
+            said, past = studio.tell_parts(now(n), past)
+            self.assertIn(word, "\n".join(said))
+            self.assertEqual("STUCK: eye" in "\n".join(said), stuck, n)
+            self.assertNotIn("boot", "\n".join(said[1:]))
+        self.assertIn("No part changed", "\n".join(studio.tell_parts(now(58, 0), past)[0]))
+        self.assertIn("NO LONGER SEEN: boot", "\n".join(studio.tell_parts({"eye": now(58, 0)["eye"]}, past)[0]))
+
+    def test_waits_for_the_graphics_card(self):
+        import studio
+        s, tries, real = studio.Studio(self.dir), [], studio.time.sleep
+        def busy():
+            tries.append(1)
+            if len(tries) < 3: raise studio.Trouble("Godot did not start:\nERROR: Couldn't create Vulkan device (VkResult error -3).")
+        s.start_once, studio.time.sleep = busy, lambda n: None
+        try:
+            s.start()
+            self.assertEqual(len(tries), 3)
+            tries.clear()
+            s.start_once = lambda: (_ for _ in ()).throw(studio.Trouble("Godot did not start:\nCouldn't create Vulkan device"))
+            with self.assertRaisesRegex(studio.Trouble, "It is not your piece"): s.start()
+            s.start_once = lambda: tries.append(1) or (_ for _ in ()).throw(studio.Trouble("Godot did not start:\nanother thing"))
+            with self.assertRaisesRegex(studio.Trouble, "another thing"): s.start()
+            self.assertEqual(len(tries), 1)      # only that reason is worth waiting for
+        finally:
+            studio.time.sleep = real
+
+    def glb(self, path):
+        b = Path(path).read_bytes()
+        n = struct.unpack("<I", b[12:16])[0]
+        self.assertEqual((b[:4], struct.unpack("<I", b[8:12])[0]), (b"glTF", len(b)))
+        return json.loads(b[20:20 + n]), b[28 + n:]
+
+    def test_export_without_godot(self):
+        """A piece written in JSON, to .glb: closed, looking outwards, with its bones and its clip."""
+        import studio
+        if not studio.native("forge") or not studio.native("simplify"): self.skipTest("native/forge or native/simplify is not built: cargo build --release")
+        out = self.dir / "apart"
+        out.mkdir()
+        cmd = [sys.executable, str(HERE / "forge.py"), str(HERE.parent / "examples/robot.json"), str(out / "robot.glb"), "--levels", "14", "--to", "roblox"]
+        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": ""})      # with nothing else at hand, Godot included
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ("robot.glb", "robot_1.glb"):
+            j, d = self.glb(out / name)
+            self.assertEqual([a["name"] for a in j["animations"]], ["walk"])
+            self.assertEqual([j["nodes"][i]["name"] for i in j["skins"][0]["joints"]], ["Root", "Hips", "Head", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg"])
+            p = j["meshes"][0]["primitives"][0]
+            def read(i, kind, many):
+                a = j["accessors"][i]
+                v = struct.unpack_from(f"<{a['count'] * many}{kind}", d, j["bufferViews"][a["bufferView"]]["byteOffset"])
+                return [v[k:k + many] for k in range(0, len(v), many)]
+            at, n, ix = read(p["attributes"]["POSITION"], "f", 3), read(p["attributes"]["NORMAL"], "f", 3), [i[0] for i in read(p["indices"], "H", 1)]
+            whole = 0
+            for a, b, c in zip(ix[::3], ix[1::3], ix[2::3]):
+                u, v = [[at[q][k] - at[a][k] for k in range(3)] for q in (b, c)]
+                out_ = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+                self.assertGreater(sum(x * y for x, y in zip(out_, n[a])), 0)
+                whole += sum(x * y for x, y in zip(at[a], out_)) / 6
+            self.assertGreater(whole, .08, name)      # cubic metres: a closed body seen from outside
+            self.assertLess(whole, .2, name)
+        bad = self.dir / "bad.json"
+        for text, word in (('{"parts": [{"name": "a", "bone": "x", "do": [["box", [0,0,0], [1,1,1], "#ffffff"]]}]}', "there is no bone 'x'"), ('{"parts": [{"name": "a", "do": [["ball"]]}]}', "is not a step"), ('{"parts": []}', "no cubes")):
+            bad.write_text(text)
+            r = subprocess.run([*cmd[:2], str(bad), str(out / "bad.glb")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(word, r.stderr)
+            self.assertFalse((out / "bad.glb").exists())
+
+    def test_check_without_godot(self):
+        """Each fault, made on purpose: it is found, in its place, and without it there is none."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        bones = [{"name": "Hips", "joint": [0, 6, 0]}, {"name": "LeftLowerLeg", "parent": "Hips", "joint": [0, 3, 0]}]
+        clip = lambda y: [{"name": "sit", "tracks": [{"bone": "Hips", "times": [0, 1], "places": [0, .6, 0, 0, y, 0]}]}]
+        leg = {"name": "leg", "bone": "LeftLowerLeg", "do": [["box", [-1, 0, -1], [1, 4, 1], "#8899aa"]]}
+        body = lambda *more: {"name": "body", "bone": "Hips", "do": [["box", [-2, 2, -2], [2, 10, 2], "#aa5533"], *more]}
+        cases = {"none": ([body(), leg], .6), "flicker": ([body(), leg, {"name": "badge", "bone": "Hips", "do": [["box", [-1, 6, 0], [1, 8, 2], "#22cc44"]]}], .6),
+                 "loose": ([body(["box", [6, 6, 0], [7, 7, 1], "#ffffff"]), leg], .6), "joint": ([body(["carve", [-2, 2, -2], [2, 5, 2]]), {**leg, "do": [["box", [-1, 0, -1], [1, 1, 1], "#8899aa"], ["box", [1, 0, -1], [3, 6, 1], "#8899aa"]]}], .6), "clip": ([body(), leg], .5)}
+        for kind, (parts, y) in cases.items():
+            p = self.dir / f"{kind}.json"
+            p.write_text(json.dumps({"cube": .1, "bones": bones, "parts": parts, "clips": clip(y)}))
+            r = subprocess.run([*studio.native("forge"), "check", str(p)], capture_output=True, text=True, env={"PATH": ""})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            fix = json.loads(r.stdout)["fix"]
+            self.assertEqual({f["kind"] for f in fix}, set() if kind == "none" else {kind}, (kind, fix))
+            if kind == "flicker":
+                self.assertEqual(len(fix), 1)
+                self.assertIn(" 400 cm2", fix[0]["text"])
+                self.assertEqual([round(v) for v in fix[0]["n"]], [0, 0, 1])
+                self.assertEqual(sorted(fix[0]["who"]), ["badge", "body"])
+        text, bad = self.call_tool("show", target="flicker.json")
+        self.assertTrue(bad)
+        self.assertIn("FIX 1: two faces flicker", text)
+        text, bad = self.call_tool("show", target="none.json", clip="sit")
+        self.assertFalse(bad, text)
+        self.assertIn("is not for a piece in JSON", self.call_tool("show", target="none.json", focus="leg")[0])
+        (self.dir / "none.json").write_text("{")      # it changed: it is read again
+        text, bad = self.call_tool("show", target="none.json")
+        self.assertTrue(bad)
+        self.assertIn("the JSON is wrong", text)
+
+    def test_photos_without_godot(self):
+        """A camera of critique: the cube falls where it should, with its number, its paint and its shadow."""
+        import plain, studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        p = self.dir / "two.json"
+        p.write_text(json.dumps({"cube": .1, "parts": [{"name": "floor", "do": [["box", [-10, -1, -10], [10, 0, 10], "#808080"]]}, {"name": "box", "do": [["box", [-2, 4, -2], [2, 6, 2], "#ff0000"]]}]}))
+        s = plain.Plain(p)
+        try:
+            def shot(how, view=(0, 89.9), **more):
+                cam = cameras.save((cameras.looking(*view), 100.0, 0.0, 0.0, 0.0), (200, 200))
+                got = s.ask({"op": "shots", "cams": [cam], "size": [200, 200], "into": str(self.dir / "p"), "how": how, **more})
+                self.assertTrue(got["ok"], got)
+                _, raw = self.pixels(self.dir / "p0.png")
+                return lambda x, y: tuple(raw[(y * 200 + x) * 4:(y * 200 + x) * 4 + 4])
+            paint = shot("albedo")
+            self.assertEqual((paint(100, 100), paint(119, 100), paint(122, 100)), ((255, 0, 0, 255), (255, 0, 0, 255), (128, 128, 128, 255)))
+            self.assertEqual(shot("id")(100, 100), (24, 8, 8, 255))
+            self.assertEqual(shot("albedo", (0, 0))(100, 2)[3], 0)      # nothing there
+            sun = shot(None, light={"to": [1, 1, 0], "sun": [1, 1, 1], "ambient": [0, 0, 0]})
+            self.assertLess(sun(60, 100)[0], 20)      # the shadow falls away from the sun
+            self.assertGreater(sun(160, 100)[0], 80)
+        finally:
+            s.stop()
+
+    def test_view(self):
+        """One page with everything inside, which a name cannot break."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        p = self.dir / "sly.json"
+        p.write_text(json.dumps({"parts": [{"name": "</script><b>", "do": [["box", [0, 0, 0], [1, 1, 1], "#ffffff"]]}]}))
+        text, bad = self.call_tool("view", target="sly.json")
+        self.assertFalse(bad, text)
+        page = (self.dir / "sly.html").read_text()
+        self.assertEqual(page.count("</script>"), 1)
+        self.assertNotRegex(page, r'(src|href)="?http|fetch\("http|@import')
+        p.write_text(json.dumps({"parts": [{"name": "a", "do": [["box", [0, 0, 0], [1, 1, 1], "#ffffff"]]}]}))
+        subprocess.run([*studio.native("forge"), "export", str(p), str(self.dir / "other.glb")], check=True, capture_output=True)
+        text, bad = self.call_tool("view", target="other.glb")      # made elsewhere: seen, and it does not say that it has no faults
+        self.assertFalse(bad, text)
+        self.assertNotIn("No fault", text)
+        (self.dir / "own.html").write_text("of the user")
+        self.assertTrue(self.call_tool("view", target="sly.json", save="own.html")[1])
+        self.assertEqual((self.dir / "own.html").read_text(), "of the user")
+
+    def test_export_of_a_library(self):
+        """The same shape as in Godot, with fewer triangles, and nothing of the user is written over."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "rig.gd"): (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        (self.dir / "pup.gd").write_text('extends RefCounted\nconst Cubes := preload("res://voxel_forge/cubes.gd")\nconst Rig := preload("res://voxel_forge/rig.gd")\nconst LIST := {"pup": {"states": ["game"]}}\nstatic func make(_k: String, _s: String) -> Node3D:\n\tvar r := Rig.new({"Hips": ["", Vector3(0, .2, 0)], "Head": ["Hips", Vector3(0, .5, 0)]})\n\tr.stand.Head = Vector3(0, 0, .5)\n\tr.moves = ["idle"]\n\tvar c := Cubes.new(.1)\n\tc.box(Vector3i(-2, 0, -1), Vector3i(2, 4, 1), Color(.8, .3, .2))\n\tc.box(Vector3i(0, 1, 1), Vector3i(0, 3, 1), Color(.2, .3, .8))\n\tr.add("Hips", c.mesh(), "body")\n\tc = Cubes.new(.1)\n\tc.box(Vector3i(-1, 5, -1), Vector3i(1, 7, 1), Color(.9, .8, .3))\n\tr.add("Head", c.mesh(), "head")\n\treturn r.build(StandardMaterial3D.new(), true)\n')
+        text, bad = self.call_tool("export", target="pup.gd", save="pup.glb")
+        self.assertFalse(bad, text)
+        j, _ = self.glb(self.dir / "pup.glb")
+        self.assertIn("pup.glb: 24 triangles", text)      # two boxes, whatever their colours
+        a = j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+        self.assertAlmostEqual(a["min"][0], -.15 * math.cos(.5) - .3 * math.sin(.5), 4)      # the head is turned: it is its corner
+        self.assertAlmostEqual(a["max"][1], .5 + .3 * math.cos(.5) + .15 * math.sin(.5), 4)
+        self.assertFalse(any("rotation" in n for n in j["nodes"]))      # and its bone is not turned at rest
+        (self.dir / "hers.glb").write_text("of the user")
+        self.assertTrue(self.call_tool("export", target="pup.gd", save="hers.glb")[1])
+        self.assertEqual((self.dir / "hers.glb").read_text(), "of the user")
+
+    def test_voxelize(self):
+        """A closed body is filled, its colours are kept, and what was made by the user is not written over."""
+        import studio
+        if not studio.native("voxelize"): self.skipTest("native/voxelize is not built: cargo build --release")
+        (self.dir / "two.gd").write_text('extends Node3D\nfunc _init() -> void:\n' + "".join(f"\tvar m{i} := MeshInstance3D.new()\n\tvar b{i} := BoxMesh.new()\n\tb{i}.size = Vector3({x}, 2, 1)\n\tvar k{i} := StandardMaterial3D.new()\n\tk{i}.albedo_color = Color({c})\n\tb{i}.material = k{i}\n\tm{i}.mesh = b{i}\n\tm{i}.position.y = {y}\n\tadd_child(m{i})\n" for i, (x, c, y) in enumerate(((2, ".8, .1, .1", 1), (1, ".1, .1, .8", 3)))))
+        text, bad = self.call_tool("voxelize", target="two.gd", cubes=16, save="two_cubes.scn")
+        self.assertFalse(bad, text)
+        d = json.loads((self.dir / "two_cubes.json").read_text())
+        self.assertEqual(d["size"], [8, 16, 4])
+        count = {c: sum(f.count(k) for f in d["floors"]) for k, c in d["colours"].items()}
+        self.assertEqual(sum(count.values()), 8 * 8 * 4 + 4 * 8 * 4)      # full inside too
+        self.assertEqual(len(count), 2)
+        self.assertIn("2.00 x 4.00 x 1.00 m", text)
+        (self.dir / "own.scn").write_text("of the user")
+        self.assertTrue(self.call_tool("voxelize", target="two.gd", save="own.scn")[1])
+        self.assertEqual((self.dir / "own.scn").read_text(), "of the user")
+
     @unittest.skipUnless(os.environ.get("EYE"), "slow, and downloads 88 MB: EYE=1 to run it")
     def test_critique(self):
         """A picture taken from a known place: it finds the framing, and knows that a robot without eyes is further from it."""
@@ -936,6 +1226,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         text, bad = self.call_tool("critique", **ask)
         self.assertIn("FURTHER", text)
         self.assertIn("Small light", text)
+        self.assertRegex(text, r"WORSE: .*head")
 
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()

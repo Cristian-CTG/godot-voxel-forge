@@ -18,6 +18,23 @@ Everything in the picture is built by GDScript, without a modelling program or i
 |---|---|
 | ![Close view of the two people and the workbench](docs/people.jpg) | ![Close view of the generator and the pipes](docs/machine.jpg) |
 
+## One character, three styles
+
+![The same miner three times: made of cubes, in low poly with flat faces, and as a cartoon with a line of ink](docs/styles.jpg)
+
+The same miner, each time from a set of model sheets. An AI agent wrote her in code, looked at her with the studio and corrected her, with the remarks of a person.
+
+| | Cubes | Low poly | Cartoon |
+|---|---|---|---|
+| Look | Worn cubes, with stains and rust | Flat faces, one tone each | Line of ink, flat paint and one tone of shade |
+| Made with | This kit, in Godot | Python in Blender | Python in Blender |
+| Triangles | 10,364 | 10,954 | 29,938, about half of them the line of ink |
+| Animations | 12 | 15 | 15 |
+
+![The three miners from behind, with their backpacks](docs/styles-back.jpg)
+
+Both pictures come from the viewer of this project (`view`). The kit only makes cubes and hard parts: for the other two, the studio measured, compared and showed what Blender built. The models are not in this repository. What we learned from each style is in [references/styles.md](references/styles.md).
+
 ## The studio
 
 ![Sheet of a generator: front, left, back and 3/4 view, with rulers in metres](docs/studio.jpg)
@@ -38,11 +55,14 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | Ask for | When |
 |---|---|
 | `blueprint` | The picture has flat views (front, side, top). It measures the cubes and gives the body that fits them all |
+| `voxelize` | You have a mesh (`.glb`, `.obj`, a scene) from Blender, Tripo or any other place. It becomes cubes with its colours: a draft of volume |
+| `export` | It is finished, and it goes to Roblox, Unity, Unreal, Blender, the web or Godot, as `.glb` with skeleton and clips. A piece written in JSON does not need Godot |
+| `view` | The person wants to see it: one page that opens in any browser. Turn it, play it, spread its parts and go to each fault |
 | `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
 | `compare` | The large shapes, in centimetres |
-| `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further |
+| `critique` | The details. It finds the same framing and the same light, and says where yours differs in shape, colour, light and detail. After each change: closer or further, and a number for each part, so that an eye without pupil does not get lost in the average |
 
 It was adjusted with the judgement of one person on three pieces: a help to look, not a judge. [How it was tested](references/compare.md).
 
@@ -66,6 +86,8 @@ Other styles do not need the kit:
 | `shelf.gd`, `tidy.gd` | Stores finished pieces and joins faces. Only what you change is made again |
 | `lighten.gd`, `native/lighten` | Joins flat faces that look almost the same, in Rust, and shows both side by side in the studio (`--view lighter`). In the 15 pieces of the demo, 17 % fewer triangles: from none to 34 % |
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
+| `native/voxelize` | The work of `voxelize`, in Rust: a mesh of 22,000 triangles in a tenth of a second. Without it, `voxelize` does not work |
+| `native/forge`, `studio/forge.py` | Pieces without any engine: builds them from a JSON, finds their faults, draws them with the processor and writes `.glb`. Needed for `export` and `view` |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |
@@ -112,6 +134,7 @@ In the folder of a Godot project:
 omg voxel-forge show kit/pieces.gd lamp on    # four views with rulers, and what to fix
 omg voxel-forge show scenes/room.tscn --view parts
 omg voxel-forge weigh scenes/room.tscn        # what makes the scene slow
+omg voxel-forge weigh scenes/room.tscn --cost # and where the time of the graphics card goes: pixels or shapes
 omg voxel-forge kit                           # copies the voxel kit to res://voxel_forge/
 omg voxel-forge --help
 ```
@@ -146,7 +169,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
-- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`.
+- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`. `voxelize` needs it in `native/voxelize`, and `export` and `view` in `native/forge`.
 
 ## Which AI model do you need?
 

@@ -578,8 +578,167 @@
   }
  },
  {
+  "name": "voxelize",
+  "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "only": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these parts, by the start of their name"
+    },
+    "cubes": {
+     "type": "number",
+     "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene",
+     "minimum": 2,
+     "maximum": 190
+    },
+    "colours": {
+     "type": "integer",
+     "description": "How many colours at most (12). Few: large clean faces",
+     "minimum": 1,
+     "maximum": 62
+    },
+    "mirror": {
+     "type": "boolean",
+     "description": "Both halves equal, copied from its left (+x)"
+    },
+    "turn": {
+     "type": "number",
+     "description": "Degrees around y, if it does not face +z"
+    },
+    "save": {
+     "type": "string",
+     "description": "res:// path of the scene, .scn"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "export",
+  "description": "Takes a piece made of cubes to any engine, as .glb: Godot, Roblox, Unity, Unreal, Blender or the web, with its skeleton, clips, expressions and wear in one drawing. Joins faces of different colours, so it has fewer triangles with the same shape. A piece written in JSON (guide export) needs no Godot at all. With levels, one lighter file for each distance.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "A library .gd made with cubes.gd, or a piece .json"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string",
+     "enum": [
+      "godot",
+      "roblox",
+      "unity",
+      "unreal",
+      "blender",
+      "web"
+     ],
+     "description": "godot if it is not said. roblox: meshes of 20000 triangles at most and a larger drawing, because it blurs it"
+    },
+    "levels": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "Boxes of each level of distance, from near to far: [385, 180, 95]"
+    },
+    "keep": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Parts that deserve more boxes in those levels"
+    },
+    "loose": {
+     "type": "boolean",
+     "description": "One mesh for each part, instead of one for all"
+    },
+    "scale": {
+     "type": "number",
+     "description": "Units of the game in a metre (1)"
+    },
+    "texel": {
+     "type": "integer",
+     "description": "Pixels for each cube in the drawing",
+     "minimum": 1,
+     "maximum": 16
+    },
+    "save": {
+     "type": "string",
+     "description": "Where, ending in .glb"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "view",
+  "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"
+    },
+    "piece": {
+     "type": "string"
+    },
+    "state": {
+     "type": "string",
+     "description": "The one that has its parts loose"
+    },
+    "reference": {
+     "type": "string",
+     "description": "Its picture, to have both side by side"
+    },
+    "save": {
+     "type": "string",
+     "description": "Where, ending in .html"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "weigh",
-  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.",
+  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -594,6 +753,24 @@
      "type": "boolean",
      "description": "Also list the heaviest and densest meshes"
     },
+    "cost": {
+     "type": "boolean",
+     "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"
+    },
+    "eye": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"
+    },
+    "size": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "With cost: pixels of the screen, [1920, 1080] by default"
+    },
     "project": {
      "type": "string"
     }
@@ -602,7 +779,7 @@
  },
  {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -624,6 +801,8 @@
       "animals",
       "styles",
       "simplify",
+      "voxelize",
+      "export",
       "light",
       "optimize"
      ]

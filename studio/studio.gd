@@ -104,7 +104,7 @@ func _listen() -> void:
 	_text = _text.substr(cut + 1)
 	_busy = true
 	_ear.take()
-	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes"}.get(ask.get("op", "show"), &"_show"), ask)
+	var out: Dictionary = await call({"trace": &"_trace", "compare": &"_compare", "look": &"_look", "match": &"_match", "shots": &"_shots", "cells": &"_cells", "boxes": &"_boxes", "mesh": &"_mesh_out", "neutral": &"_neutral", "cubed": &"_cubed"}.get(ask.get("op", "show"), &"_show"), ask)
 	out.id = ask.id
 	out.swapped = _swapped
 	_say(out)
@@ -508,7 +508,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 			see.bad += 1
 			lines.append("FIX: size: " + "; ".join(off))
 	see.named = _named(see)
-	for w: String in ([] if see.parts.size() == 1 and see.parts[0][0] is MeshInstance3D and see.parts[0][0].skin else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
+	for w: String in ([] if _joined(see) else facts.get("parts", [])): if not see.named.any(func(q: Array) -> bool: return (q[0] as String).begins_with(w)):
 		see.bad += 1
 		lines.append("FIX: the part '%s' is in the brief and not in the piece. Names of the nodes with a mesh count, by their start%s" % [w, "; '%s' exists, but it only groups others" % w if (see.root as Node).find_children(w + "*", "Node3D", true, false).any(func(o: Node) -> bool: return not o is GeometryInstance3D) else ""])
 	if facts.get("mirror", false):
@@ -1955,14 +1955,49 @@ func _from_cubes(ask: Dictionary) -> Array:
 	var other := []
 	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
 		if o.mesh == null: continue
-		var mine := _corners(o.mesh)
-		var hit := made.filter(func(q: Array) -> bool: return _corners(q[1]) == mine)
-		if hit: pairs.append([o, hit[0][0]])
+		if o.mesh is ArrayMesh and o.mesh.get_blend_shape_count() > 0: continue      # a face that moves stays as it is
+		# a part may have been moved after it was made: what the shader reads says which one it is, and its corners say where it went
+		var mine := _marks_of(o.mesh)
+		var hit := made.filter(func(q: Array) -> bool: return _marks_of(q[1]) == mine)
+		if hit: pairs.append([o, hit[0][0], _went(_corners(hit[0][1]), _corners(o.mesh))])
 		else: other.append(String(o.name))
 	if other:
 		n.free()
 		return [null, [], "These meshes do not come straight from cubes.gd: %s. %s" % [", ".join(other.slice(0, 8)), "Use the state that has its parts loose, not joined in one mesh" if made.size() > 1 else "simplify cannot read them"]]
+	# parts that turned the same way share a frame, and only inside one can it be known which faces would flicker: [node, cubes, frame, move in it, its number]
+	var frames := [Transform3D()]
+	for q: Array in pairs:
+		var t: Transform3D = q[2]
+		var k := 0
+		while k < frames.size() and not _straight(frames[k].affine_inverse() * t): k += 1
+		if k == frames.size(): frames.append(t)
+		q[2] = frames[k]
+		q.append_array([frames[k].affine_inverse() * t, k])
 	return [n, pairs, "" if pairs else "The piece has no mesh"]
+static func _marks_of(m: Mesh) -> Array:
+	var ar := m.surface_get_arrays(0) if m.get_surface_count() == 1 else []
+	return [ar[Mesh.ARRAY_TEX_UV], ar[Mesh.ARRAY_TEX_UV2]] if ar else []
+## The move that takes some corners to the others
+static func _went(a: PackedVector3Array, b: PackedVector3Array) -> Transform3D:
+	if a == b: return Transform3D()
+	var i := [0, 0, 0, 0]
+	var best := [0.0, 0.0, 0.0]
+	for k in a.size(): if a[k].distance_to(a[0]) > best[0]: best[0] = a[k].distance_to(a[0]); i[1] = k
+	for k in a.size():
+		var v := (a[i[1]] - a[0]).cross(a[k] - a[0]).length()
+		if v > best[1]: best[1] = v; i[2] = k
+	for k in a.size():
+		var v := absf((a[i[1]] - a[0]).cross(a[i[2]] - a[0]).dot(a[k] - a[0]))
+		if v > best[2]: best[2] = v; i[3] = k
+	var from := Basis(a[i[1]] - a[0], a[i[2]] - a[0], a[i[3]] - a[0])
+	var to := Basis(b[i[1]] - b[0], b[i[2]] - b[0], b[i[3]] - b[0])
+	var t := Transform3D(to * from.inverse(), Vector3.ZERO)
+	t.origin = b[0] - t.basis * a[0]
+	return t
+## Without a turn, simplify can move it itself, and then it sees which faces would flicker
+static func _straight(t: Transform3D) -> bool:
+	for i in 3: for j in 3: if (i == j and t.basis[i][j] <= 0.0) or (i != j and absf(t.basis[i][j]) > 1e-4): return false
+	return true
 static func _corners(m: Mesh) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for s in m.get_surface_count(): out.append_array(m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX])
@@ -1975,10 +2010,10 @@ func _cells(ask: Dictionary) -> Dictionary:
 	for q: Array in got[1]:
 		var c: RefCounted = q[1]
 		tris += _corners(q[0].mesh).size() / 3
-		l.append({"name": String(q[0].name), "size": c.size, "grain": c.grain, "cells": c.cells.keys().map(func(p: Vector3i) -> Array:
+		l.append({"name": String(q[0].name), "size": c.size, "grain": c.grain, "move": [q[3].basis.x.x, q[3].basis.y.y, q[3].basis.z.z, q[3].origin.x, q[3].origin.y, q[3].origin.z], "frame": q[4], "cells": c.cells.keys().map(func(p: Vector3i) -> Array:
 			var out := [p.x, p.y, p.z, 0]
 			for d: Vector3i in c.DIRS:
-				var k: Color = (c.drawn.get(d, {}) as Dictionary).get(p, c.cells[p])
+				var k: Color = c.seen(p, d) if c.has_method("seen") and not c.cells.has(p + d) else (c.drawn.get(d, {}) as Dictionary).get(p, c.cells[p])
 				out.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255) + (1 << 24 if k.a > 1.0 else 0))
 			return out)})
 	got[0].free()
@@ -1986,6 +2021,79 @@ func _cells(ask: Dictionary) -> Dictionary:
 	f.store_string(JSON.stringify(l))
 	f.close()
 	return {"ok": true, "text": "", "tris": tris, "meshes": l.size()}
+## The whole piece in the file of native/forge: from there it goes to any engine, without this one
+func _neutral(ask: Dictionary) -> Dictionary:
+	_changed()
+	var rig: GDScript = load("res://voxel_forge/rig.gd") if FileAccess.file_exists("res://voxel_forge/rig.gd") else null
+	if rig and "apart" in rig: rig.apart = true
+	var got := _from_cubes(ask)
+	if rig and "apart" in rig: rig.apart = false
+	if got[2]: return _fail(got[2], ask)
+	var n: Node3D = got[0]
+	var out := {"name": ask.get("piece", "") if ask.get("piece", "") else "piece", "bones": [], "parts": [], "faces": [], "clips": []}
+	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false).pop_front()
+	var flat := func(l: Array) -> Array: return l.reduce(func(a: Array, v: Variant) -> Array: a.append_array([v.x, v.y, v.z]); return a, [])
+	if sk: for i in sk.get_bone_count():
+		var t := sk.get_bone_rest(i)
+		out.follow = sk.get_meta("follow", {})
+		var q := t.basis.get_rotation_quaternion()
+		out.bones.append({"name": sk.get_bone_name(i), "parent": sk.get_bone_name(sk.get_bone_parent(i)) if sk.get_bone_parent(i) >= 0 else "", "at": flat.call([t.origin]), "turn": [q.x, q.y, q.z, q.w]})
+	var bone := func(o: MeshInstance3D) -> String:
+		var b: Variant = o.mesh.surface_get_arrays(0)[Mesh.ARRAY_BONES]
+		return sk.get_bone_name(b[0]) if sk and b else ""
+	for q: Array in got[1]:
+		var c: RefCounted = q[1]
+		var t: Transform3D = (Transform3D() if sk else _in_piece(n, q[0])) * q[2] * q[3] * Transform3D(Basis.from_scale(Vector3.ONE * c.size), Vector3.ZERO) * Transform3D(Basis(), c.move - Vector3(.5, 0, .5))
+		var l := []
+		for p: Vector3i in c.cells:
+			l.append_array([p.x, p.y, p.z])
+			for d: Vector3i in c.DIRS:
+				var k: Color = c.seen(p, d) if not c.cells.has(p + d) else c.cells[p]
+				l.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255) + (1 << 24 if k.a > 1.0 else 0))
+		out.parts.append({"name": String(q[0].name), "bone": bone.call(q[0]), "put": flat.call([t.basis.x, t.basis.y, t.basis.z, t.origin]), "cells": l})
+	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if not o.mesh is ArrayMesh or o.mesh.get_blend_shape_count() == 0: continue
+		var ar: Array = o.mesh.surface_get_arrays(0)
+		var at: Array = Array(ar[Mesh.ARRAY_INDEX]) if ar[Mesh.ARRAY_INDEX] else range(ar[Mesh.ARRAY_VERTEX].size())
+		for i in range(0, at.size(), 3):      # Godot draws the side whose corners go as a clock; the others, the opposite one
+			var k: int = at[i + 1]
+			at[i + 1] = at[i + 2]
+			at[i + 2] = k
+		var pick := func(l: PackedVector3Array) -> Array: return flat.call(at.map(func(i: int) -> Vector3: return l[i]))
+		var inks := []
+		for i in range(0, at.size(), 3):
+			var k: Color = ar[Mesh.ARRAY_COLOR][at[i]].linear_to_srgb()
+			inks.append((roundi(clampf(k.r, 0, 1) * 255) << 16) + (roundi(clampf(k.g, 0, 1) * 255) << 8) + roundi(clampf(k.b, 0, 1) * 255))
+		var shapes := {}
+		var others: Array = o.mesh.surface_get_blend_shape_arrays(0)
+		for i in others.size(): shapes[String(o.mesh.get_blend_shape_name(i))] = pick.call(others[i][Mesh.ARRAY_VERTEX])
+		out.faces.append({"name": String(o.name), "bone": bone.call(o), "points": pick.call(ar[Mesh.ARRAY_VERTEX]), "inks": inks, "shapes": shapes})
+	var play: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false).pop_front()
+	if play and sk: for k: String in play.get_animation_list():
+		var a := play.get_animation(k)
+		var l := []
+		for i in a.get_track_count():
+			var who := String(a.track_get_path(i).get_concatenated_subnames())
+			var kind := a.track_get_type(i)
+			if sk.find_bone(who) < 0 or not kind in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D]: continue
+			var times := range(a.track_get_key_count(i)).map(func(j: int) -> float: return a.track_get_key_time(i, j))
+			var keys := []
+			for j in times.size():
+				var v: Variant = a.track_get_key_value(i, j)
+				keys.append_array([v.x, v.y, v.z, v.w] if v is Quaternion else [v.x, v.y, v.z])
+			l.append({"bone": who, "times": times, ("turns" if kind == Animation.TYPE_ROTATION_3D else "places"): keys})
+		out.clips.append({"name": k, "tracks": l})
+	n.free()
+	var f := FileAccess.open(ask.into, FileAccess.WRITE)
+	f.store_string(JSON.stringify(out, "", false, true))
+	f.close()
+	return {"ok": true, "text": ""}
+static func _in_piece(n: Node, o: Node3D) -> Transform3D:
+	var t := Transform3D()
+	while o and o != n:
+		t = o.transform * t
+		o = o.get_parent() as Node3D
+	return t
 ## Changes each mesh for its boxes, joins them and saves a scene that needs no code
 func _boxes(ask: Dictionary) -> Dictionary:
 	var got := _from_cubes(ask)
@@ -1999,6 +2107,7 @@ func _boxes(ask: Dictionary) -> Dictionary:
 	for i in got[1].size():
 		var o: MeshInstance3D = got[1][i][0]
 		var c: RefCounted = got[1][i][1]
+		var put: Transform3D = o.transform * got[1][i][2]
 		var from: Array = o.mesh.surface_get_arrays(0)
 		var look := o.material_override if o.material_override else o.get_active_material(0)
 		if not looks.has(look): looks[look] = _boxed(look, pic)
@@ -2018,11 +2127,11 @@ func _boxes(ask: Dictionary) -> Dictionary:
 				if from[Mesh.ARRAY_BONES]:
 					t.set_bones(PackedInt32Array([from[Mesh.ARRAY_BONES][0], 0, 0, 0]))
 					t.set_weights(PackedFloat32Array([1, 0, 0, 0]))
-				t.set_normal((o.transform.basis * Vector3(f.n[0], f.n[1], f.n[2])).normalized())
+				t.set_normal((put.basis * Vector3(f.n[0], f.n[1], f.n[2])).normalized())
 				t.set_color(Color(x, y, 1, int(f.edges) / 31.0))
 				t.set_uv(Vector2(f.uv[0] + f.uv[2] * x, f.uv[1] + f.uv[3] * y))
 				t.set_uv2(pack)
-				t.add_vertex(o.transform * Vector3(f.at[k][0], f.at[k][1], f.at[k][2]))
+				t.add_vertex(put * Vector3(f.at[k][0], f.at[k][1], f.at[k][2]))
 			for k: int in [0, 2, 1, 0, 3, 2] if f.turn else [0, 1, 2, 0, 2, 3]: t.add_index(g[2] + k)
 			g[2] += 4
 	for key: Array in groups:
@@ -2055,6 +2164,95 @@ static func _boxed(look: Material, pic: Texture2D) -> Material:
 		k.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		k.texture_repeat = false
 	return k
+
+# --- voxelize: any mesh in, cubes out -------------------------------------------------------------------------------------
+## Writes what is seen of the piece as whole arrays: one by one, a million of triangles would take minutes here
+func _mesh_out(ask: Dictionary) -> Dictionary:
+	_changed()
+	var got := _open(ask)
+	if got[2]: return _fail(got[2], ask)
+	if got[1].size() > 1 and not ask.get("piece", ""): return _fail("Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return "%s %s" % [q[0], q[1]])), ask)
+	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1]) if got[1] else got[0]
+	if n == null: return _fail("make() returned nothing", ask)
+	_stage.add_child(n)
+	await process_frame
+	var lack := _only(n, ask)
+	if lack:
+		n.free()
+		return _fail(lack, ask)
+	var turn := Basis(Vector3.UP, deg_to_rad(float(ask.get("turn", 0.0))))
+	var looks := StreamPeerBuffer.new()
+	var body := StreamPeerBuffer.new()
+	var known := {}
+	var many := 0
+	for o: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
+		if o.mesh == null or not o.is_visible_in_tree(): continue
+		for i in o.mesh.get_surface_count():
+			if o.mesh is ArrayMesh and o.mesh.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES: continue
+			var ar: Array = o.mesh.surface_get_arrays(i)
+			var k: Material = o.get_active_material(i)
+			if not known.has(k):
+				known[k] = known.size()
+				var tint := Color.WHITE
+				var im: Image
+				if k is BaseMaterial3D:
+					tint = k.albedo_color
+					if k.albedo_texture: im = k.albedo_texture.get_image()
+				if im:
+					im = im.duplicate()
+					if im.is_compressed(): im.decompress()
+					im.clear_mipmaps()
+					im.convert(Image.FORMAT_RGBA8)
+				looks.put_u32(im.get_width() if im else 0)
+				looks.put_u32(im.get_height() if im else 0)
+				looks.put_u32(1 if im and k.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED else 0)      # leaves: what is clear is not there
+				for c: float in [tint.r, tint.g, tint.b]: looks.put_float(c)
+				if im: looks.put_data(im.get_data())
+			var ps: PackedVector3Array = Transform3D(turn, Vector3.ZERO) * o.global_transform * (ar[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var at: PackedInt32Array = ar[Mesh.ARRAY_INDEX] if ar[Mesh.ARRAY_INDEX] else PackedInt32Array()
+			var inks: bool = ar[Mesh.ARRAY_COLOR] != null and (k is ShaderMaterial or k is BaseMaterial3D and k.vertex_color_use_as_albedo)
+			for v: int in [known[k], ps.size(), at.size(), 1 if ar[Mesh.ARRAY_TEX_UV] else 0, 0 if not inks else 1 if k is BaseMaterial3D and k.vertex_color_is_srgb else 2]: body.put_u32(v)
+			body.put_data(ps.to_byte_array())
+			if ar[Mesh.ARRAY_TEX_UV]: body.put_data((ar[Mesh.ARRAY_TEX_UV] as PackedVector2Array).to_byte_array())
+			if inks: body.put_data((ar[Mesh.ARRAY_COLOR] as PackedColorArray).to_byte_array())
+			body.put_data(at.to_byte_array())
+			many += 1
+	n.free()
+	if many == 0: return _fail("There is no mesh to read", ask)
+	var f := FileAccess.open(ask.into, FileAccess.WRITE)
+	f.store_buffer("VXM1".to_ascii_buffer())
+	f.store_float(float(ask.cubes))
+	for v: int in [int(ask.colours), int(bool(ask.get("mirror", false))), known.size()]: f.store_32(v)
+	f.store_buffer(looks.data_array)
+	f.store_32(many)
+	f.store_buffer(body.data_array)
+	f.close()
+	return {"ok": true, "text": ""}
+## A scene with those cubes, that needs no code. The same file is what cubes.gd reads
+func _cubed(ask: Dictionary) -> Dictionary:
+	var own := "res://voxel_forge/cubes.gd"
+	var kit: GDScript = load(own) if FileAccess.file_exists(own) else load(get_script().resource_path.get_base_dir().path_join("../project/voxel_forge/cubes.gd"))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ask.cubes))
+	var c: RefCounted = kit.new(d.cube)
+	c.read(ask.cubes, Vector3i(0, 0, -int(d.size[2]) / 2))
+	c.move = Vector3(.5, 0, .5)
+	var n := Node3D.new()
+	n.name = String(ask.save).get_file().get_basename().to_pascal_case()
+	var o := MeshInstance3D.new()
+	o.name = "cubes"
+	o.mesh = c.mesh()
+	var k := StandardMaterial3D.new()
+	k.vertex_color_use_as_albedo = true
+	k.roughness = .9
+	o.material_override = k
+	n.add_child(o)
+	o.owner = n
+	var tris: int = o.mesh.surface_get_array_len(0) / 3
+	var s := PackedScene.new()
+	var bad := s.pack(n)
+	if bad == OK: bad = ResourceSaver.save(s, ask.save, ResourceSaver.FLAG_COMPRESS)
+	n.free()
+	return {"ok": true, "text": "", "tris": tris} if bad == OK else _fail("The scene could not be saved in %s: %s" % [ask.save, error_string(bad)], ask)
 
 func _only(n: Node3D, ask: Dictionary) -> String:
 	var want: Array = ask.get("only", [])
@@ -2103,11 +2301,12 @@ func _shots(ask: Dictionary) -> Dictionary:
 	_lights.visible = true
 	var parts := {}
 	for q: Array in see.named: parts[q[0]] = [q[1].get_center().x, q[1].get_center().y, q[1].get_center().z, q[1].get_longest_axis_size()]
+	var names: Array = see.parts.map(func(q: Array) -> String: return String(q[0].name))
 	var c: Vector3 = see.box.get_center()
 	n.queue_free()
 	await process_frame
 	var err := _errors(ask)
-	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts, "own": own}
+	return {"ok": err.is_empty(), "text": "\n".join(err), "middle": [c.x, c.y, c.z], "tall": see.box.size.y, "parts": parts, "own": own, "names": names}
 var _sky: Environment
 ## The light of a picture, as critique found it: one sun and what comes from everywhere. Colours in linear light
 func _lit(q: Dictionary) -> DirectionalLight3D:
@@ -2157,6 +2356,10 @@ func _through(cam: Dictionary, px: Vector2i, how: String, see: Dictionary) -> Im
 	var r: float = see.box.size.length()
 	c.near = maxf(.005, cam.far - r * 2.0)
 	c.far = cam.far + r * 4.0
+	for l: Node in _stage.get_children(): if l is DirectionalLight3D:      # the camera is far: by default its shadows do not arrive there
+		l.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		l.directional_shadow_max_distance = c.far
+		l.directional_shadow_fade_start = 1.0
 	var was := {}
 	if how == "id" or how == "normal":
 		var sh := Shader.new()
@@ -2604,6 +2807,10 @@ func _gait(n: Node3D, play: AnimationPlayer, clip: String, lines: Array) -> void
 			var down: float = both.find(both.min()) / (MANY * .5)
 			if down < .08 or down > .45: lines.append("Note: no weight: the body is lowest at %d %% of the step, and it should be between 15 and 35 %%, just after the heel lands, when the knee gives" % roundi(down * 100))
 		return
+## The version for the game: one mesh on its skeleton, and perhaps a face that moves. Its parts have no names any more
+func _joined(see: Dictionary) -> bool:
+	var rest: Array = see.parts.filter(func(p: Array) -> bool: return not (p[0] is MeshInstance3D and p[0].name == "features" and p[0].mesh.get_blend_shape_count() > 0))
+	return rest.size() == 1 and rest[0][0] is MeshInstance3D and rest[0][0].skin != null
 const BENDS := [["LowerArm", Vector3(-95, 0, 0), "elbow"], ["LowerLeg", Vector3(95, 0, 0), "knee"], ["UpperArm", Vector3(-90, 0, 0), "shoulder, forward"], ["UpperArm", Vector3(0, 0, 80), "shoulder, to the side"], ["UpperLeg", Vector3(-75, 0, 0), "hip"], ["Head", Vector3(25, 35, 0), "neck"]]
 ## Bends each joint as far as it will go in a game, and looks for daylight in it
 func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) -> Array:
@@ -2632,7 +2839,10 @@ func _photo_joints(n: Node3D, facts: Dictionary, one: Dictionary, lines: Array) 
 			var was := _measure(n)
 			var c := (sk.global_transform * sk.get_bone_global_pose(b)).origin
 			var before := _filled(was, c, INF)
-			sk.set_bone_pose_rotation(b, Quaternion.from_euler(turn * PI / 180.0))
+			var bent := Quaternion.from_euler(turn * PI / 180.0)
+			sk.set_bone_pose_rotation(b, sk.get_bone_rest(b).basis.get_rotation_quaternion() * bent)      # from how it stands
+			var follow: Dictionary = sk.get_meta("follow", {})
+			for f: String in follow: if follow[f][0] == side + q[0]: sk.set_bone_pose_rotation(sk.find_bone(f), Quaternion.IDENTITY.slerp(bent, follow[f][1]))
 			sk.force_update_all_bone_transforms()
 			await process_frame
 			var now := _measure(n)
@@ -2672,7 +2882,7 @@ func _filled(see: Dictionary, c: Vector3, r: float) -> Array:
 					near.append(far * see.box.size.y * .004)
 					break
 		near.sort()
-		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else 0.0) * .95
+		r = maxf(see.box.size.y * .012, near[near.size() / 4] if near else see.box.size.y * .156) * .95      # none: the limb is thicker than what was looked at
 	var full := 0
 	for i in 60: if _in_any(m, c + _spread(i, 60) * r * (.55 if i % 3 == 0 else .95)): full += 1
 	return [full / 60.0, r]

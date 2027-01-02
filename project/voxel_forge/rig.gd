@@ -26,8 +26,21 @@ static func disc(z: float, y: float, r: float, sides := 8) -> Array:
 	for i in sides: out.append([z + cos(TAU * (i + .5) / sides) * r / cos(PI / sides), y + sin(TAU * (i + .5) / sides) * r / cos(PI / sides)])
 	return out
 
+## How it stands: {"LeftUpperArm": Vector3(0, 0, .37)}. Build each limb straight down on its grid and open it here: arms away from the body, fingers half closed.
+## Every movement starts from it. Not for the legs, which are calculated
+var stand := {}
+## What turns only in part with another bone: {"LeftKneePad": ["LeftLowerLeg", .5]}, both children of the same one
+var follow := {}
+func _stood(b: String) -> Quaternion: return Quaternion.from_euler(stand.get(b, Vector3.ZERO))
+## Where a bone is when it stands, and where it was drawn
+func _standing(b: String) -> Transform3D:
+	var up: String = bones[b][0]
+	return (_standing(up) if up else Transform3D()) * Transform3D(Basis(_stood(b)), bones[b][1] - (bones[up][1] if up else Vector3.ZERO))
+
+static var apart := false      # the exporter puts it: every state comes with its parts loose, also the joined ones
 ## joined: one single mesh, for the game. Loose parts keep their names, to be checked one by one
 func build(look: Material, joined := false) -> Node3D:
+	joined = joined and not apart
 	var body := Node3D.new()
 	var sk := Skeleton3D.new()
 	sk.name = "Skeleton3D"
@@ -38,14 +51,16 @@ func build(look: Material, joined := false) -> Node3D:
 		at[b] = i
 		var up: String = bones[b][0]
 		if up: sk.set_bone_parent(i, at[up])      # parents go first in the list
-		sk.set_bone_rest(i, Transform3D(Basis(), bones[b][1] - (bones[up][1] if up else Vector3.ZERO)))
+		assert(not ("Leg" in b or "Foot" in b) or not stand.has(b), "stand is not for the legs: " + b)
+		sk.set_bone_rest(i, Transform3D(Basis(_stood(b)), bones[b][1] - (bones[up][1] if up else Vector3.ZERO)))
 	sk.reset_bone_poses()
+	sk.set_meta("follow", follow)
 	var skin := sk.create_skin_from_rest_transforms()
 	var all := SurfaceTool.new()
 	for p: Array in parts:
 		var t := SurfaceTool.new()
 		t.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for s in (p[1] as Mesh).get_surface_count(): t.append_from(p[1], s, Transform3D())
+		for s in (p[1] as Mesh).get_surface_count(): t.append_from(p[1], s, _standing(p[0]) * Transform3D(Basis(), -bones[p[0]][1]) if stand else Transform3D())
 		var ar := t.commit_to_arrays()
 		var n: int = ar[Mesh.ARRAY_VERTEX].size()
 		var who := PackedInt32Array()
@@ -152,6 +167,13 @@ func clip(name: String) -> Animation:
 	a.set_meta("speed", pace(name))
 	var all := []
 	for i in n + 1: all.append(pose(name, i / float(n)))
+	for q: Dictionary in all:
+		for b: String in follow: if q.has(follow[b][0]):
+			var e: Variant = q[follow[b][0]]
+			q[b] = Quaternion.IDENTITY.slerp(e if e is Quaternion else Quaternion.from_euler(e), follow[b][1])
+		for b: String in stand:
+			var e: Variant = q.get(b, Vector3.ZERO)
+			q[b] = _stood(b) * (e if e is Quaternion else Quaternion.from_euler(e))
 	if loose: _swing(all, a.length, pace(name), not k in ONCE)
 	var track := {}
 	for i in n + 1:
