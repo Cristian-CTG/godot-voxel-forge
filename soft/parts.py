@@ -44,7 +44,8 @@ def torso(P, step=len(TORSO)):
     if step >= 11:
         rows = [R[k] for k in ("edge", "hip", "waist", "under", "armpit", "shoulder", "neck")]      # close to the middle all the way
         m.column(rows, 5, .70, lambda q, j: V(((.006, .007, .008, .009, .010, .009, .007)[j] * T, q.y, q.z)))
-        for r, d in zip(rows, (0, .004, .006, .006, .005, .003, 0)): q = m.v[r[-1]]; m.v[r[-1]] = V((0, q.y + d * T, q.z))      # the middle line goes in, softly: the furrow of the spine, from the seat to a little under the neck
+        # the middle line goes in from the two beside it, softly: the furrow of the spine. Hardly at the seat, most at the waist, and nothing a little under the neck
+        for r, d in zip(rows[1:6], (.0015, .004, .005, .004, .0025)): q = m.v[r[-1]]; m.v[r[-1]] = V((0, m.v[r[6]].y + d * T, q.z))
     if step >= 12:
         # the bridge is as wide as the gap between the thighs, which nearly touch: the panel in front gets narrow down to it
         e = R["edge"]; c = P.crotch; cuts = [(.008, .018), (.005, -.026)]; mids = [m.put((0, y * T, c)) for _, y in cuts]; sides = [m.put((x * T, y * T, c + .001 * T)) for x, y in cuts]
@@ -101,8 +102,8 @@ def lower(P, step=len(LOWER)):
         place(H[4:7], ((.073, -.041, .046), (x6 - .003, -.064, .038), (.011, -.060, .036))); place(C[4:7], ((.079, -.040, .022), (x6, -.068, .014), (.011, -.062, .010))); place(Lt[4:7], ((.078, -.036, .010), (x6, -.056, -.006), (.011, -.050, -.010)))
         for k, dy in ((4, -.002), (5, -.002), (6, -.004)): q = m.v[R["pelvis"][k]]; m.v[R["pelvis"][k]] = V((q.x, q.y + dy * T, q.z))
     if step >= 6:      # both cheeks meet in the middle: a slit, and not a strip. The rows go straight across it
-        place([H[6], C[6], Lt[6], H[7], C[7], Lt[7]], ((.006, -.060, .036), (.005, -.060, .010), (.004, -.048, -.010), (.003, -.032, .004), (.003, -.020, -.010), (.004, -.006, -.020)))
-        place([R["edge"][7], R["middle"][1]], ((0, -.050, .036), (0, -.028, .004)))
+        place([H[6], C[6], Lt[6], H[7], C[7], Lt[7]], ((.006, -.060, .036), (.005, -.060, .010), (.004, -.048, -.010), (.003, -.048, .004), (.003, -.030, -.009), (.004, -.006, -.020)))
+        place([R["edge"][7], R["middle"][1]], ((0, -.058, .036), (0, -.046, .004)))      # between the cheeks it is hardly in
     if step >= 7:      # in front the thigh goes up flush to the pelvis; only between the legs the pelvis hangs over them, a dark crescent
         place([R["edge"][0], H[1]], ((0, .053, .012), (.038, .047, .017)))      # the front of the pelvis goes down nearly to the legs, and then turns under: the crescent is short
         place(H[:1], ((.012, .022, 0),)); place(C[:4], ((.012, .026, -.008), (.040, .046, .007), (.074, .027, .026), (.083, -.004, .036))); place(Lt[:4], ((.011, .026, -.016), (.042, .044, -.003), (.074, .026, .010), (.083, -.005, .020)))

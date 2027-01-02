@@ -335,7 +335,7 @@ def build():
     back = lambda name: m.v[rows[name][-1]].y / P.T      # the S of the spine: out at the shoulder blades, in at the waist, out at the seat
     assert back("armpit") < back("waist") - .015 and back("edge") < back("waist") - .025 and back("edge") < back("armpit"), "the back is straight"
     assert all(0 < m.v[rows[n][6]].x < .0105 * P.T for n in ("edge", "hip", "waist", "armpit", "shoulder")), "the lines beside the middle of the back are close to it"
-    assert all(m.v[rows[n][7]].y > m.v[rows[n][6]].y + .002 * P.T for n in ("hip", "waist", "under", "armpit", "shoulder")), "the middle line of the back goes in: the furrow of the spine"
+    assert all(m.v[rows[n][7]].y > m.v[rows[n][6]].y + .001 * P.T for n in ("hip", "waist", "under", "armpit", "shoulder")) and m.v[rows["hip"][7]].y - m.v[rows["hip"][6]].y < m.v[rows["waist"][7]].y - m.v[rows["waist"][6]].y, "the middle line of the back goes in: the furrow of the spine"
     assert len(rows["neck"]) == 8 and 0 < m.v[rows["neck"][6]].x < .02 * P.T and len(rows["throat"]) == 7, "the loop of the back ends before the base of the neck, or goes past it"
     b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
 '''
