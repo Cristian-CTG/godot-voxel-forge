@@ -55,7 +55,12 @@ impl<'a> Parts<'a> {
         let mut all = vec![];
         for (i, b) in bodies.iter().enumerate() {
             for (p, name) in b.names.iter().enumerate() {
-                let mine: Vec<&Face> = b.f.iter().filter(|f| f.part == Some(p)).collect();
+                // trousers and boots cut from one skin bend as one: measured apart, each has a loop less than there is
+                let skin = b.one.get(p).copied().unwrap_or(-1.0);
+                if skin >= 0.0 && b.one[..p].contains(&skin) {
+                    continue;
+                }
+                let mine: Vec<&Face> = b.f.iter().filter(|f| f.part == Some(p) || skin >= 0.0 && f.part.is_some_and(|o| b.one[o] == skin)).collect();
                 let mut points: Vec<usize> = mine.iter().flat_map(|f| f.q.iter().copied()).collect();
                 points.sort_unstable();
                 points.dedup();
@@ -409,14 +414,17 @@ impl<'a> Parts<'a> {
                     continue;
                 }
                 let along = |q: usize| dot(sub(v[q], joint), axis);
-                let mut wide: Vec<f32> = p.points.iter().map(|q| (along(*q).abs(), len(sub(sub(v[*q], joint), mul(axis, along(*q)))))).fold((f32::MAX, vec![]), |(d, mut l), (a, r)| if a < d - 0.005 { (a, vec![r]) } else { if a < d + 0.005 { l.push(r) }; (d.min(a), l) }).1;
+                // one skin has other limbs too: only what follows this joint says how wide it is
+                let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+                let own = |q: usize| w[q].iter().any(|k| real(k.0) == b || real(k.0) == up);
+                let mut wide: Vec<f32> = p.points.iter().filter(|q| own(**q)).map(|q| (along(*q).abs(), len(sub(sub(v[*q], joint), mul(axis, along(*q)))))).fold((f32::MAX, vec![]), |(d, mut l), (a, r)| if a < d - 0.005 { (a, vec![r]) } else { if a < d + 0.005 { l.push(r) }; (d.min(a), l) }).1;
                 wide.sort_by(f32::total_cmp);
                 let r = wide[wide.len() / 2].max(0.005);
                 // loops are counted along each side of the limb, because a ring is seldom square to the bone
                 let u = side(axis);
                 let n = cross(axis, u);
                 let mut sides: Vec<Vec<f32>> = vec![vec![]; 8];
-                for q in p.points.iter().filter(|q| len(sub(v[**q], joint)) < r * 2.2 && along(**q).abs() < r * 1.5) {
+                for q in p.points.iter().filter(|q| own(**q) && len(sub(v[**q], joint)) < r * 2.2 && along(**q).abs() < r * 1.5) {
                     let d = sub(v[*q], joint);
                     sides[((dot(d, n).atan2(dot(d, u)) / std::f32::consts::TAU + 0.5) * 8.0) as usize % 8].push(along(*q));
                 }
@@ -424,22 +432,32 @@ impl<'a> Parts<'a> {
                 many.sort_unstable();
                 let loops = many.get(many.len() / 2).copied().unwrap_or(0);
                 let shared = p.points.iter().any(|q| (w[*q].len() > 1 || w[*q].iter().any(|k| self.rig.bones[k.0].half == Some(b))) && along(*q).abs() < r * 1.5);
-                let need = if most > 50.0 && r > self.tall * 0.01 { 3 } else { 2 }; // a finger folds well with two
+                let finger = r <= self.tall * 0.012;
+                let need = if most > 50.0 && !finger { 3 } else if finger && most < 50.0 && shared { 1 } else { 2 }; // a finger folds well with two, and a little with one
                 if loops >= need && !shared {
                     out.push(format!("joint {name} bends {most:.0} degrees in {}, and no point of '{}' is shared by both bones: it breaks in a fold. Give the loop on the joint half to {} and half to {name}", clips[clip].name, p.name, self.rig.bones[up].name));
                     continue;
                 }
-                if loops < need {
-                    out.push(format!("joint {name} bends {most:.0} degrees in {}, and '{}' has {loops} loop{} there. It needs {need}: one on the joint shared by both bones, and {} {:.1} cm from it. limb() makes them", clips[clip].name, p.name, if loops == 1 { "" } else { "s" }, if need == 3 { "one at each side," } else { "another" }, r * 80.0));
-                    continue;
-                }
+                let few = || format!("joint {name} bends {most:.0} degrees in {}, and '{}' has {loops} loop{} there. It needs {need}: one on the joint shared by both bones, and {} {:.1} cm from it. limb() makes them", clips[clip].name, p.name, if loops == 1 { "" } else { "s" }, if need == 3 { "one at each side," } else { "another" }, r * 80.0);
                 let m = self.when(&clips[clip], frame);
                 // the crease always gets near the joint; the outer side is the one that has to keep its width
                 let pose = self.rig.pose(&clips[clip].frames[frame]);
-                let out = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
-                let Some(is) = self.tree(&m, i).ray(pose[b].at, out, 1.0).filter(|_| self.tree(&self.rest, i).holds(joint)) else { continue };
-                if is < r * 0.45 {
-                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. {}", p.name, clips[clip].name, is / r * 100.0, if self.rig.bones.iter().any(|o| o.half == Some(b)) { "Bend it less in that clip, or see that its middle loop is on the joint, half and half".into() } else { format!("Put '{name}' in HALF, and a bone that turns half will fill the joint") }));
+                let away = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
+                let Some(is) = self.tree(&m, i).ray(pose[b].at, away, 1.0).filter(|_| self.tree(&self.rest, i).holds(joint)) else {
+                    if loops < need { out.push(few()); }
+                    continue;
+                };
+                // against what there was that way when still: a shoulder is never as wide above as it is in front
+                let t = q_mix(pose[up].turn, pose[b].turn, 0.5);
+                let was = self.tree(&self.rest, i).ray(joint, q_turn([-t[0], -t[1], -t[2], t[3]], away), 1.0).unwrap_or(r).min(r * 1.5);
+                // in one skin the rings lie at a slant and are counted badly: what it keeps when it bends says more than how many there are
+                let one = self.bodies[p.body].one.iter().any(|o| *o >= 0.0) && is > was * 0.7;
+                if loops < need && !one {
+                    out.push(few());
+                    continue;
+                }
+                if is < was * 0.45 {
+                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. {}", p.name, clips[clip].name, is / was * 100.0, if self.rig.bones.iter().any(|o| o.half == Some(b)) { "Bend it less in that clip, or see that its middle loop is on the joint, half and half".into() } else { format!("Put '{name}' in HALF, and a bone that turns half will fill the joint") }));
                 }
             }
             // two parts that touch at the joint, one for each bone

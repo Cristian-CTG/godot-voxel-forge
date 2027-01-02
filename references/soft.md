@@ -41,6 +41,31 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 
 `bones` is `{"Chest": 1}` for the whole part, or a list with one for each ring: `{"Chest": .5, "Neck": .5}` where it bends. At most 4 for each ring. One of the list can be a function of the place: `hem()` in the example makes the skirt of a coat follow each thigh.
 
+## A low poly person in a few lines
+
+`from soft.person import *`. The method is that of the channel LOW POLY PROS: three cylinders joined edge to edge, clothes taken from the body, and the rest from basic shapes. See [ranger.py](../examples/ranger.py) and [brute.py](../examples/brute.py): the same code, other measures, about 2000 triangles each.
+
+```python
+P = Person(tall=1.65, heads=5.8, hips=.088, bust=.014)      # shares of the height; an unknown measure says which there are
+BONES, HALF, HEAD = P.BONES, P.HALF, P.HEAD
+STYLE, QUADS = "lowpoly", True
+def build():
+    b = Body(); m = P.mesh("skin")
+    m.wear("shirt", m.torso() | m.arms(0, .46), "cream", .007); m.wear("trousers", m.hips() | m.legs(0, .6), "brown", .010)
+    m.band(b, "belt", "trunk", P.at_trunk(.5), .05, "dark"); m.nose(b, "skin"); m.ears(b, "skin"); m.into(b); return b
+```
+
+| | |
+|---|---|
+| `QUADS = True` | Each face of four sides is one plane for the eye. Without it they are cut in two at random, which is the look of another style, and a body looks like crumpled paper |
+| trunk 12, arm 6, leg 8 | Not by chance: the hole of the shoulder has 6 points and that of the hip 8, so all is one skin. The shoulder comes down over the arm, which goes in **from below**, at the height of the armpit |
+| `m.wear(name, faces, colour, out)` | Clothes: faces of the body, pushed out. The skin below is taken away, so it cannot come out. Choose with `torso hips arms legs hands feet neck head`, joined with `\|`. `arms(0, .46)` is a short sleeve |
+| `m.band(b, name, "trunk", "arm" or "leg", ...)` | Belt, bracelet, collar; with `jag`, fur or torn cloth. It is a loop of the body, and bends with it |
+| `tube` (4 to 12 sides), `block`, `ball`, `plate(..., ngon(6, ...))` | What is not body: handles 6, pots 8, pouches and hammers a cube with its chamfer, buckles and pads a hexagon |
+| `m.cap(colour)`, `sheet(b, rows, ...)`, `lock(b, path, ...)` | Hair: the head itself pushed out, a fringe in one sheet whose last row goes up and down, and single locks. `P.on_head(angle, height, out)` gives places on the head |
+
+When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.
+
 ## What the file says
 
 | Name | What |
@@ -60,6 +85,7 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `SAME` | Parts between which there is no line, such as hand and thumb |
 | `UNDER` | Parts that slide one under another on purpose, such as a soft belly under a hard breastplate: `[{"belly", "chest"}]`. They are not measured against each other, so name only what you have looked at |
 | `ROOM` | More or less room in the drawing: `{"head": 1.6, "sole": .5}` |
+| `QUADS` | `True`: faces of four sides stay whole and with one tone, in low poly |
 | `TRIS`, `FLOOR` | Its limit, and if it stands on the ground |
 
 ## Clips

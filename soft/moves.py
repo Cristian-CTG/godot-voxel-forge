@@ -148,7 +148,8 @@ def death(s):
 
 
 def wave(s):
-    def at(o, h): return {**s.hold({"Body.loc": s.body(.01, 0, -.008), "Body": (0, 0, 0), "Chest": (0, -3, 3), "Head": (-3, h, -5)}, DOWN, (.34 + o, .24, .70)), **KNEES}
+    # the collar bone goes up with the arm: if only the arm turns, the shoulder is strangled
+    def at(o, h): return {**s.hold({"Body.loc": s.body(.01, 0, -.008), "Body": (0, 0, 0), "Chest": (0, -3, 3), "Head": (-3, h, -5)}, DOWN, (.34 + o, .24, .70)), **KNEES, **({"Shoulder.R": (0, 25, 0)} if "Shoulder.L" in s.bones else {})}
     return {"seconds": 1.3, "loop": True, "keys": {0: at(0, 4), .325: at(.20, 5), .65: at(0, 6), .975: at(.20, 5)}}
 
 

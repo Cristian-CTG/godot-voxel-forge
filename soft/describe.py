@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from soft import moves
 from soft.shape import Body, V
 
-HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "HALF": set(), "FOLLOW": {}, "RIGID": set(), "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
+HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "HALF": set(), "FOLLOW": {}, "RIGID": set(), "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "QUADS": False, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
 VIEWS = ("front", "back", "side", "right", "top")
 FPS = 30
 
@@ -72,7 +72,7 @@ def data(name, b, at, colours, half=(), rigid=()):
     for q, i in zip(b.f, b.pid):      # a hard plate that bends looks like rubber
         if b.names[i] in rigid and any(len(weights[k]) != 2 or weights[k][0] != weights[q[0]][0] for k in q):
             raise Trouble(f"{name}: '{b.names[i]}' is in RIGID, and its points follow more than one bone. Give the whole part to one: if none fits, make one with FOLLOW")
-    return cut, {"name": name, "v": [x for p in b.v for x in p], "w": weights, "f": b.f, "c": [colours[c] for c in b.c], "soft": [int(x) for x in b.soft], "pid": b.pid, "names": b.names}
+    return cut, {"name": name, "v": [x for p in b.v for x in p], "w": weights, "f": b.f, "c": [colours[c] for c in b.c], "soft": [int(x) for x in b.soft], "pid": b.pid, "names": b.names, "one": [b.one.get(i, -1) for i in range(len(b.names))]}
 
 
 def gait(name, q, tails):
@@ -181,7 +181,7 @@ def describe(path):
     rnd = random.Random(7)
     hang = [[at[x], *piece.HANG[b]] for b in piece.HANG if b in at or miss_bone(b) for x in ([b, b[:-1] + "R"] if b.endswith(".L") else [b])]
     return {"ok": True, "style": piece.STYLE, "name": Path(path).stem, "paint": [tint(h, f"PAINT '{k}'") for k, h in piece.PAINT.items()], "ink": colours["ink"], "dirty": colours["dirt"], "plain": sorted(ink(c, "PLAIN") for c in piece.PLAIN), "glow": [[ink(c, "GLOW"), float(k)] for c, k in piece.GLOW.items()],
-            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones, trunk(piece, made)), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "under": [sorted(s) for s in piece.UNDER], "lit": sorted(piece.LIT),
+            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones, trunk(piece, made)), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "quads": bool(piece.QUADS), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "under": [sorted(s) for s in piece.UNDER], "lit": sorted(piece.LIT),
             "patches": [[n.split(), side(v, "PATCHES"), e, ink(c, "PATCHES"), b] for n, v, e, c, b in piece.PATCHES], "stripes": [[n.split(), *axis(a), lo, hi, [[s, ink(c, "STRIPES")] for s, c in bands]] for n, a, lo, hi, bands in piece.STRIPES],
             "blush": [[n.split(), side(v, "BLUSH"), m, r, tint(c, "BLUSH"), k, b] for n, v, m, r, c, k, b in piece.BLUSH],
             "freckles": [[n.split(), side(v, "FRECKLES"), [[m[0] + rnd.gauss(0, r[0]), m[1] + rnd.gauss(0, r[1]), rnd.uniform(.0006, .0012)] for _ in range(many)], tint(c, "FRECKLES")] for n, v, m, r, many, c in piece.FRECKLES],

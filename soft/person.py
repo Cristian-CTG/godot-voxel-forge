@@ -1,0 +1,346 @@
+"""A low poly person as ONE skin, made the way the channel LOW POLY PROS models by hand, and dressed with faces of its own body.
+
+    P = Person(tall=1.7, heads=6)      # measures; everything else has a usual value
+    BONES, HALF = P.BONES, P.HALF
+    def build():
+        b = Body(); m = P.mesh("skin")
+        m.wear("shirt", m.torso(.25) | m.arms(0, .4), "blue", .010)
+        m.wear("trousers", m.hips(.25) | m.legs(0, .9), "dark", .012)
+        m.into(b); return b
+
+Why the numbers of points are these: a trunk of 12 leaves a hole of exactly 6 at each shoulder and of 8 at each hip, so an arm of 6 and a leg of 8 join it edge to edge, without loose triangles."""
+import itertools, math
+from .shape import V, across, frame, pinch, skin
+
+SKINS = itertools.count(1)
+mix = lambda a, b, k: {a: 1 - k, b: k}
+
+
+class Person:
+    """Measures of a body. Widths are half widths; all of them are shares of the height, except tall (metres) and heads (how many heads tall it is)"""
+    USUAL = dict(tall=1.7, heads=6.4, legs=.485, shoulders=.106, chest=.080, waist=.060, hips=.088, deep=.060, bust=0.0, belly=0.0, neck=.025, arm=.027, thigh=.049, calf=.033, hand=1.0, foot=1.0, head=.80, jaw=.55, fingers=4, spread=10)
+
+    def __init__(s, **own):
+        odd = set(own) - set(s.USUAL)
+        if odd: raise ValueError(f"Person: there is no measure {', '.join(sorted(odd))}. There are: {', '.join(s.USUAL)}")
+        for k, v in {**s.USUAL, **own}.items(): setattr(s, k, v)
+        if not 2 <= s.heads <= 9 or s.tall <= 0 or s.fingers not in (3, 4): raise ValueError("Person: heads goes from 2 to 9, tall is more than 0 and fingers are 3 or 4")
+        T = s.T = s.tall
+        s.h = T / s.heads; s.chin = T - s.h; s.crotch = T * s.legs * min(1, s.chin / (T * .80))      # a big head takes its room from the legs too
+        s.trunk = s.chin - T * .028 * min(1.3, s.chin / (T * .84)) - s.crotch; z = s.at_trunk
+        sh, hip = V((s.shoulders * T * .90, -.006 * T, z(.90))), V((s.hips * T * .55, 0, s.crotch + .035 * T))
+        long = s.crotch * .86; a = math.radians(s.spread); way = V((math.sin(a), 0, -math.cos(a)))
+        el = sh + way * (long * .40) + V((0, -.006 * T, 0)); wr = el + way * (long * .36) + V((0, .018 * T, 0)); s.palm = .050 * T * s.hand; tip = wr + way * s.palm
+        knee, ankle = V((s.hips * T * .58, .006 * T, s.crotch * .53)), V((s.hips * T * .60, -.010 * T, .045 * T))
+        nk = V((0, -.008 * T, z(1.0))); s.sh, s.el, s.wr, s.hip, s.knee, s.ankle, s.way = sh, el, wr, hip, knee, ankle, way
+        B = {"Root": ("", (0, 0, 0), (0, .1 * T, 0)), "Body": ("Root", (0, 0, s.crotch + .05 * T), (0, 0, z(.38))), "Chest": ("Body", (0, 0, z(.38)), (0, 0, z(.9))), "Neck": ("Chest", nk, (0, 0, s.chin + .02 * T)), "Head": ("Neck", (0, 0, s.chin + .02 * T), (0, 0, T)),
+             "Shoulder.L": ("Chest", (.02 * T, 0, sh.z), sh), "UpperArm.L": ("Shoulder.L", sh, el), "LowerArm.L": ("UpperArm.L", el, wr), "Wrist.L": ("LowerArm.L", wr, tip),
+             "UpperLeg.L": ("Body", hip, knee), "LowerLeg.L": ("UpperLeg.L", knee, ankle), "Foot.L": ("LowerLeg.L", ankle, (ankle.x + .01 * T, .085 * T * s.foot, .015 * T))}
+        s.finger = []; wide = .0125 * T * s.hand
+        for i, (n, l) in enumerate(zip(("Index", "Middle", "Ring", "Pinky"), (.92, 1, .94, .76))):
+            if i >= s.fingers: break
+            f = ((s.fingers - 1) / 2 - i) * wide * (4 / s.fingers) ** .6; root = tip + V((0, f, 0)); l *= .038 * T * s.hand
+            s.finger.append((n, root, l)); B[n + "2.L"] = ("Wrist.L", root, root + way * l * .5); B[n + "3.L"] = (n + "2.L", root + way * l * .5, root + way * l)
+        s.BONES = {k: (p, tuple(a), tuple(b)) for k, (p, a, b) in B.items()}; s.HALF = {"LowerLeg.L", "LowerArm.L", "UpperArm.L"}
+        s.HEAD = (0, 0, s.chin + s.h * .5, s.h * 1.5)
+
+    def at_trunk(s, k): return s.crotch + s.trunk * k
+
+    def ring(s, z, hx, back, front, p=2.2, tilt=0.0):
+        """Half of a ring of 12, from the middle of the front to the middle of the back. tilt: how much higher the sides are"""
+        m, r, out = (front + back) / 2, (front - back) / 2, []
+        for k in range(7):
+            a = math.pi * k / 6; x, f = math.sin(a), math.cos(a)
+            out.append(V((abs(x) ** (2 / p) * hx if 0 < k < 6 else 0.0, m + math.copysign(abs(f) ** (2 / p), f) * r if k != 3 else m, z + tilt * x * x)))
+        return out
+
+    def on_head(s, angle, at, out=0.0):
+        """A place on the head: degrees from the front towards its left, height from the chin (0) to the top (1), and how far out, in shares of the head. For hair, hats, glasses and horns"""
+        h, hw = s.h, s.head * s.h / 2; R = ((-.30, .44, -.34, .16), (.0, .50, -.38, .30), (.28, .45 + s.jaw * .62, -.42, .40), (.47, .99, -.50, .395), (.66, 1.0, -.51, .40), (.84, .86, -.44, .32), (.965, .50, -.25, .16), (1.0, .02, -.05, -.03)); at_ = max(R[0][0], min(1.0, at))
+        i = next(i for i in range(len(R) - 1) if at_ <= R[i + 1][0]); k = (at_ - R[i][0]) / (R[i + 1][0] - R[i][0]); w, b_, f = (x + (y - x) * k for x, y in zip(R[i][1:], R[i + 1][1:])); a = math.radians(angle); x, y = math.sin(a), math.cos(a); up = max(0, (at_ - .66) / .34)
+        return V((x * (w * hw + out * h * (1 - up * .6)), (b_ + f) / 2 * h + y * ((f - b_) / 2 * h + out * h * (1 - up * .6)), s.chin + (at + out * up) * h))
+
+    def mesh(s, skin_="skin"): return Mesh(s, skin_)
+
+
+class Mesh:
+    """The skin of a Person, face by face, with what each face is: (region, side, row, share of the way, column)"""
+    def __init__(s, P, colour):
+        s.P, s.v, s.w, s.f, s.tag, s.ix, s.colour = P, [], [], [], [], {}, colour
+        s.layers, s.skin = [], next(SKINS)
+        s._trunk(); s._arm(); s._leg(); s._mirror()
+        s.normal = [V() for _ in s.v]
+        for q in s.f:
+            n = V()
+            for i in range(1, len(q) - 1): n = n + (s.v[q[i]] - s.v[q[0]]).cross(s.v[q[i + 1]] - s.v[q[0]])
+            for i in q: s.normal[i] = s.normal[i] + n.normalized()
+        s.normal = [n.normalized() for n in s.normal]
+        s.paint = {i: colour for i in range(len(s.f))}
+
+    def put(s, p, w):
+        p = V(p); k = tuple(round(x, 6) for x in p)
+        if k not in s.ix: s.ix[k] = len(s.v); s.v.append(p); s.w.append(dict(w))
+        return s.ix[k]
+
+    def face(s, q, *tag):
+        q = [i for n, i in enumerate(q) if i != q[n - 1]]
+        if len(q) > 2: s.f.append(q); s.tag.append(tag)
+
+    def _trunk(s):
+        P, T, z = s.P, s.P.T, s.P.at_trunk; D = P.deep * T; hip, wa, ch, sh = (getattr(P, k) * T for k in ("hips", "waist", "chest", "shoulders")); nk = P.neck * T; bust, belly = P.bust * T, P.belly * T
+        body, waist, chest, neck, head = {"Body": 1}, mix("Body", "Chest", .5), {"Chest": 1}, mix("Chest", "Neck", .5), {"Head": 1}
+        # from the crease of the leg up. The seat has a row of its own, and its crease goes under it; the shoulder comes down over the arm, which goes into it from below, at the height of the armpit
+        H = P.ring(P.crotch, hip * 1.0, -D * .98, D * .80, 2.3); H = [V((p.x, p.y, P.crotch + k * T)) for p, k in zip(H, (.016, .030, .056, .070, .040, .002, .006))]; H[6] = V((0, -D * .74, H[6].z)); H[0] = V((0, D * .66, H[0].z))
+        G = P.ring(z(.30), hip * 1.02, -D * 1.16, D * .84 + belly * .7, 2.35); G[6] = G[6] + V((0, D * .16, .004 * T)); G[3] = G[3] + V((0, 0, .006 * T))
+        R = [(H, body), (G, body), (P.ring(z(.42), hip * .84 + belly * .5, -D * .88, D * .80 + belly, 2.25), body), (P.ring(z(.53), wa + belly * .6, -D * .66, D * .74 + belly, 2.15), waist), (P.ring(z(.64), (wa + ch) / 2 + belly * .2, -D * .72, D * .82 + belly * .4 + bust * .25, 2.25), chest)]
+        A = P.ring(z(0.8), ch, -D * .90, D * .92, 2.3); A[1] = A[1] + V((ch * .04, bust, -bust * .25)); A[0] = A[0] + V((0, bust * .40, -bust * .2)); A[2] = A[2] + V((-ch * .02, bust * .40, 0)); A[3] = V((ch * .97, -D * .02, A[3].z + .012 * T))
+        ar = P.arm * T; S = P.ring(z(0.87), sh, -D * .90, D * .78, 2.3); S[0] = S[0] + V((0, bust * .15, 0)); S[1] = S[1] + V((0, bust * .35, 0))
+        S[2], S[3], S[4] = V((sh - ar * .30, ar * 1.02, S[2].z - .014 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.26, S[4].z - .014 * T))
+        U = P.ring(z(.935), sh * .86, -D * .74, D * .44, 2.3); U[2], U[3], U[4] = V((sh * .78, ar * .66, U[2].z + .001 * T)), V((sh * .98, -.006 * T, U[3].z - .006 * T)), V((sh * .78, -ar * 1.02, U[4].z + .001 * T)); U[0] = U[0] + V((0, .002 * T, -.008 * T)); U[1] = U[1] + V((-sh * .04, .002 * T, -.004 * T))
+        N = P.ring(z(1.0), nk * 1.3, -D * .58, nk * .95, 2.0, .004 * T)
+        R += [(A, chest), (S, chest), (U, chest), (N, neck)]
+        own = {5: {"Chest": 0.2, "Shoulder.L": 0.4, "UpperArm.L": 0.4}, 6: {"Shoulder.L": 0.45, "UpperArm.L": 0.55}, 7: {"Chest": 0.6, "Shoulder.L": 0.2, "UpperArm.L": 0.2}}; rows = []
+        for r, (pts, w) in enumerate(R):
+            rows.append([s.put(p, own[r] if r in own and k in (2, 3, 4) else {"Body": .7, "UpperLeg.L": .3} if r == 0 and k in (2, 3, 4) else w) for k, p in enumerate(pts)])
+        h, top = P.h, P.T; hw = P.head * h / 2; c, j = P.chin, P.jaw
+        under = P.ring(c + h * .09, nk, -h * .22, h * .17, 2.0)
+        jaw = P.ring(c + h * .07, hw * (j * .82 + .20), -h * .20, h * .33, 2.0, h * .12); jaw[0] = V((0, h * .350, c)); jaw[1] = V((hw * j * .50, h * .325, c + h * .012)); jaw[2] = V((hw * (j * .74 + .16), h * .18, c + h * .085)); jaw[5], jaw[6] = V((jaw[5].x, -h * .30, c + h * .20)), V((0, -h * .33, c + h * .20))
+        for pts, w in ((under, mix("Neck", "Head", .6)), (jaw, head), (P.ring(c + h * .28, hw * (.50 + j * .56), -h * .42, h * .385, 2.25), head), (P.ring(c + h * .47, hw * .98, -h * .50, h * .385, 2.3), head), (P.ring(c + h * .66, hw, -h * .51, h * .400, 2.3), head), (P.ring(c + h * .84, hw * .86, -h * .44, h * .32, 2.2), head), (P.ring(c + h * .965, hw * .50, -h * .25, h * .16, 2.0), head)):
+            rows.append([s.put(p, w) for p in pts])
+        where = ["hips"] * 2 + ["torso"] * 6 + ["neck"] * 2 + ["head"] * 5
+        for r in range(len(rows) - 1):
+            for k in range(6):
+                if r == 5 and k in (2, 3): continue      # the hole of the arm
+                share = (r - 2) / 5 if 2 <= r < 8 else r / 2 if r < 2 else (r - 10) / 5 if r >= 10 else 0
+                s.face([rows[r][k], rows[r + 1][k], rows[r + 1][k + 1], rows[r][k + 1]], where[r], "L", r, share, k)
+        s.rings = {"trunk": rows}
+        t = s.put((0, -h * .04, top), head)
+        for k in range(6): s.face([rows[-1][k], t, rows[-1][k + 1]], "head", "L", len(rows) - 1, 1.0, k)
+        C = s.put((0, -.004 * T, P.crotch), body)
+        a, sh_, h_ = rows[5], rows[6], rows[0]; s.arm_hole = [sh_[3], sh_[2], a[2], a[3], a[4], sh_[4]]; s.leg_hole = [h_[3], h_[2], h_[1], h_[0], C, h_[6], h_[5], h_[4]]
+
+    def _tube(s, first, rings, ws, cols, region, shares):
+        """Rings joined to a hole that is already in the skin"""
+        before = first; s.rings[region] = [list(first)]
+        for r, (pts, w) in enumerate(zip(rings, ws)):
+            now = [s.put(p, w[q] if isinstance(w, list) else w) for q, p in enumerate(pts)]
+            for q in range(len(now)): s.face([before[q], before[(q + 1) % len(now)], now[(q + 1) % len(now)], now[q]], region, "L", r, shares[r], q)
+            before = now; s.rings[region].append(list(now))
+        return before
+
+    def _arm(s):
+        P, T = s.P, s.P.T; r = P.arm * T; sh, el, wr = P.sh, P.el, P.wr; up, low = {"UpperArm.L": 1}, {"LowerArm.L": 1}
+        # (place, half width outwards, half depth, how far its middle goes out): the muscles lean, they are not a pipe
+        L = [(sh.lerp(el, 0.34), r * 1.02, r * 1.14, .10, {"Shoulder.L": 0.12, "UpperArm.L": 0.88}, .12), (sh.lerp(el, .68), r * .92, r * 1.04, 0, up, .34), (el + (sh - el) * .13, r * .84, r * .90, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * .90, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
+             (el + (wr - el) * .14, r * .86, r * .96, 0, mix("UpperArm.L", "LowerArm.L", .9), .58), (el.lerp(wr, .36), r * .90, r * 1.06, .04, low, .68), (wr, r * .52, r * .70, 0, mix("LowerArm.L", "Wrist.L", .5), 1.0)]
+        rings = []
+        for at, o, d, off, _, _ in L:
+            t = (wr - el if at.z < el.z - 1e-6 else el - sh).normalized(); out = V((-t.z, 0, t.x)).normalized(); fw = out.cross(t); fw = fw if fw.y > 0 else -fw; m = at + out * r * off
+            rings.append([m + out * math.cos(math.pi * q / 3) * o + fw * math.sin(math.pi * q / 3) * d for q in range(6)])
+        rings, ws = pinch(rings, [l[4] for l in L], 3, cap=-1)
+        W = s._tube(s.arm_hole, rings, ws, None, "arm", [l[5] for l in L]); s._hand(W)
+
+    def _hand(s, W):
+        P, T = s.P, s.P.T; k = P.hand * T; w = {"Wrist.L": 1}; way = P.way; out = V((-way.z, 0, way.x)).normalized(); n = P.fingers; wide = .0125 * k * (4 / n) ** .6
+        wo, wi = [W[1], W[0], W[5]], [W[2], W[3], W[4]]
+        def slab(at, thick, spread, arch=0.0):
+            e = [(n / 2 - i) * wide * spread for i in range(n + 1)]; return [[s.put(at + V((0, f, 0)) + out * (sg * thick + arch * (1 - (2 * i / n - 1) ** 2)), w) for i, f in enumerate(e)] for sg in (1, -1)]
+        mo, mi = slab(P.wr + way * P.palm * .42, .0115 * k, .92, .002 * k); ko, ki = slab(P.wr + way * P.palm, .0095 * k, 1.0, .002 * k)
+        fans = {4: ([0, 0, 1], [0, 1, 2], [1, 2, 3], [2, 3, 4]), 3: ([0, 0, 1], [0, 1, 2], [2, 2, 3])}[n]
+        for a, b_ in ((wo, mo), (wi, mi)):      # from 3 points at the wrist to one for each finger
+            if n == 4: l = [[a[0], b_[0], b_[1]], [a[0], b_[1], b_[2], a[1]], [a[1], b_[2], b_[3], a[2]], [a[2], b_[3], b_[4]]]
+            else: l = [[a[0], b_[0], b_[1]], [a[0], b_[1], a[1]], [a[1], b_[1], b_[2]], [a[1], b_[2], a[2]], [a[2], b_[2], b_[3]]]
+            for i, q in enumerate(l): s.face(q if a is wo else q[::-1], "hand", "L", 0, 0, i)
+        for a, b_, t in ((mo, ko, 1), (mi, ki, -1)):
+            for i in range(n): s.face([a[i], b_[i], b_[i + 1], a[i + 1]][::t], "hand", "L", 1, .5, i)
+        s.face([mo[0], mi[0], ki[0], ko[0]], "hand", "L", 1, .5, 8); s.face([wo[2], wi[2], mi[n], mo[n]][::-1], "hand", "L", 0, 0, 9); s.face([mo[n], mi[n], ki[n], ko[n]][::-1], "hand", "L", 1, .5, 9)
+        def finger(root, rings, ws, col):
+            before = root
+            for pts, x in zip(rings, ws):
+                now = [s.put(p, x) for p in pts]
+                for i in range(4): s.face([before[i], before[(i + 1) % 4], now[(i + 1) % 4], now[i]], "hand", "L", 2, 1, col)
+                before = now
+            s.face(before, "hand", "L", 2, 1, col)
+        for i, (name, at, l) in enumerate(P.finger):
+            a, b_ = name + "2.L", name + "3.L"; g = wide * .5
+            sq = lambda t, k1, k2: [at + way * l * t + out * x * .0085 * k * k2 + V((0, f * g * k1, 0)) for x, f in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+            finger([ko[i], ki[i], ki[i + 1], ko[i + 1]], [sq(.5, .88, .95), sq(1, .62, .60)], [mix(a, b_, .5), {b_: 1}], 10 + i)
+        # the thumb comes out of the front side, between the wrist and the palm
+        a = P.wr + way * P.palm * .22; fw = V((0, 1, 0))
+        def sq(t, f, g): c = a + way * P.palm * t + fw * f * k - out * .006 * k; return [c + out * g * k - way * g * .9 * k + fw * 0, c - out * g * k - way * g * .9 * k, c - out * g * k + way * g * .9 * k, c + out * g * k + way * g * .9 * k]
+        finger([wo[0], wi[0], mi[0], mo[0]], [sq(.45, .034, .0075), sq(.98, .043, .0050)], [w, w], 20)
+
+    def _leg(s):
+        P, T = s.P, s.P.T; th, ca = P.thigh * T, P.calf * T; hip, kn, an = P.hip, P.knee, P.ankle; up, low = {"UpperLeg.L": 1}, {"LowerLeg.L": 1}; long = P.crotch - kn.z; top = P.crotch - long * .10; shin = kn.z - an.z; kr = (th + ca) * .40
+        # (height, middle x, half width, back, front, share)
+        L = [(top, max(th * 1.02 + .003 * T, hip.x), th, -th * 1.12, th * .98, mix("Body", "UpperLeg.L", .8), .10), (P.crotch - long * .48, hip.x * 1.03, th * .88, -th * .90, th * 1.04, up, .28), (kn.z + kr * .80, kn.x, kr * 1.0, -kr * .92, kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .1), .47), (kn.z, kn.x, kr * .94, -kr * .90, kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .5), .53),
+             (kn.z - kr * .80, kn.x, kr * .90, -kr * 1.00, kr * 1.00, mix("UpperLeg.L", "LowerLeg.L", .9), .59), (kn.z - shin * .38, kn.x * 1.01, ca, -ca * 1.38, ca * .80, low, .72), (an.z + .026 * T, an.x, ca * .60, -ca * .98, ca * .46, mix("LowerLeg.L", "Foot.L", .12), .97), (an.z + .004 * T, an.x, ca * .61, -ca * .98, ca * .52, mix("LowerLeg.L", "Foot.L", .5), .99)]
+        rings = [[V((x + math.cos(a) * h, (b + f) / 2 + math.sin(a) * (f - b) / 2, z + (.012 * T * math.cos(a) if i in (0, 1) else -.010 * T * math.sin(a) if i == 5 else 0))) for a in (math.pi * q / 4 for q in range(8))] for i, (z, x, h, b, f, _, _) in enumerate(L)]
+        rings, ws = pinch(rings, [l[5] for l in L], 3, cap=1)
+        A = s._tube(s.leg_hole, rings, ws, None, "leg", [l[6] for l in L]); s._foot(A)
+
+    def _foot(s, A):
+        """The four faces in front of the ankle go forward, as they are pulled by hand"""
+        P, T = s.P, s.P.T; k = P.foot * T; w = {"Foot.L": 1}; x, y = P.ankle.x, P.ankle.y; I = []
+        for q in range(8):
+            a = math.pi * q / 4; I.append(s.put((x + math.cos(a) * .021 * k, y - .002 * k + math.sin(a) * .026 * k, .030 * k), w))
+        for q in range(8): s.face([A[q], A[(q + 1) % 8], I[(q + 1) % 8], I[q]], "foot", "L", 0, 0, q)
+        heel = [s.put((x + c * .025 * k, y + f * k, 0), w) for c, f in ((1, .004), (-1, .004), (-.72, -.029), (0, -.036), (.72, -.029))]      # q 0, 4, 5, 6, 7
+        row = lambda f, lo, hi, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, z * k), w) for c, z in ((1, hi * .72), (.52, hi), (0, hi * 1.06), (-.52, hi), (-1, hi * .72))]
+        flat = lambda f, lo, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, 0), w) for c in (1, .52, 0, -.52, -1)]
+        M, N = row(.050, .012, .030, .030, .002), row(.088, .032, .017, .024, .000); m, n = flat(.050, .012, .032, .002), flat(.092, .034, .025, .000)
+        five = [I[0], I[1], I[2], I[3], I[4]]
+        for a, b_, r in ((five, M, 1), (M, N, 2), (N, n, 3)):
+            for q in range(4): s.face([a[q], a[q + 1], b_[q + 1], b_[q]], "foot", "L", r, .5, q)
+        h0, h4, h5, h6, h7 = heel
+        for a, b_, c, d in ((I[4], I[5], h5, h4), (I[5], I[6], h6, h5), (I[6], I[7], h7, h6), (I[7], I[0], h0, h7)): s.face([a, b_, c, d], "foot", "L", 1, .5, 6)
+        s.face([I[0], M[0], m[0], h0], "foot", "L", 1, .5, 7); s.face([M[0], N[0], n[0], m[0]], "foot", "L", 2, .5, 7); s.face([h4, m[4], M[4], I[4]], "foot", "L", 1, .5, 7); s.face([m[4], n[4], N[4], M[4]], "foot", "L", 2, .5, 7)
+        s.face([h0, m[0], m[4], h4], "sole", "L", 0, 0, 0); s.face([h0, h4, h5, h6, h7], "sole", "L", 0, 0, 1); s.face([m[0], n[0], n[1], n[2], n[3], n[4], m[4]], "sole", "L", 0, 0, 2)
+
+    def _mirror(s):
+        """The other side, and every face looking out"""
+        other = lambda b: b[:-1] + "R" if b.endswith(".L") else b; new = {}
+        for i in range(len(s.v)):
+            p = s.v[i]; new[i] = i if abs(p.x) < 1e-7 else s.put((-p.x, p.y, p.z), {other(b): k for b, k in s.w[i].items()})
+        for i in range(len(s.f)):
+            s.f.append([new[q] for q in reversed(s.f[i])]); t = s.tag[i]; s.tag.append((t[0], "R", *t[2:]))
+        from .shape import outwards
+        s.f = outwards(s.v, s.f)
+
+    # --- which faces: sets, that are joined with |, cut with & and taken away with - ----------------------------------------------------
+    def pick(s, region, lo=0.0, hi=1.0, test=None):
+        """Faces of a region whose place along it goes from lo to hi. test: of the middle of the face (x, f, z)"""
+        return {i for i, t in enumerate(s.tag) if t[0] == region and lo <= t[3] <= hi and (test is None or test(s.middle(i)))}
+
+    def middle(s, i): q = s.f[i]; return sum((s.v[k] for k in q), V()) / len(q)
+    def torso(s, lo=0.0, hi=1.0, test=None): return s.pick("torso", lo, hi, test)
+    def hips(s, test=None): return s.pick("hips", test=test)
+    def arms(s, lo=0.0, hi=1.0, test=None): return s.pick("arm", lo, hi, test)
+    def legs(s, lo=0.0, hi=1.0, test=None): return s.pick("leg", lo, hi, test)
+    def hands(s): return s.pick("hand")
+    def feet(s): return s.pick("foot") | s.pick("sole")
+    def neck(s): return s.pick("neck")
+    def head(s, lo=0.0, hi=1.0, test=None): return s.pick("head", lo, hi, test)
+
+    def tint(s, faces, colour):
+        """Another colour for some faces of the skin, such as a cheek or the sole"""
+        for i in faces: s.paint[i] = colour
+
+    def wear(s, name, faces, colour, out=.01, edge=None, under=()):
+        """Clothes: those faces of the body, pushed out (metres, or a function of the place), with the rim closed inwards. The skin below is taken away: it cannot come out, and it costs nothing.
+        edge: another colour for the rim. under: names of clothes that stay below, for what is open or wide"""
+        faces = {i for i in faces}
+        if not faces: raise ValueError(f"wear {name}: no face of the body is in there")
+        far = out if callable(out) else lambda p: out
+        for l in s.layers:
+            if l["name"] not in under: l["faces"] -= faces
+        for i in faces: s.paint.pop(i, None)
+        s.layers.append({"name": name, "faces": set(faces), "all": frozenset(faces), "out": far, "colour": colour, "edge": edge})
+
+    def rim(s, faces):
+        """Edges with only one face of the set, as that face has them"""
+        seen = {}
+        for i in faces:
+            q = s.f[i]
+            for a, b in zip(q, q[1:] + q[:1]): seen.setdefault((min(a, b), max(a, b)), []).append((a, b))
+        return [l[0] for l in seen.values() if len(l) == 1]
+
+    def shell(s, out):
+        """The place of each point of the body when it is pushed out"""
+        return lambda i: s.v[i] + s.normal[i] * (out(s.v[i]) if callable(out) else out)
+
+    def into(s, b, name="body"):
+        """Everything to a Body: the skin that is seen, and each garment as a part with its name"""
+        def give(faces, cols, place, extra, label):
+            ix, v, w, f = {}, [], [], []
+            def at(i, in_=False):
+                if (i, in_) not in ix: ix[i, in_] = len(v); v.append(s.v[i] if in_ else place(i)); w.append(s.w[i])
+                return ix[i, in_]
+            for i in faces: f.append([at(k) for k in s.f[i]])
+            for (x, y), c in extra: f.append([at(y), at(x), at(x, True), at(y, True)]); cols = cols + [c]
+            if f: b.one[len(b.names)] = s.skin; b.add(v, f, cols, w, name=label, turn=False)
+        left = sorted(s.paint); give(left, [s.paint[i] for i in left], lambda i: s.v[i], [], name)
+        for l in s.layers:
+            mine = sorted(l["faces"]); c = l["colour"]; cols = [c(s.tag[i], s.middle(i)) if callable(c) else c for i in mine]
+            if mine: give(mine, cols, s.shell(l["out"]), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"])
+
+    def band(s, b, name, where, at, high, colour, out=.01, thick=.012, side="L", jag=0.0, edge=None):
+        """A belt, a bracelet, a collar or a fur cuff: a loop of the body itself, so it has its sides (12, 6 or 8) and its shares, and bends with it.
+        where: trunk, arm or leg. at: height in metres for the trunk, or share of the way for the others. high: metres along. side: L, R or both. jag: metres that every other point of the lower edge goes down, as fur or torn cloth"""
+        R = s.rings[where];
+        whole = [r + [s.ix[tuple(round(x, 6) for x in (-s.v[i].x, s.v[i].y, s.v[i].z))] for i in reversed(r[1:-1])] for r in R[:9]] if where == "trunk" else R
+        mid = [sum((s.v[i] for i in r), V()) / len(r) for r in whole]
+        if where == "trunk": along = [m.z for m in mid]
+        else: along = [0.0]; [along.append(along[-1] + (y - x).length) for x, y in zip(mid, mid[1:])]; at = at * along[-1]
+        def ring(t, off, drop=0.0):
+            t = max(along[0], min(along[-1], t)); i = next((i for i in range(len(along) - 1) if t <= along[i + 1]), len(along) - 2); k = (t - along[i]) / ((along[i + 1] - along[i]) or 1); m = mid[i].lerp(mid[i + 1], k); way = (mid[i + 1] - mid[i]).normalized() * (-1 if where == "trunk" else 1); out_ = []
+            for q, (x, y) in enumerate(zip(whole[i], whole[i + 1])):
+                p = s.v[x].lerp(s.v[y], k); d = p - m; d = d - way * d.dot(way); out_.append(p + d.normalized() * off + way * (drop if q % 2 else 0))
+            return out_, [{o: s.w[x].get(o, 0) * (1 - k) + s.w[y].get(o, 0) * k for o in {**s.w[x], **s.w[y]}} for x, y in zip(whole[i], whole[i + 1])]
+        lo, hi = (at + high / 2, at - high / 2) if where == "trunk" else (at - high / 2, at + high / 2)      # from the body to the tip
+        rows = [ring(lo, out - .004), ring(lo, out + thick), ring(hi, out + thick * (1.5 if jag else 1), jag), ring(hi, out - .004)]
+        pts, ws = [r[0] for r in rows], [r[1] for r in rows]; flip = lambda l: [[V((-p.x, p.y, p.z)) for p in reversed(r)] for r in l]
+        twin = lambda w: {(o[:-1] + "R" if o.endswith(".L") else o): k for o, k in w.items()}
+        if where == "trunk" or side in ("L", "both"): b.one[len(b.names)] = s.skin; skin(b, pts, [edge or colour, colour, edge or colour], ws, name, ends=(False, False))
+        if where != "trunk" and side in ("R", "both"): b.one[len(b.names)] = s.skin; skin(b, flip(pts), [edge or colour, colour, edge or colour], [[twin(x) for x in reversed(w)] for w in ws], name, ends=(False, False))
+        return max(p.y for p in pts[1]), max(p.x for p in pts[1])      # how far it goes ahead and aside: a buckle or a pouch lies there
+
+    # --- what goes on the head ---------------------------------------------------------------------------------------------------------
+    def nose(s, b, colour, size=1.0):
+        P = s.P; h = P.h; z = P.chin + h * .36; f = h * .375; k = h * size; w = {"Head": 1}
+        b.add([(0, f - .01 * k, z + .11 * k), (.040 * k, f - .02 * k, z), (-.040 * k, f - .02 * k, z), (0, f + .070 * k, z + .005 * k), (0, f - .01 * k, z - .035 * k)], [[0, 3, 1], [0, 2, 3], [3, 2, 4], [1, 3, 4], [0, 1, 4, 2]], colour, w, name="nose")
+
+    def ears(s, b, colour, size=1.0, point=0.0):
+        """point: metres that the tip goes out and up, for an elf or an orc"""
+        P = s.P; h = P.h; x = P.head * h / 2; k = h * size
+        for g in (1, -1):
+            at = lambda dx, f, z: (g * (x + dx * k), f * k - .03 * h, P.chin + h * .44 + z * k); tip = V(at(.075, -.085, .12)) + V((g * point, -point * .55, point * .45))
+            b.add([at(-.05, .05, .10), at(-.05, -.07, .11), at(-.05, -.05, -.09), at(-.05, .045, -.07), at(.045, .035, .085), tip, at(.045, -.045, -.06), at(.02, .04, -.05)], [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7], [0, 3, 2, 1]], colour, {"Head": 1}, name="ear")
+
+    def cap(s, colour, faces=None, out=.03, name="hair"):
+        """Hair that begins as the head itself: its own faces, pushed out. out: shares of the head"""
+        P = s.P; h = P.h; c = P.chin
+        if faces is None: faces = s.head(test=lambda p: p.z > c + h * .80 or p.y < h * (.24 if p.z > c + h * .60 else .02 if p.z > c + h * .45 else -.10))
+        s.wear(name, faces, colour, lambda p: h * out * (1 + .8 * max(0, (p.z - c) / h - .5)))
+
+
+def sheet(b, rows, colour, w, name="hair", thick=.012, inside=None, closed=False):
+    """A cloth or a mass of hair: rows of places, all with the same number, and a little thickness towards inside (a place, such as the middle of the head). The edge of the last row can go up and down: those are the tips"""
+    n, m = len(rows), len(rows[0]); P = [[V(p) for p in r] for r in rows]; c = V(inside) if inside is not None else sum((p for r in P for p in r), V()) / (n * m)
+    v = [p for r in P for p in r] + [p + (c - p).normalized() * thick for r in P for p in r]; k, f, cols = n * m, [], []; at = lambda i, j: i * m + j % m; wide = m if closed else m - 1
+    for i in range(n - 1):
+        for j in range(wide): q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]; f += [q, [x + k for x in reversed(q)]]; cols += [colour(i, j) if callable(colour) else colour] * 2
+    rim = [(at(0, j + 1), at(0, j)) for j in range(wide)] + [(at(n - 1, j), at(n - 1, j + 1)) for j in range(wide)] + ([] if closed else [(at(i, 0), at(i + 1, 0)) for i in range(n - 1)] + [(at(i + 1, m - 1), at(i, m - 1)) for i in range(n - 1)])
+    for x, y in rim: f.append([y, x, x + k, y + k]); cols.append(colour(0, 0) if callable(colour) else colour)
+    a = sum((v[q[0]] - c).dot((v[q[1]] - v[q[0]]).cross(v[q[2]] - v[q[0]])) for q in f[:2 * wide * (n - 1):2]); b.add(v, f if a >= 0 else [q[::-1] for q in f], cols, w, name=name, turn=False)
+
+
+def lock(b, path, wide, thick, colour, bone="Head", name="lock", up=(0, 1, 0), weights=None):
+    """A lock of hair: a rhombus that gets thin and ends in a point. path: places; wide: half width where it is widest"""
+    P = [V(p) for p in path]; n = len(P) - 1; rows = across(P[:-1], [(wide * k, thick * k) for k in ([.75, 1, .8, .6, .5][:n] if n > 1 else [1])], 4, 2, up, 0.0)
+    w = weights or [{bone: 1}] * (n + 1); v = [p for r in rows for p in r] + [P[-1]]; f = [[3, 2, 1, 0]]
+    for i in range(n - 1): f += [[i * 4 + q, i * 4 + (q + 1) % 4, i * 4 + 4 + (q + 1) % 4, i * 4 + 4 + q] for q in range(4)]
+    f += [[(n - 1) * 4 + q, (n - 1) * 4 + (q + 1) % 4, n * 4] for q in range(4)]
+    b.add(v, f, colour, [w[min(i // 4, n)] for i in range(len(v))], name=name)
+
+
+# --- basic shapes: everything that is not the body begins as one of these, and is then pulled ----------------------------------------------
+def tube(b, path, radii, colour, w, name="tube", n=6, up=(0, 1, 0), ends=(True, True)):
+    """A cylinder of few sides along a path: 4 a stick, 6 a handle or a horn, 8 a pot, 12 a barrel. A radius near 0 at the end makes a spike"""
+    skin(b, across(path, radii, n, 2, up, 0.0 if n == 4 else .5), colour, w, name, ends=ends)
+
+
+def block(b, at, size, colour, w, name="block", out=(0, 1, 0), up=(0, 0, 1), cut=0.0, taper=1.0, top=None):
+    """A cube, pulled: pouches, pockets, buckles, soles, the head of a hammer. size: (wide, high, deep). cut: metres of the chamfer, that gives the edge its light. taper: share of its size at the far side"""
+    x, y, z = (k / 2 for k in size); fr = frame(at, out, up); c = min(cut, x * .9, y * .9, z * .9); rows = [(-z, 1.0, 0.0), (z - c, 1 + (taper - 1) * (1 - c / (2 * z)), 0.0)] + ([(z, taper, c)] if c else [])
+    v = [fr(sx * (x * k - d), sy * (y * k - d), h) for h, k, d in rows for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; n = len(rows)
+    f = [[3, 2, 1, 0]] + [[i * 4 + q, i * 4 + (q + 1) % 4, i * 4 + 4 + (q + 1) % 4, i * 4 + 4 + q] for i in range(n - 1) for q in range(4)] + [[n * 4 - 4, n * 4 - 3, n * 4 - 2, n * 4 - 1]]
+    b.add(v, f, [colour] * (len(f) - 1) + [top or colour], w, name=name)
+
+
+def ball(b, at, size, colour, w, name="ball", fine=1):
+    """A cube made round, as heads and helmets begin: 24 faces of four sides, without the poles of a sphere. size: half (wide, deep, high)"""
+    from .shape import rounder
+    v = [V((x, y, z)) for z in (-1, 1) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; f = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    for _ in range(max(1, min(3, fine))): v, f = rounder(v, f)
+    v = [p.normalized() for p in v]; b.add([(at[0] + p.x * size[0], at[1] + p.y * size[1], at[2] + p.z * size[2]) for p in v], f, colour, w, name=name)

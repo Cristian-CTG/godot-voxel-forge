@@ -71,6 +71,7 @@ class Body:
     def __init__(self):
         self.v, self.w, self.f, self.c, self.soft = [], [], [], [], []
         self.pid, self.names = [], []      # which part each face belongs to, and how each part is called
+        self.one = {}      # parts that are pieces of the same skin, cut edge to edge: {part: number of the skin}. They are measured as one
 
     def add(self, v, f, c, w, soft=False, name="", turn=True):
         """v: points; f: faces; c: a colour or one for each face; w: {bone: share}, or one for each point"""

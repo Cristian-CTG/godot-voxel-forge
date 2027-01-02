@@ -26,7 +26,7 @@ pub fn hidden(bodies: &mut [Body], rig: &Rig, clips: &[Clip], moving: &HashSet<u
         let v: Vec<Vec<V3>> = bodies.iter().map(|b| placed(b, rig, now)).collect();
         type Soup = Vec<([V3; 3], u32)>;
         let soup = |own: Option<usize>| -> (Soup, Tree) {
-            let mut l: Soup = bodies.iter().enumerate().filter(|(i, b)| !b.off || Some(*i) == own).flat_map(|(i, b)| { let v = &v[i]; b.f.iter().flat_map(move |f| cut(v, &f.q).into_iter().map(move |t| (t.map(|k| v[f.q[k]]), 0))) }).collect();
+            let mut l: Soup = bodies.iter().enumerate().filter(|(i, b)| !b.off || Some(*i) == own).flat_map(|(i, b)| { let v = &v[i]; b.f.iter().flat_map(move |f| cut(&b.v, &f.q).into_iter().map(move |t| (t.map(|k| v[f.q[k]]), 0))) }).collect();
             l.iter_mut().enumerate().for_each(|(i, t)| t.1 = i as u32);
             (l.clone(), Tree::new(l))
         };
@@ -37,19 +37,23 @@ pub fn hidden(bodies: &mut [Body], rig: &Rig, clips: &[Clip], moving: &HashSet<u
         let dark = each(left.len(), &|k| {
             let (i, f, last) = &left[k];
             let (q, v) = (&bodies[*i].f[*f].q, &v[*i]);
-            let n = unit(plane(v, q));
-            let (u, mid) = (side(n), middle(v, q));
-            let w = cross(n, u);
             let (tris, tree) = soups[if bodies[*i].off { i + 1 } else { 0 }].as_ref()?;
-            let size = q.iter().map(|p| len(sub(v[*p], mid))).fold(0.0, f32::max);
             let mut seen = Vec::with_capacity(last.len());
-            for p in std::iter::once(mid).chain(q.iter().enumerate().flat_map(|(k, p)| [lerp(v[*p], mid, 0.08), lerp(mul(add(v[*p], v[q[(k + 1) % q.len()]]), 0.5), mid, 0.08)])) {
+            // on its triangles and not on the face: the middle of a folded one is under its own fold, and there nobody sees it
+            for t in cut(&bodies[*i].v, q) {
+            let t = t.map(|k| q[k]);
+            let n = unit(plane(v, &t));
+            let (u, mid) = (side(n), middle(v, &t));
+            let w = cross(n, u);
+            let size = t.iter().map(|p| len(sub(v[*p], mid))).fold(0.0, f32::max);
+            for p in std::iter::once(mid).chain(t.iter().enumerate().flat_map(|(k, p)| [lerp(v[*p], mid, 0.08), lerp(mul(add(v[*p], v[t[(k + 1) % 3]]), 0.5), mid, 0.08)])) {
                 let p = add(p, mul(n, (size * 0.01).clamp(1e-5, 5e-4)));
                 for d in &ways {
                     let d = add(add(mul(u, d[0]), mul(w, d[1])), mul(n, d[2]));
                     let by = last.get(seen.len()).copied().filter(|t| tris.get(*t as usize).is_some_and(|t| crosses(&t.0, p, d)));
                     seen.push(match by { Some(t) => t, None => tree.blocker(p, d)? as u32 });
                 }
+            }
             }
             Some(seen)
         });
@@ -213,7 +217,7 @@ mod tests {
         let v: Vec<V3> = (0..rings * 8).map(|i| { let (s, c) = ((i % 8) as f32 * 0.785_398).sin_cos(); [c * 0.1, s * 0.1, (i / 8) as f32 * 0.1] }).collect();
         let f = (0..(rings - 1) * 8).map(|i| { let (r, k) = (i / 8 * 8, i % 8); Face { q: vec![r + k, r + (k + 1) % 8, r + 8 + (k + 1) % 8, r + 8 + k], c: 0, soft: false, part: Some(0) } }).collect();
         let w = (0..v.len()).map(|i| vec![(usize::from(bends && i / 8 >= rings / 2), 1.0)]).collect();
-        Body { name: "b".into(), v, w, f, names: vec!["t".into()], swing: vec![0], line: vec![0.0], room: vec![1.0], edge: vec![0.0], facet: vec![0.0], off: false }
+        Body { name: "b".into(), v, w, f, names: vec!["t".into()], swing: vec![0], line: vec![0.0], room: vec![1.0], edge: vec![0.0], facet: vec![0.0], off: false, one: vec![-1.0] }
     }
     #[test]
     fn rings_that_say_nothing_go_away() {

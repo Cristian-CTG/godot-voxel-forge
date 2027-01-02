@@ -68,7 +68,7 @@ fn creases(bodies: &[Body]) -> Vec<Vec<Vec<f32>>> {
 }
 
 /// Low poly: a small picture with a square for each colour and tone
-fn squares(bodies: &[Body], c: &paint::Paints) -> (Vec<Picture>, Vec<Vec<Vec<[f32; 2]>>>) {
+fn squares(bodies: &[Body], c: &paint::Paints, even: bool) -> (Vec<Picture>, Vec<Vec<Vec<[f32; 2]>>>) {
     let mut used: Vec<usize> = bodies.iter().flat_map(|b| b.f.iter().map(|f| f.c)).collect();
     used.sort_unstable();
     used.dedup();
@@ -78,7 +78,7 @@ fn squares(bodies: &[Body], c: &paint::Paints) -> (Vec<Picture>, Vec<Vec<Vec<[f3
         used.get(k / 4).map_or([0; 3], |u| c.inks[*u].map(|v| (v * if glow { c.glow[*u] } else { TONES[k % 4] }).clamp(0.0, 1.0)).map(|v| (v * 255.0).round() as u8))
     }).collect() };
     let uv = bodies.iter().map(|b| b.f.iter().map(|f| {
-        let t = if f.soft || c.plain.contains(&f.c) { 0 } else { [0, 0, 1, 2, 0, 1, 2, 3][((chance(middle(&b.v, &f.q), 11) * 0.5 + 0.5) * 7.99) as usize] };
+        let t = if even || f.soft || c.plain.contains(&f.c) { 0 } else { [0, 0, 1, 2, 0, 1, 2, 3][((chance(middle(&b.v, &f.q), 11) * 0.5 + 0.5) * 7.99) as usize] };
         let k = used.binary_search(&f.c).unwrap_or(0) * 4 + t;
         vec![[(k % 16 * 4 + 2) as f32 / wide as f32, (k / 16 * 4 + 2) as f32 / high as f32]; f.q.len()]
     }).collect()).collect();
@@ -223,6 +223,7 @@ fn run() -> Result<String, String> {
     let j = json::parse(&String::from_utf8(file(g.0.first().ok_or(USE)?)?).map_err(|e| e.to_string())?)?;
     let name = j.need("name")?.text()?;
     let style = g.text("--style").map_or_else(|| j.need("style")?.text(), Ok)?;
+    let quads = yes(j.need("quads")?);
     let toon = match style { "toon" => true, "lowpoly" => false, _ => return Err("style can be toon or lowpoly".into()) };
     let size = g.text("--size").map_or(Ok(1024), str::parse).ok().filter(|s| [512, 1024, 2048, 4096].contains(s)).ok_or("size can be 512, 1024, 2048 or 4096")?;
     let rig = Rig::read(j.need("bones")?)?;
@@ -336,6 +337,11 @@ fn run() -> Result<String, String> {
     let unseen = if fine > 0.0 && (rig.bones.is_empty() || !clips.is_empty()) { spare::hidden(&mut bodies, &rig, &clips, &moving) } else { 0 };
     let mut joined = 0;
     for b in &mut bodies {
+        if !toon && quads {
+            // each face of four sides is one plane for the eye, as it was modelled: cut and joined, it looks like crumpled paper
+            b.clean();
+            continue;
+        }
         if !toon {
             b.facets();
             striped(b, &stripes);
@@ -368,7 +374,7 @@ fn run() -> Result<String, String> {
         let p = paint::bake(&j, &paints, &bodies, &uv, size)?;
         (p, uv.into_iter().map(|b| b.into_iter().map(|f| f.into_iter().map(|c| c.map(|v| v / size as f32)).collect()).collect()).collect(), vec![vec![]; bodies.len()])
     } else {
-        let (p, uv) = squares(&bodies, &paints);
+        let (p, uv) = squares(&bodies, &paints, quads);
         (p, uv, creases(&bodies))
     };
     let head = j.given("head").map(many::<4>).transpose()?;

@@ -204,6 +204,34 @@ def build():
         self.assertIn("there is no move 'fly'", self.make(code.replace("SIZE", "1") + 'CLIPS = {"a": {"move": "fly"}}\n')["text"])
         self.assertIn("Missing: Chest", self.make(CONE + 'CLIPS = {"a": {"move": "walk"}}\n')["text"])
 
+    def test_a_person_of_one_skin(self):
+        code = '''from soft.person import *
+from soft.shape import *
+P = Person(tall=2.05, heads=7.2, legs=.44, shoulders=.150, chest=.118, waist=.098, hips=.100, deep=.082, belly=.010, thigh=.064, calf=.045)
+BONES, HALF, STYLE, PAINT = P.BONES, P.HALF, "lowpoly", {"skin": "#808080", "cloth": "#604030"}
+CLIPS = {"run": {"move": "run"}}
+def build():
+    b = Body(); m = P.mesh("skin"); m.wear("trousers", m.hips() | m.legs(0, .47), "cloth", lambda p: .012 + .012 * (p.z < P.crotch)); m.into(b); return b
+'''
+        s = self.make(code)
+        self.assertEqual(s["unseen"], 0)      # a folded face is not under itself: the seat of the trousers went away
+        self.assertFalse([f for f in s["fix"] if "joint" in f or "air" in f], s["fix"])
+        closed = '''from soft.person import *
+from soft.shape import *
+import collections
+PAINT, STYLE = {"skin": "#808080"}, "lowpoly"
+def build():
+    for own in ({}, dict(tall=2.05, heads=7.2, shoulders=.15, arm=.046, fingers=3), dict(tall=.9, heads=3, legs=.3)):
+        m = Person(**own).mesh(); e = collections.Counter((min(a, b), max(a, b)) for q in m.f for a, b in zip(q, q[1:] + q[:1]))
+        assert set(e.values()) == {2}, f"open: {own}"
+        assert all(len(q) == 4 for q, t in zip(m.f, m.tag) if t[0] in ("torso", "hips", "neck")), "a face of the trunk without four sides"
+        assert all(abs(sum(w.values()) - 1) < 1e-6 for w in m.w), "shares"
+    b = Body(); P = Person(); BONES.update(P.BONES); P.mesh().into(b); return b
+BONES = dict(Person().BONES)
+'''
+        self.assertTrue(self.make(closed, still=True)["ok"], self.make(closed, still=True))
+        self.assertIn("there is no measure wings", self.make(closed + "Person(wings=2)\n", still=True)["text"])
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
