@@ -391,6 +391,47 @@ impl<'a> Parts<'a> {
         out.retain(|s| !left.contains(s.split(':').next().unwrap_or("")));
         out
     }
+    /// The least thickness of a limb just after its joint, as a share of what it has there when still, or farther down if that is less
+    fn neck(&self, p: usize, b: usize, up: usize, m: &Moment, pose: &[Place]) -> Option<f32> {
+        let (part, bone) = (&self.all[p], &self.rig.bones[b]);
+        let (way, far) = (unit(bone.way), len(bone.way));
+        let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+        let w = &self.bodies[part.body].w;
+        let mine: Vec<&[usize; 3]> = part.tris.iter().filter(|t| t.iter().all(|q| w[*q].iter().filter(|k| real(k.0) == b).map(|k| k.1).sum::<f32>() > 0.5)).collect(); // the trunk beside a shoulder is not the arm
+        let turn = pose[b].turn;
+        let bent = unit(q_turn(turn, way));
+        let was = unit(q_turn(pose[up].turn, way));
+        let side = sub(was, mul(bent, dot(was, bent)));
+        if len(side) < 0.05 || far < 1e-4 {
+            return None;
+        }
+        let side = unit(side);
+        let still = unit(q_turn([-turn[0], -turn[1], -turn[2], turn[3]], side));
+        // a cut across the limb: from where to where it goes, only near its own line
+        let wide = |v: &[V3], at: V3, way: V3, side: V3, s: f32, reach: f32| {
+            let mut ends = [f32::MAX, f32::MIN];
+            for t in &mine {
+                let e = t.map(|q| dot(sub(v[q], at), way) - far * s);
+                for (x, y) in [(0, 1), (1, 2), (2, 0)] {
+                    if (e[x] < 0.0) != (e[y] < 0.0) {
+                        let k = e[x] / (e[x] - e[y]);
+                        let c = dot(sub(add(v[t[x]], mul(sub(v[t[y]], v[t[x]]), k)), at), side);
+                        if c.abs() < reach {
+                            ends = [ends[0].min(c), ends[1].max(c)];
+                        }
+                    }
+                }
+            }
+            (ends[1] > ends[0]).then_some(ends[1] - ends[0])
+        };
+        let rest = &self.rest.v[part.body];
+        let limb = wide(rest, bone.at, way, still, 0.4, far)?;
+        (2..=6).filter_map(|k| {
+            let s = k as f32 * 0.05;
+            let less = wide(rest, bone.at, way, still, s, limb * 2.0)?.min(limb); // a neck or an ankle are thin by themselves
+            Some(wide(&m.v[part.body], pose[b].at, bent, side, s, limb * 2.0)? / less)
+        }).min_by(f32::total_cmp)
+    }
     /// Loops where the skin bends, and parts that come apart
     pub fn bends(&self, clips: &[Clip]) -> Vec<String> {
         let (mut out, mut thin) = (vec![], vec![]);
@@ -440,6 +481,14 @@ impl<'a> Parts<'a> {
                 }
                 let few = || format!("joint {name} bends {most:.0} degrees in {}, and '{}' has {loops} loop{} there. It needs {need}: one on the joint shared by both bones, and {} {:.1} cm from it. limb() makes them", clips[clip].name, p.name, if loops == 1 { "" } else { "s" }, if need == 3 { "one at each side," } else { "another" }, r * 80.0);
                 let m = self.when(&clips[clip], frame);
+                // in one skin the rings lie at a slant, and the joint can be a hair away from the surface: neither loops nor a ray from the joint say anything.
+                // What is seen does: how thick the limb is just after the joint, bent and still
+                if loops < need && self.bodies[p.body].one.iter().any(|o| *o >= 0.0) {
+                    if let Some(keeps) = self.neck(i, b, up, &m, &self.rig.pose(&clips[clip].frames[frame])).filter(|k| *k < 0.75) {
+                        out.push(format!("joint {name}: '{}' gets a neck when it bends {most:.0} degrees in {}: just after the joint it keeps {:.0} % of its thickness. Another loop there, the joint nearer to the outer side, or more of the turn for the points around it", p.name, clips[clip].name, keeps * 100.0));
+                    }
+                    continue;
+                }
                 // the crease always gets near the joint; the outer side is the one that has to keep its width
                 let pose = self.rig.pose(&clips[clip].frames[frame]);
                 let away = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
@@ -450,9 +499,7 @@ impl<'a> Parts<'a> {
                 // against what there was that way when still: a shoulder is never as wide above as it is in front
                 let t = q_mix(pose[up].turn, pose[b].turn, 0.5);
                 let was = self.tree(&self.rest, i).ray(joint, q_turn([-t[0], -t[1], -t[2], t[3]], away), 1.0).unwrap_or(r).min(r * 1.5);
-                // in one skin the rings lie at a slant and are counted badly: what it keeps when it bends says more than how many there are
-                let one = self.bodies[p.body].one.iter().any(|o| *o >= 0.0) && is > was * 0.7;
-                if loops < need && !one {
+                if loops < need {
                     out.push(few());
                     continue;
                 }

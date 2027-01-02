@@ -133,6 +133,7 @@ In every clip, every second frame, it also measures:
 | `begins in the air`, `comes out of the body` | The arm is a tube stuck beside the chest: give `limb(..., into=(a place inside))`, and it has a shoulder. Look at it without its pad |
 | `no point is shared by both bones` | The ring on the joint, half and half |
 | `touch when still and come apart` | One skin, or one goes further into the other |
+| `gets a neck when it bends` | Only in one skin (`Person`): just after the joint the limb is under 75 % of its thickness. The points around it follow the other bone too much, or the joint is too deep: in a shoulder it goes high and outside |
 | `gets thin when it bends` | Put that bone in `HALF`, and see it with `look: "joints"` |
 
 Trousers that bend at the hips are not a fault, and fingers need two loops and not three. It ignores what was already inside when modelled, what sinks up to 1 cm (for 1.3 m of height), cloth over its own joint and parts marked as soft. A fist through the beard between two measured frames can escape.

@@ -253,7 +253,8 @@ def build():
     for own in ({}, dict(tall=2.05, heads=7.2, shoulders=.15, arm=.046, fingers=3), dict(tall=.9, heads=3, legs=.3)):
         m = Person(**own).mesh(); e = collections.Counter((min(a, b), max(a, b)) for q in m.f for a, b in zip(q, q[1:] + q[:1]))
         assert set(e.values()) == {2}, f"open: {own}"
-        assert all(len(q) == 4 for q, t in zip(m.f, m.tag) if t[0] in ("torso", "hips", "neck")), "a face of the trunk without four sides"
+        assert all(len(q) == 4 for q, t in zip(m.f, m.tag) if t[0] in ("torso", "neck")), "a face of the trunk without four sides"
+        assert sum(len(q) != 4 for q, t in zip(m.f, m.tag) if t[0] == "hips") == 4, "only the two ends of the strip between the legs are points"
         assert all(abs(sum(w.values()) - 1) < 1e-6 for w in m.w), "shares"
     b = Body(); P = Person(); BONES.update(P.BONES); P.mesh().into(b); return b
 BONES = dict(Person().BONES)
@@ -280,6 +281,21 @@ def build():
     return b
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_a_shoulder_with_a_neck(self):
+        code = '''from soft.person import *
+from soft.shape import *
+PAINT, STYLE, QUADS = {"skin": "#808080"}, "lowpoly", True
+P = Person(); BONES, HALF = P.BONES, P.HALF
+CLIPS = {n: {"move": n} for n in ("wave", "punch")}
+def build():
+    b = Body(); m = P.mesh(); SPOIL; m.into(b); return b
+'''
+        self.assertEqual(self.make(code.replace("SPOIL", "pass"))["fix"], [])
+        # the points around the shoulder half and half, and the joint too deep
+        code = code.replace("SPOIL", "m.w = [{k: .48 if k.startswith('Shoulder') else .52 for k in w} if {k[:-2] for k in w} == {'Shoulder', 'UpperArm'} else w for w in m.w]")
+        bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .9, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
+        self.assertTrue(any("UpperArm" in f and "gets a neck" in f for f in bad), bad)
 
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
