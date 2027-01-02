@@ -342,9 +342,14 @@ class Mesh:
             for (x, y), c in extra: f.append([at(y), at(x), at(x, True), at(y, True)]); cols = cols + [c]
             if f: b.one[len(b.names)] = s.skin; b.add(v, f, cols, w, name=label, turn=False)
         left = sorted(s.paint); give(left, [s.paint[i] for i in left], lambda i: s.v[i], [], name)
+        def hidden(l, e):
+            """Two garments that end at the same edge have their rims one on the other, and they flicker: only the outer one has it"""
+            far = lambda o: (s.shell(o["out"])(e[0]) - s.v[e[0]]).length
+            return any(o is not l and o["name"] not in apart and tuple(sorted(e)) in rims[id(o)] and (far(o), s.layers.index(o)) > (far(l), s.layers.index(l)) for o in s.layers)
+        rims = {id(l): {tuple(sorted(e)) for e in s.rim(l["all"])} for l in s.layers}
         for l in s.layers:
             mine = sorted(l["faces"]); c = l["colour"]; cols = [c(s.tag[i], s.middle(i)) if callable(c) else c for i in mine]
-            if mine: give(mine, cols, s.stretch(l), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"], loose.setdefault(l["name"], Body()) if l["name"] in apart else out_)
+            if mine: give(mine, cols, s.stretch(l), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"]) if not hidden(l, e)], l["name"], loose.setdefault(l["name"], Body()) if l["name"] in apart else out_)
         return loose
 
     def band(s, b, name, where, at, high, colour, out=.01, thick=.012, side="L", jag=0.0, edge=None):
