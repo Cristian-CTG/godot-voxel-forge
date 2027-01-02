@@ -161,6 +161,17 @@ def build():
         self.assertAlmostEqual(max(map(ang, turn("HalfLowerArm.L"))), 75, delta=1)      # it is written in the clip: any engine plays it
         self.assertIn("HALF names the bone 'Tail'", self.make(arm.replace("PINCHED", "True") + 'HALF = {"Tail"}\n')["text"])
 
+    def test_a_hard_plate_turns_a_share_and_never_bends(self):
+        code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
+        code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
+        good = self.make(code.replace("W,", '{"Plate": 1},'), save=self.dir / "a.glb")
+        self.assertTrue(good["ok"], good)
+        j, b = glb(self.dir / "a.glb"); names = [n.get("name") for n in j["nodes"]]; a = j["animations"][0]
+        q = read(j, b, a["samplers"][next(c["sampler"] for c in a["channels"] if c["target"]["path"] == "rotation" and names[c["target"]["node"]] == "Plate")]["output"])
+        self.assertAlmostEqual(max(2 * math.degrees(math.acos(min(1, abs(x[3])))) for x in q), 20, delta=.5)
+        self.assertIn("'plate' is in RIGID", self.make(code.replace("W,", '{"Head": .5, "Neck": .5},'))["text"])
+        self.assertIn("needs the same parent", self.make(code.replace("W,", '{"Plate": 1},').replace('("Head", .25)', '("Body", .25)'))["text"])
+
     def test_one_bone_from_near(self):
         code = CONE + 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (30, 0, 0)}}}}\n'
         (self.dir / "piece.py").write_text(code, encoding="utf-8")

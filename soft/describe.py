@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from soft.shape import Body, V
 
-HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "HALF": set(), "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
+HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "HALF": set(), "FOLLOW": {}, "RIGID": set(), "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
 VIEWS = ("front", "back", "side", "right", "top")
 FPS = 30
 
@@ -28,7 +28,7 @@ def read(path):
     return m
 
 
-def skeleton(bones, half=()):
+def skeleton(bones, half=(), follow={}):
     """Every bone with its twin, in the axes of the clips: y looks back"""
     full, y = {}, lambda v, s=1: [s * v[0], -v[1], v[2]]
     for b, (p, h, t) in bones.items():
@@ -40,8 +40,14 @@ def skeleton(bones, half=()):
     for b in sorted(half):
         if b not in bones or not bones[b][0]: raise Trouble(f"HALF names the bone '{b}', and it is not in BONES with a parent")
         for x in [b, b[:-1] + "R"] if b.endswith(".L") else [b]: of["Half" + x] = x; full["Half" + x] = full[x]
+    share = {}
+    for b, (o, k) in follow.items():
+        if b not in bones or o not in bones: raise Trouble(f"FOLLOW: '{b}' and '{o}' have to be in BONES")
+        if bones[b][0] != bones[o][0]: raise Trouble(f"FOLLOW: '{b}' needs the same parent as '{o}', {bones[o][0]}")
+        if o in follow or not 0 <= k <= 1: raise Trouble(f"FOLLOW: '{b}' follows a bone that does not follow another, and its share goes from 0 to 1")
+        for x, y in [(b, o), (b[:-1] + "R", o[:-1] + "R")] if b.endswith(".L") else [(b, o)]: of[x], share[x] = y, k
     at = {b: i for i, b in enumerate(full)}
-    return at, [[b, at[p] if p else -1, h, t, at[of[b]] if b in of else -1] for b, (p, h, t) in full.items()]
+    return at, [[b, at[p] if p else -1, h, t, at[of[b]] if b in of else -1, share.get(b, .5)] for b, (p, h, t) in full.items()]
 
 
 def halve(w, half):
@@ -52,7 +58,7 @@ def halve(w, half):
     return w
 
 
-def data(name, b, at, colours, half=()):
+def data(name, b, at, colours, half=(), rigid=()):
     for i, c in zip(b.pid, b.c):
         if c not in colours: raise Trouble(f"{name}, part '{b.names[i]}': the colour '{c}' is not in PAINT")
     cut, weights = 0, []
@@ -62,6 +68,9 @@ def data(name, b, at, colours, half=()):
         w = halve(w, half); w = sorted(((at[k], float(s)) for k, s in w.items() if s > 0), key=lambda x: -x[1]) if at else []
         if at and not w: raise Trouble(f"{name}: a point follows no bone")
         cut += len(w) > 4; t = sum(s for _, s in w[:4]); weights.append([x for k, s in w[:4] for x in (k, s / t)])
+    for q, i in zip(b.f, b.pid):      # a hard plate that bends looks like rubber
+        if b.names[i] in rigid and any(len(weights[k]) != 2 or weights[k][0] != weights[q[0]][0] for k in q):
+            raise Trouble(f"{name}: '{b.names[i]}' is in RIGID, and its points follow more than one bone. Give the whole part to one: if none fits, make one with FOLLOW")
     return cut, {"name": name, "v": [x for p in b.v for x in p], "w": weights, "f": b.f, "c": [colours[c] for c in b.c], "soft": [int(x) for x in b.soft], "pid": b.pid, "names": b.names}
 
 
@@ -86,7 +95,7 @@ def gait(name, q, tails):
 
 
 def clips(piece, bones):
-    tails = {b: (t[1] - h[1], t[2] - h[2]) for b, _, h, t, _ in bones}; out = []
+    tails = {b: (t[1] - h[1], t[2] - h[2]) for b, _, h, t, *_ in bones}; out = []
     for name, q in piece.CLIPS.items():
         k = {"name": name, **{x: q[x] for x in ("back", "face", "open") if q.get(x) is not None}, "loop": bool(q.get("loop", "gait" in q)), "faced": "face" in q}
         if "from" in q: k.update({"from": q["from"], "plant": bool(piece.FLOOR and q.get("plant", True))})
@@ -112,7 +121,7 @@ def smooth(pts):
 
 
 def describe(path):
-    piece = read(path); at, bones = skeleton(piece.BONES, piece.HALF); half = [(n, bones[o][0], bones[p][0]) for n, p, _, _, o in bones if o >= 0]; colours = {c: i for i, c in enumerate(piece.PAINT)}
+    piece = read(path); at, bones = skeleton(piece.BONES, piece.HALF, piece.FOLLOW); half = [(n, bones[o][0], bones[p][0]) for n, p, _, _, o, _ in bones if o >= 0 and n not in piece.BONES and n[:-1] + "L" not in piece.BONES]; colours = {c: i for i, c in enumerate(piece.PAINT)}
     ink = lambda c, where: colours[c] if c in colours else miss(c, where)
     def miss(c, where): raise Trouble(f"{where} names the colour '{c}', and it is not in PAINT")
     def side(v, where):
@@ -128,7 +137,7 @@ def describe(path):
     bodies, cut = [], 0
     for n, b in made.items():
         if not isinstance(b, Body) or not b.f: raise Trouble(f"{n} is empty")
-        c, d = data(n, b, at, colours, half); cut += c
+        c, d = data(n, b, at, colours, half, piece.RIGID); cut += c
         # what swings has no line where it touches the rest
         first = {}
         for q, i in zip(b.f, b.pid): first.setdefault(i, max(b.w[q[0]], key=b.w[q[0]].get) if b.w[q[0]] else "")

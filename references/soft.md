@@ -50,6 +50,8 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `PAINT`, `GLOW`, `PLAIN` | Colours by name; those that give light; those without paint on top (eyes, mouth) |
 | `BONES` | `{name: (parent, head, tail)}`. What ends in `.L` is repeated in `.R`. With the names of the example, library clips also work |
 | `HALF` | `{"LowerLeg.L", "LowerArm.L", "UpperArm.L"}`: a bone between each of these and its parent, that turns half. Skinning takes a short cut between two turns, and that is why a bent knee gets thin: with it, it keeps its width past 130 degrees. It is made alone, with its shares and written in every clip, so any engine plays it. If a game turns bones by itself (IK, ragdoll), it has to give `HalfX` half of the turn of `X` |
+| `FOLLOW` | `{"Pad.L": ("UpperArm.L", .65)}`: that bone, of the same parent, turns this share of what the other does. For hard plates over a joint |
+| `RIGID` | `{"pad", "helmet"}`: parts that may not deform. It stops if one of them follows more than one bone |
 | `HEAD` | `(x, f, z, size)`, for the photos and the light of the face |
 | `LINE(part)` | Metres of the line of ink of each part. 0 for tiny ones: the line doubles the triangles |
 | `STRIPES` | `(parts, axis, from, to, [(share, colour)])`. Both styles. In low poly, put a ring of points at each edge |
@@ -107,7 +109,7 @@ Measured on a leg bent 90 degrees. Width: what is left on the outer side. Volume
 
 - The idea of the rings that meet comes from the channel LOW POLY PROS. It saves the triangles of the sides, which do not stretch; what keeps the width is the bone.
 - A knee or elbow pad gives half of its share to each bone, and goes 3 to 5 cm into the limb: if it only touches, it comes off when the knee bends.
-- A shoulder pad is a hollow shell, not a closed block: its lower ring follows the arm, its top the shoulder (.85 to .4), and the sleeve under it has the same share at the same height. Closed, its lid is seen when the arm goes up; with other shares, the sleeve comes out through it. This is not measured: look with `near`.
+- A shoulder pad is hard: it cannot share its points between shoulder and arm, or it bends as rubber. Give the whole of it to a bone of its own, in `FOLLOW` with .5 to .65 of the turn of the arm, and name it in `RIGID`. Make it hollow, or its lid is seen when the arm goes up, and the sleeve thinner under it. Look at it with `near` in the clips that raise an arm: what crosses near its own joint is not measured.
 - Clothes over skin that is seen: the same rings at the same heights, and the same shares as the skin below. If not, the skin comes out where only one of the two bends.
 
 ## What is one skin, and what is apart
