@@ -194,7 +194,10 @@ func _open(ask: Dictionary) -> Array:
 			var d := GLTFDocument.new()
 			var st := GLTFState.new()
 			if d.append_from_file(ProjectSettings.globalize_path(p), st) != OK: return [null, [], "The model could not be read"]
-			return [d.generate_scene(st), [], ""]
+			var made := d.generate_scene(st)
+			# a drawing is seen as a drawing. The kit is next to this file, and not always in the game
+			if made: load((get_script() as Script).resource_path.get_base_dir().path_join("../project/voxel_forge/toon.gd").simplify_path()).dress(made)
+			return [made, [], ""]
 		"tres", "res", "obj", "mesh":
 			var m := ResourceLoader.load(p, "", ResourceLoader.CACHE_MODE_REPLACE)
 			if m is Mesh:
@@ -497,7 +500,7 @@ func _judge(n: Node3D, see: Dictionary, facts: Dictionary, lines: Array, marks: 
 		var c := box.get_center()
 		for i in range(0, f.size(), 3): fill -= (f[i] - c).dot((f[i + 1] - c).cross(f[i + 2] - c)) / 6.0
 		var k: Material = o.get_active_material(0) if o is MeshInstance3D else null
-		if fill < box.get_volume() * -.05 and not (k is BaseMaterial3D and k.cull_mode != BaseMaterial3D.CULL_BACK):
+		if fill < box.get_volume() * -.05 and not (k is BaseMaterial3D and k.cull_mode != BaseMaterial3D.CULL_BACK) and not (k and k.get_meta("extras", {}) is Dictionary and k.get_meta("extras", {}).has("toon")):
 			see.bad += 1
 			lines.append("FIX: the faces around %s look inwards (%s). Reverse the order of their corners, or its Basis is mirrored (negative determinant): swap one of its axes" % [_v(c), o.name])
 	if facts.has("size"):
@@ -1017,6 +1020,7 @@ func _geometry(see: Dictionary, lines: Array, marks: Array) -> void:
 		var f: PackedVector3Array = see.parts[i][1]
 		var k: Material = see.parts[i][0].get_active_material(0) if see.parts[i][0] is MeshInstance3D else null
 		if k is BaseMaterial3D and k.cull_mode != BaseMaterial3D.CULL_BACK or k is ShaderMaterial and k.shader and "cull_disabled" in k.shader.code: open[i] = true
+		if k and k.get_meta("extras", {}) is Dictionary and k.get_meta("extras", {}).has("toon"): open[i] = true      # its line of ink is a shell turned around
 		for t in range(0, f.size(), 3):
 			_mesh_part.append(i)
 			if (f[t + 1] - f[t]).cross(f[t + 2] - f[t]).length() < 1e-9: flat += 1

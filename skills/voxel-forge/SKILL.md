@@ -40,7 +40,8 @@ For anything larger than one simple object, read `omg voxel-forge guide method` 
 | Characters that move, any hard style | `rig.gd`. `guide joints` |
 | Walks with character, actions, effects of a blow, blinking and expressions | `rig.gd`, `feel.gd`, `face.gd`. `guide motion` |
 | Animals and creatures, with any number of legs | `beast.gd`, `cubes.gd`. `guide animals` |
-| Low poly, smooth or imported models | `guide styles` |
+| Characters with skin, cloth or a round face, in low poly or as a cartoon with a line of ink | `soft`, with Blender. `guide soft` first |
+| Low poly things, smooth or imported models | `guide styles` |
 | A sheet with flat views (front, side, top) | `blueprint`, before reading anything by eye. `guide blueprint` |
 | Something that must look like a picture, once its shape is there | `critique`. `guide compare` |
 | A mesh that exists already, or a round shape made elsewhere, as cubes | `voxelize`. `guide voxelize` |

@@ -1,0 +1,279 @@
+"""Shapes with skin: everything ends in one list of points (with their bones) and faces (with their colour).
+Places are (x, f, z), in metres: x towards its left, f forward, z up. Blender looks along -y, so y = -f."""
+import math, random
+import bpy, bmesh
+from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
+
+V = Vector
+
+
+class Body:
+    def __init__(self):
+        self.v, self.w, self.f, self.c, self.soft = [], [], [], [], []
+        self.pid, self.names = [], []      # which part each face belongs to, and how each part is called
+
+    def add(self, v, f, c, w, soft=False, name="", turn=True):
+        """v: points; f: faces; c: a colour or one for each face; w: {bone: share}, or one for each point"""
+        bm = bmesh.new()
+        pts = [bm.verts.new(p) for p in v]
+        cols = [c] * len(f) if isinstance(c, str) else c
+        lay = bm.faces.layers.int.new("c")
+        for i, q in enumerate(f):
+            q = [k for n, k in enumerate(q) if k != q[n - 1]]
+            if len(q) < 3 or len(set(q)) < 3:
+                continue
+            g = bm.faces.new([pts[k] for k in q]); g[lay] = i
+        bm.verts.index_update()
+        if turn:
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        k = len(self.v)
+        self.v += [p.co.copy() for p in bm.verts]
+        self.w += [dict(w)] * len(v) if isinstance(w, dict) else [dict(x) for x in w]
+        for g in bm.faces:
+            self.f.append([k + p.index for p in g.verts]); self.c.append(cols[g[lay]]); self.soft.append(soft); self.pid.append(len(self.names))
+        self.names.append(name)
+        bm.free()
+
+    def mirror(self, a=0, fa=0):
+        """What was added since mark(), on the other side: b.mirror(*mark)"""
+        other = lambda b: b[:-1] + "R" if b.endswith(".L") else b
+        k, n, m, new = len(self.v), len(self.v), len(self.f), {}
+        for i in range(a, n):
+            p = self.v[i]
+            self.v.append(V((-p.x, p.y, p.z))); self.w.append({other(b): s for b, s in self.w[i].items()})
+        for i in range(fa, m):
+            self.f.append([q - a + k for q in reversed(self.f[i])]); self.c.append(self.c[i]); self.soft.append(self.soft[i])
+            q = self.pid[i]
+            if q not in new:
+                new[q] = len(self.names); self.names.append(self.names[q])
+            self.pid.append(new[q])
+
+    def mark(self):
+        return len(self.v), len(self.f)
+
+    def tree(self, a=0, b=None):
+        return BVHTree.FromPolygons(self.v, self.f[a:b])
+
+    def normals(self):
+        out = [V() for _ in self.v]
+        for q in self.f:
+            n = V()
+            for k in range(1, len(q) - 1):
+                n += (self.v[q[k]] - self.v[q[0]]).cross(self.v[q[k + 1]] - self.v[q[0]])
+            for i in q: out[i] += n
+        return [n.normalized() if n.length > 1e-12 else V((0, 0, 1)) for n in out]
+
+    def ink(self, wide, skip=()):
+        """The line of the drawing: the same shape, a little larger and inside out. Only its far side is seen, so it draws the edge. wide: gives the metres for the name of a part, 0 without line"""
+        ns, new = self.normals(), {}
+        for i in range(len(self.f)):
+            n = self.names[self.pid[i]]
+            d = 0 if n in skip else wide(n); q = []
+            if not d: continue
+            for p in self.f[i]:
+                if p not in new:
+                    new[p] = len(self.v); self.v.append(self.v[p] + ns[p] * d); self.w.append(self.w[p])
+                q.append(new[p])
+            self.f.append(q[::-1]); self.c.append("ink"); self.soft.append(False); self.pid.append(-1)
+
+
+def rounder(v, f):
+    """Catmull-Clark once: a shape said with few points becomes a smooth one"""
+    fp = [sum((v[i] for i in q), V()) / len(q) for q in f]
+    edges, of, at = {}, [[] for _ in v], [[] for _ in v]
+    for k, q in enumerate(f):
+        for a, b in zip(q, q[1:] + q[:1]):
+            edges.setdefault((min(a, b), max(a, b)), []).append(k)
+        for i in q: of[i].append(k)
+    out, ix = [], {}
+    for e in edges:
+        at[e[0]].append(e); at[e[1]].append(e)
+    for i, p in enumerate(v):
+        n = len(at[i]); rim = [e for e in at[i] if len(edges[e]) == 1]
+        if rim:
+            out.append((p * 6 + sum((v[a + b - i] for a, b in rim), V())) / (6 + len(rim)))
+        elif n:
+            F_ = sum((fp[k] for k in of[i]), V()) / len(of[i]); R_ = sum(((v[a] + v[b]) / 2 for a, b in at[i]), V()) / n
+            out.append((F_ + R_ * 2 + p * (n - 3)) / n)
+        else:
+            out.append(p.copy())
+    for e, ks in edges.items():
+        ix[e] = len(out); m = v[e[0]] + v[e[1]]
+        out.append((m + fp[ks[0]] + fp[ks[1]]) / 4 if len(ks) == 2 else m / 2)
+    base = len(out); out += fp; new = []
+    for k, q in enumerate(f):
+        n = len(q)
+        for j in range(n):
+            a, b, c = q[j - 1], q[j], q[(j + 1) % n]
+            new.append([b, ix[(min(b, c), max(b, c))], base + k, ix[(min(a, b), max(a, b))]])
+    return out, new
+
+
+def noise(*k):
+    return random.Random(repr(tuple(round(x, 3) if isinstance(x, float) else x for x in k))).uniform(-1, 1)
+
+
+def section(n, rx, rf, p=2.0, phase=.5):
+    """Points of a rounded section: p 2 is an ellipse, more is a box"""
+    out = []
+    for k in range(n):
+        a = 2 * math.pi * (k + phase) / n
+        c, s = math.cos(a), math.sin(a)
+        out.append((math.copysign(abs(c) ** (2 / p), c) * rx, math.copysign(abs(s) ** (2 / p), s) * rf))
+    return out
+
+
+def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, seed=0, closed=False, tri=False):
+    """Joins rings with the same number of points. cols: one, or one for each gap, or a function (gap, side, middle)"""
+    n, v, f, c, ws = len(rings[0]), [], [], [], []
+    for i, r in enumerate(rings):
+        mid = sum((V(p) for p in r), V()) / n
+        for k, p in enumerate(r):
+            p = V(p)
+            if jit:
+                p = p + (p - mid).normalized() * jit * noise(name, seed, i, k)
+            v.append(p)
+            ws.append(w if isinstance(w, dict) else w[i])
+    for i in range(len(rings) if closed else len(rings) - 1):
+        j = (i + 1) % len(rings)
+        for k in range(n):
+            q = [i * n + k, i * n + (k + 1) % n, j * n + (k + 1) % n, j * n + k]
+            col = cols if isinstance(cols, str) else cols(i, k, sum((v[x] for x in q), V()) / 4) if callable(cols) else cols[i]
+            if not tri:
+                f.append(q); c.append(col)
+            elif noise(name, seed, "d", i, k) > 0:
+                f += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]; c += [col] * 2
+            else:
+                f += [[q[0], q[1], q[3]], [q[1], q[2], q[3]]]; c += [col] * 2
+    if not closed:
+        first, last = (cols, cols) if isinstance(cols, str) else (c[0], c[-1])
+        for on, base, col in ((ends[0], 0, first), (ends[1], (len(rings) - 1) * n, last)):
+            if on:
+                f.append([base + k for k in range(n)][::-1 if base == 0 else 1]); c.append(col if on is True else on)
+    # which side is outside is known here: it is the one away from the middle of its rings. A search by the shape fails when it is open, as a hat
+    mids, out = [sum((V(p) for p in r), V()) / n for r in rings], 0.0
+    for q in f:
+        if len({x // n for x in q}) == 2:
+            a = (v[q[1]] - v[q[0]]).cross(v[q[2]] - v[q[0]]); out += a.dot(sum((v[x] for x in q), V()) / len(q) - sum((mids[x // n] for x in q), V()) / len(q))
+    b.add(v, [q[::-1] for q in f] if out < 0 else f, c, ws, soft, name, turn=False)
+
+
+def level(z, x, hx, back, front, n=12, p=2.3, phase=.5):
+    """Level section: middle in x, half width, and from where to where it goes in depth"""
+    m, r = (back + front) / 2, (front - back) / 2
+    return [(x + a, m + d, z) for a, d in section(n, hx, r, p, phase)]
+
+
+def across(path, radii, n=6, p=2.0, up=(0, 1, 0), phase=.5):
+    """Sections across a path. radii: (sideways, along up)"""
+    P, out = [V(q) for q in path], []
+    for i, q in enumerate(P):
+        t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+        u = V(up); u = (u - t * u.dot(t)).normalized()
+        s = t.cross(u)
+        r = radii[i] if isinstance(radii[i], (tuple, list)) else (radii[i], radii[i])
+        out.append([q + s * a + u * d for a, d in section(n, r[0], r[1], p, phase)])
+    return out
+
+
+def frame(at, out, up=(0, 0, 1)):
+    """Where a plate lies: looks towards out"""
+    o = V(out).normalized(); u = V(up); u = (u - o * u.dot(o)).normalized()
+    s = u.cross(o)
+    return lambda x, y, z: V(at) + s * x + u * y + o * z
+
+
+def plate(b, fr, shape, lo, hi, col, w, name="", inset=0.0, top=None, peak=None):
+    """A flat shape with thickness. inset: chamfer of the upper edge; peak: (x, y, height), a top with facets"""
+    n = len(shape)
+    c = V((sum(p[0] for p in shape) / n, sum(p[1] for p in shape) / n))
+    v = [fr(x, y, lo) for x, y in shape] + [fr(x, y, hi - inset) for x, y in shape]
+    f = [[k for k in range(n)]] + [[k, (k + 1) % n, n + (k + 1) % n, n + k] for k in range(n)]
+    cs = [col] * len(f)
+    at = n
+    if inset:
+        for x, y in shape:
+            d = V((x, y)) - c
+            d = c + d * max(0.0, 1 - inset * 1.2 / max(d.length, 1e-6))
+            v.append(fr(d.x, d.y, hi))
+        f += [[n + k, n + (k + 1) % n, 2 * n + (k + 1) % n, 2 * n + k] for k in range(n)]
+        cs += [col] * n
+        at = 2 * n
+    if peak:
+        v.append(fr(*peak))
+        f += [[at + k, at + (k + 1) % n, len(v) - 1] for k in range(n)]
+        cs += [top or col] * n
+    else:
+        f.append([at + k for k in range(n)]); cs.append(top or col)
+    b.add(v, f, cs, w, name=name)
+
+
+def box(w, h, cut=0.0):
+    w, h = w / 2, h / 2
+    if not cut:
+        return [(-w, -h), (w, -h), (w, h), (-w, h)]
+    return [(-w + cut, -h), (w - cut, -h), (w, -h + cut), (w, h - cut), (w - cut, h), (-w + cut, h), (-w, h - cut), (-w, -h + cut)]
+
+
+def ngon(n, rx, ry=None, phase=0.0):
+    return [(math.sin(2 * math.pi * (k + phase) / n) * rx, math.cos(2 * math.pi * (k + phase) / n) * (ry or rx)) for k in range(n)]
+
+
+def strap(b, path, outs, wide, thick, col, w, name="", sink=.003):
+    """A band that lies on something. outs: where its outer side looks at each point"""
+    P, rings = [V(p) for p in path], []
+    for i, q in enumerate(P):
+        t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+        o = V(outs[i] if isinstance(outs, list) else outs); o = (o - t * o.dot(t)).normalized()
+        s = t.cross(o) * (wide[i] if isinstance(wide, list) else wide) / 2
+        rings.append([q - s - o * sink, q + s - o * sink, q + s + o * thick, q - s + o * thick])
+    skin(b, rings, col, w, name, tri=False)
+
+
+def cushion(b, fr, hx, hy, rows, col, w, name="", n=14, p=3.2, at=(0, 0)):
+    """A rounded pad. rows: (height, share of its size), from the base to the top"""
+    skin(b, [[fr(at[0] + x, at[1] + y, z) for x, y in section(n, hx * k, hy * k, p)] for z, k in rows], col, w, name)
+
+
+def curve(rows, n=2):
+    """Rows of numbers (places, widths...) joined by a smooth curve, with n steps between each two"""
+    R = [list(r) for r in rows]; R = [[2 * a - b for a, b in zip(R[0], R[1])]] + R + [[2 * a - b for a, b in zip(R[-1], R[-2])]]; out = []
+    for i in range(1, len(R) - 2):
+        for k in range(n):
+            t = k / n
+            out.append(tuple(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for a, b, c, d in zip(*R[i - 1:i + 3])))
+    return out + [tuple(R[-2])]
+
+
+def lay(b, tree, pts, faces, col, w, up=.003, name="features", fine=0):
+    """Something flat, drawn as it is seen from the front (x, z), that lies on a face: eyes, brows, mouth. up: metres over the skin. fine: more points, so that it follows a round face
+    and does not sink in it. The same points in the same order for each expression"""
+    pts, faces = [tuple(p) for p in pts], [t for q in faces for t in ((q[0], q[i], q[i + 1]) for i in range(1, len(q) - 1))]
+    for _ in range(fine):
+        new, seen = [], {}
+        def half(i, j):
+            e = (min(i, j), max(i, j))
+            if e not in seen:
+                seen[e] = len(pts); pts.append(tuple((a + c) / 2 for a, c in zip(pts[i], pts[j])))
+            return seen[e]
+        for a, c, d in faces:
+            x, y, z = half(a, c), half(c, d), half(d, a); new += [(a, x, z), (x, c, y), (z, y, d), (x, y, z)]
+        faces = new
+    v = []
+    for x, z in pts:
+        h = tree.ray_cast(V((x, 9, z)), V((0, -1, 0)))[0]
+        if h is None:
+            raise ValueError(f"{name}: there is no face behind x {x:.3f}, z {z:.3f}")
+        v.append(h + V((0, up, 0)))
+    b.add(v, [q if (v[q[1]] - v[q[0]]).cross(v[q[2]] - v[q[0]]).y >= 0 else q[::-1] for q in faces], col, w, True, name, turn=False)
+
+
+def disc(x, z, rx, rz, n=10):
+    """Points and face of an oval, for lay"""
+    return [(x + math.cos(2 * math.pi * i / n) * rx, z + math.sin(2 * math.pi * i / n) * rz) for i in range(n)], [list(range(n))]
+
+
+def ribbon(top, low):
+    """Points and faces between two lines with the same number of points, for lay"""
+    n = len(top); return [*low, *top], [[i, i + 1, n + i + 1, n + i] for i in range(n - 1)]

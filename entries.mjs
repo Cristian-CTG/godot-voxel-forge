@@ -26,13 +26,14 @@ const SUMMARY = {
   voxelize: "Turn any mesh (.glb, .obj, a scene) into cubes: a draft of volume, with its colours",
   export: "Take a piece to Godot, Roblox, Unity, Unreal, Blender or the web, as .glb",
   view: "One page to see a piece in any browser: turn it, play it and go to each fault",
+  soft: "Build a character with skin from a Python file, in low poly or as a cartoon, with Blender",
   critique: "The strictest look at a piece against a picture: shape, colour, light and detail by zone",
   weigh: "Find what makes a Godot scene slow without being noticed",
   guide: "How to make things with the kit and the studio, by topic",
 };
 const PIECE = ["target", "piece", "state"];
-const PLACES = { show: PIECE, compare: PIECE, simplify: PIECE, voxelize: PIECE, export: PIECE, view: PIECE, critique: PIECE, trace: ["reference"], look: ["pictures"], weigh: ["scene"], guide: ["topic"] };
-const SECONDS = { critique: 300, simplify: 150, voxelize: 150, export: 280, view: 150, blueprint: 150, weigh: 320 };
+const PLACES = { show: PIECE, compare: PIECE, simplify: PIECE, voxelize: PIECE, export: PIECE, view: PIECE, soft: ["target"], critique: PIECE, trace: ["reference"], look: ["pictures"], weigh: ["scene"], guide: ["topic"] };
+const SECONDS = { critique: 300, simplify: 150, voxelize: 150, export: 280, view: 150, soft: 320, blueprint: 150, weigh: 320 };
 
 /** A file name from what was looked at: the same look replaces its own picture. */
 export function slug(...parts) {

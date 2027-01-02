@@ -33,7 +33,11 @@ The same miner, each time from a set of model sheets. An AI agent wrote her in c
 
 ![The three miners from behind, with their backpacks](docs/styles-back.jpg)
 
-Both pictures come from the viewer of this project (`view`). The kit only makes cubes and hard parts: for the other two, the studio measured, compared and showed what Blender built. The models are not in this repository. What we learned from each style is in [references/styles.md](references/styles.md).
+Both pictures come from the viewer of this project (`view`). The models are not in this repository. The last two were made with loose scripts, and from them came `soft`, which makes both styles from one file. This gnome is included, in [examples/gnome.py](examples/gnome.py):
+
+![A gnome with a lantern, as a cartoon and in low poly, from the same file](docs/soft.jpg)
+
+How to choose a style: [references/styles.md](references/styles.md). How to make one of these: [references/soft.md](references/soft.md).
 
 ## The studio
 
@@ -58,6 +62,7 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | `voxelize` | You have a mesh (`.glb`, `.obj`, a scene) from Blender, Tripo or any other place. It becomes cubes with its colours: a draft of volume |
 | `export` | It is finished, and it goes to Roblox, Unity, Unreal, Blender, the web or Godot, as `.glb` with skeleton and clips. A piece written in JSON does not need Godot |
 | `view` | The person wants to see it: one page that opens in any browser. Turn it, play it, spread its parts and go to each fault |
+| `soft` | It has skin, cloth or a round face: a Python file becomes a character in low poly or as a cartoon, with skeleton, clips and expressions. Needs Blender |
 | `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
@@ -88,6 +93,8 @@ Other styles do not need the kit:
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
 | `native/voxelize` | The work of `voxelize`, in Rust: a mesh of 22,000 triangles in a tenth of a second. Without it, `voxelize` does not work |
 | `native/forge`, `studio/forge.py` | Pieces without any engine: builds them from a JSON, finds their faults, draws them with the processor and writes `.glb`. Needed for `export` and `view` |
+| `blender/`, `studio/soft.py` | Characters with skin: shapes, line of ink, paint and movement. Runs inside Blender |
+| `toon.gd` | The look of a cartoon in Godot, in one call |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |
@@ -169,6 +176,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
+- Only for `soft`: [Blender](https://www.blender.org/download) 5. Tested with 5.3 on Linux.
 - Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`. `voxelize` needs it in `native/voxelize`, and `export` and `view` in `native/forge`.
 
 ## Which AI model do you need?
