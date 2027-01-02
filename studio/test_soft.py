@@ -293,8 +293,8 @@ def build():
 '''
         self.assertEqual(self.make(code.replace("SPOIL", "pass"))["fix"], [])
         # the points around the shoulder half and half, and the joint too deep
-        code = code.replace("SPOIL", "m.w = [{k: .48 if k.startswith('Shoulder') else .52 for k in w} if {k[:-2] for k in w} == {'Shoulder', 'UpperArm'} else w for w in m.w]")
-        bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .9, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
+        code = code.replace("SPOIL", "m.w = [{k: .6 if k.startswith('Shoulder') else .4 for k in w} if {k[:-2] for k in w} == {'Shoulder', 'UpperArm'} else w for w in m.w]")
+        bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .6, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
         self.assertTrue(any("UpperArm" in f and "gets a neck" in f for f in bad), bad)
 
     def test_the_outline_of_a_drawing(self):

@@ -77,6 +77,8 @@ Ask for a sheet as the channel does: front, left side and back, strictly orthogr
 2. Clothes and hair.
 3. `Fit(outline, P, hair=(names of its parts))` of `soft.fit`: it compares the outline of the dressed person with that of the drawing at 200 heights, and pulls what is left. It is the last step and moves little: 2 % of the height each time.
 
+The outline fixes the edge and says nothing of the inside. Before the drawing is used: a boot hides the ankle (taper the leg from the calf to the ankle by hand), and legs that stand apart look bent when the body is seen as low poly (bring their middle line to a straight one, in the sheet and in the outline alike). If skin gets dents under the edge of a garment, leave that zone out with `Fit(skip=("leg",))`.
+
 Measure how much both outlines coincide, and look at the surface too: a fit can give a better number and a worse model. The front and the back of a generated sheet are not the same outline (93 % in the one we used), and a symmetrical person cannot do better than that.
 
 When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.

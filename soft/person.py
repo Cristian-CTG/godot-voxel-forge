@@ -111,16 +111,16 @@ class Mesh:
         if P.sheet:
             def cut(k, p=2.3, tilt=(0,) * 7):      # a ring as wide and as deep as the drawing at its height; each point takes the numbers of its own height, because rings lean
                 m = [P.at_sheet("trunk", z(k) / T + t) for t in tilt]; return [V((P.ring(0, m[q][0] * T, m[q][1] * T, m[q][2] * T, p)[q].x, P.ring(0, m[q][0] * T, m[q][1] * T, m[q][2] * T, p)[q].y, z(k) + t * T)) for q, t in enumerate(tilt)]
-            R[0] = (cut(0, 2.3, (.012, .020, .030, .030, .014, -.006, -.002)), body); R[1] = (cut(.13, 2.3, (.012, .010, .006, .002, -.002, -.004, -.004)), body); R[2] = (cut(.30, 2.3, (-.006, -.003, 0, .004, .006, .008, .008)), body); R[3] = (cut(.465, 2.2), waist); R[4] = (cut(.64, 2.3), chest); A = cut(.765, 2.35)
+            R[0] = (cut(0, 2.3, (.000, .010, .026, .030, .014, -.006, -.002)), body); R[1] = (cut(.13, 2.3, (.012, .010, .006, .002, -.002, -.004, -.004)), body); R[2] = (cut(.30, 2.3, (-.006, -.003, 0, .004, .006, .008, .008)), body); R[3] = (cut(.465, 2.2), waist); R[4] = (cut(.64, 2.3), chest); A = cut(.765, 2.35)
             for r in (0, 1, 2):      # the drawing from the side shows the cheek and not the valley: the points beside the middle are the ones that reach it
                 q, lim = R[r][0][5], P.at_sheet("trunk", R[r][0][5].z / T)[1] * T; R[r][0][5] = V((q.x, lim, q.z)); q = R[r][0][4]; R[r][0][4] = V((q.x, q.y + (lim - q.y) * .35, q.z))
             for r, k in ((0, .78), (1, .82)): q = R[r][0][6]; R[r][0][6] = V((0, q.y * k, q.z))      # the valley between both sides of the seat
             ch = A[3].x; st, sm = P.at_sheet("trunk", z(.87) / T), P.top; S = P.ring(z(.87), sh, st[1] * T, st[2] * T, 2.3); st = P.at_sheet("trunk", z(.945) / T); U = P.ring(z(.945), sh * .8, st[1] * T, st[2] * T, 2.3); aw, ad = P.at_sheet("arm", .12); aw *= T; ad *= T
-            S[2], S[3], S[4] = V((sm.x - aw * .55, sm.y + ad * .95, S[2].z - .008 * T)), V((sm.x + aw * .98, sm.y, S[3].z - .018 * T)), V((sm.x - aw * .45, sm.y - ad * 1.0, S[4].z - .010 * T))
-            U[2], U[3], U[4] = V((sm.x - aw * .75, sm.y + ad * .62, U[2].z - .004 * T)), V((sm.x + aw * .45, sm.y, U[3].z - .008 * T)), V((sm.x - aw * .75, sm.y - ad * .72, U[4].z - .004 * T))
+            S[2], S[3], S[4] = V((sm.x - aw * .55, sm.y + ad * .95, S[2].z - .008 * T)), V((sm.x + aw * 1.12, sm.y, S[3].z - .016 * T)), V((sm.x - aw * .45, sm.y - ad * 1.0, S[4].z - .010 * T))
+            U[2], U[3], U[4] = V((sm.x - aw * .60, sm.y + ad * .66, U[2].z + .001 * T)), V((sm.x + aw * .58, sm.y, U[3].z - .003 * T)), V((sm.x - aw * .60, sm.y - ad * .78, U[4].z + .001 * T))
         if bust > 0:      # the loop under the chest goes up in front, and arches: what is below hangs from it
-            for k, t in (((0, .655), (1, .635), (2, .640), (3, .655)) if P.sheet else ((0, .700), (1, .690), (2, .675), (3, .65))): q = R[4][0][k]; R[4][0][k] = V((q.x, q.y, z(t)))
-            A[0] = V((0, A[0].y, z(.815)))
+            for k, t in (((0, .625), (1, .600), (2, .610), (3, .640)) if P.sheet else ((0, .700), (1, .690), (2, .675), (3, .65))): q = R[4][0][k]; R[4][0][k] = V((q.x, q.y, z(t)))
+            A[0] = V((0, A[0].y, z(.715 if P.sheet else .815)))      # at the height of the peaks: there a cloth is pulled straight from one to the other
         N = P.ring(z(1.0), nk * 1.08, -nk * 1.45, nk * 1.15, 2.0, .004 * T)
         if P.sheet: st = P.at_sheet("trunk", z(1.0) / T); N = P.ring(z(1.0), st[0] * T, st[1] * T, st[2] * T, 2.0, .004 * T)
         R += [(A, chest), (S, chest), (U, chest), (N, neck)]
@@ -150,9 +150,10 @@ class Mesh:
         if bust > 0:
             # as he does it: the shape is cut out of the chest and a round one is joined to its edge. The edge stays on the chest, so there is a valley in the middle; long and sloping above, short below
             lo, mi, hi = rows[4], rows[5], rows[6]; edge = [lo[0], lo[1], lo[2], mi[2], hi[2], hi[1], hi[0], mi[0]]; e = [s.v[i] for i in edge]
-            z0, z1 = s.v[lo[1]].z, s.v[hi[1]].z; high = z1 - z0; y0 = sum(p.y for p in e) / 8; x0, zp = ch * .53, z0 + high * .46; peak = V((x0, y0 + bust, zp)); inner = []
-            for x, z_, f in ((-.72, -.78, .66), (0, -1.02, .74), (.72, -.78, .64), (1.02, 0, .72), (.74, .85, .50), (0, 1.15, .58), (-.74, .95, .50), (-1, .30, .70)):
-                inner.append(s.put((x0 + x * ch * .36, y0 + bust * f, zp + z_ * high * .27), chest))
+            z0, z1 = s.v[lo[1]].z, s.v[hi[1]].z; high = z1 - z0; y0 = sum(p.y for p in e) / 8; x0, zp = ch * .54, z0 + high * .40; peak = V((x0, y0 + bust, zp)); inner = []
+            # round below, and above a long slope that ends in a point towards the collar bone
+            for x, z_, f in ((-.80, -.74, .60), (.02, -1.06, .70), (.80, -.72, .58), (1.06, .10, .64), (.70, 1.05, .46), (.02, 1.62, .32), (-.78, 1.0, .46), (-.92, .08, .66)):
+                inner.append(s.put((x0 + x * ch * .41, y0 + bust * f, zp + z_ * high * .27), chest))
             m_ = s.put(peak, chest)
             for q in range(8): r = 4 if q in (0, 1, 2, 7) else 5; s.face([edge[q], edge[(q + 1) % 8], inner[(q + 1) % 8], inner[q]], "torso", "L", r, .7 if 3 <= q <= 6 else (r - 2) / 5, 0 if q in (0, 5, 6, 7) else 1)
             for q in (1, 3, 5, 7): r = 4 if q in (1, 7) else 5; s.face([inner[q], m_, inner[(q - 2) % 8], inner[q - 1]][::-1], "torso", "L", r, (r - 2) / 5, 0 if q in (5, 7) else 1)
@@ -183,7 +184,7 @@ class Mesh:
     def _arm(s):
         P, T = s.P, s.P.T; r = P.arm * T; sh, el, wr = P.top, P.el, P.wr; up, low = {"UpperArm.L": 1}, {"LowerArm.L": 1}
         # (place, half width outwards, half depth, how far its middle goes out): the muscles lean, they are not a pipe
-        L = [(sh.lerp(el, .38), r * 1.02, r * 1.38, .06, up, .16), (sh.lerp(el, .68), r * .92, r * 1.34, 0, up, .34), (el + (sh - el) * .13, r * .84, r * 1.16, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * 1.14, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
+        L = [(sh.lerp(el, .38), r * 1.02, r * 1.38, .06, up, .16), (el + (sh - el) * .13, r * .84, r * 1.16, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * 1.14, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
              (el + (wr - el) * .14, r * .88, r * 1.20, 0, mix("UpperArm.L", "LowerArm.L", .9), .58), (el.lerp(wr, .36), r * .92, r * 1.26, .04, low, .68), (wr, r * .58, r * .84, 0, mix("LowerArm.L", "Wrist.L", .5), 1.0)]
         if P.sheet:
             whole = (el - sh).length + (wr - el).length
@@ -193,7 +194,7 @@ class Mesh:
         for at, o, d, off, _, _ in L:
             t = (wr - el if at.z < el.z - 1e-6 else el - sh).normalized(); out = V((-t.z, 0, t.x)).normalized(); fw = out.cross(t); fw = fw if fw.y > 0 else -fw; m = at + out * r * off
             rings.append([m + out * math.cos(math.pi * q / 3) * o + fw * math.sin(math.pi * q / 3) * d for q in range(6)])
-        rings, ws = pinch(rings, [l[4] for l in L], 3, cap=-1)
+        rings, ws = pinch(rings, [l[4] for l in L], 2, cap=-1)
         # after the join he cuts one loop more under the shoulder, high outside and low inside: with it the arm goes up and the armpit does not tear
         hole = [s.v[i] for i in s.arm_hole]; loop = [a.lerp(b, k) for a, b, k in zip(hole, rings[0], (.25, .25, .37, .49, .37, .25))]
         rings, ws = [loop] + rings, [{"Shoulder.L": .08, "UpperArm.L": .92}] + list(ws)
@@ -237,27 +238,26 @@ class Mesh:
              (kn.z - kr * .80, kn.x, kr * .92, ky - kr * 1.18, ky + kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .9), .59), (kn.z - shin * .32, kn.x * 1.02, ca, (ky + ay) / 2 - ca * 1.50, (ky + ay) / 2 + ca * .86, low, .70), (an.z + .026 * T, an.x, ca * .55, ay - ca * .86, ay + ca * .56, mix("LowerLeg.L", "Foot.L", .12), .97), (an.z + .004 * T, an.x, ca * .58, ay - ca * .88, ay + ca * .66, mix("LowerLeg.L", "Foot.L", .5), .99)]
         if P.sheet:
             def fit(l, up_=0): i, o, b, f = (q * T for q in P.at_sheet("leg", l[0] / T)); return (l[0], (i + o) / 2, (o - i) / 2, b, f, *l[5:])
-            deep = kn.z - an.z; L[1] = (P.crotch - long * .55, *L[1][1:]); L[2], L[4], L[5] = (kn.z + .026 * T, *L[2][1:]), (kn.z - .030 * T, *L[4][1:]), (kn.z - deep * .32, *L[5][1:]); L = [fit(l) for l in L]; L.insert(6, fit((kn.z - deep * .66, 0, 0, 0, 0, low, .84)))
+            deep = kn.z - an.z; L[1] = (P.crotch - long * .55, *L[1][1:]); L[2], L[4], L[5] = (kn.z + .026 * T, *L[2][1:]), (kn.z - .030 * T, *L[4][1:]), (kn.z - deep * .32, *L[5][1:]); L = [fit(l) for l in L]
         # the loops lean, as the muscles do; under the seat the first one goes down, and there is its crease
         lean = lambda i, a: T * (.010 * math.cos(a) - .012 * max(0, -math.sin(a)) if i == 0 else .012 * math.cos(a) if i == 1 else -.010 * math.sin(a) if i == 5 else 0)
         rings = [[V((x + math.cos(a) * h, (b + f) / 2 + math.sin(a) * (f - b) / 2, z + lean(i, a))) for a in (math.pi * q / 4 for q in range(8))] for i, (z, x, h, b, f, _, _) in enumerate(L)]
         rings, ws = pinch(rings, [l[5] for l in L], 3, cap=1); shares = [l[6] for l in L]
         # the strip of the crease: behind, the seat hangs over it; in front nothing is seen
         hole = [s.v[i] for i in s.leg_hole]; fold = []
-        for q, (a, b) in enumerate(zip(hole, rings[0])): back = max(0.0, -math.sin(math.pi * q / 4)); p = a.lerp(b, .45); fold.append(V((p.x, p.y + back * .0025 * T, p.z)))
+        for q, (a, b) in enumerate(zip(hole, rings[0])): back = max(0.0, -math.sin(math.pi * q / 4)); p = a.lerp(b, .45); fold.append(V((p.x, p.y + back * .0025 * T, p.z)) if back > .5 else a)
         rings, ws, shares = [fold] + rings, [mix("Body", "UpperLeg.L", .55)] + list(ws), [.05] + shares
         A = s._tube(s.leg_hole, rings, ws, None, "leg", shares); s._foot(A)
 
     def _foot(s, A):
-        """The four faces in front of the ankle go forward, as they are pulled by hand"""
+        """A wedge: the ankle goes on into the heel, and the faces in front of it are pulled forward in one straight slope, with a loop on the instep"""
         P, T = s.P, s.P.T; k = P.foot * T; w = {"Foot.L": 1}; x, y = P.ankle.x, P.ankle.y; I = []
-        for q in range(8):
-            a = math.pi * q / 4; I.append(s.put((x + math.cos(a) * .021 * k, y - .002 * k + math.sin(a) * .026 * k, .030 * k), w))
+        for q, (c, f, z) in enumerate(((1, .006, .026), (.70, .034, .035), (0, .042, .039), (-.70, .034, .035), (-1, .006, .026), (-.72, -.021, .024), (0, -.029, .024), (.72, -.021, .024))): I.append(s.put((x + c * .0195 * k, y + f * k, z * k), w))
         for q in range(8): s.face([A[q], A[(q + 1) % 8], I[(q + 1) % 8], I[q]], "foot", "L", 0, 0, q)
-        heel = [s.put((x + c * .025 * k, y + f * k, 0), w) for c, f in ((1, .004), (-1, .004), (-.72, -.029), (0, -.036), (.72, -.029))]      # q 0, 4, 5, 6, 7
-        row = lambda f, lo, hi, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, z * k), w) for c, z in ((1, hi * .72), (.52, hi), (0, hi * 1.06), (-.52, hi), (-1, hi * .72))]
-        flat = lambda f, lo, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, 0), w) for c in (1, .52, 0, -.52, -1)]
-        M, N = row(.050, .012, .030, .030, .002), row(.088, .032, .017, .024, .000); m, n = flat(.050, .012, .032, .002), flat(.092, .034, .025, .000)
+        heel = [s.put((x + c * .0205 * k, y + f * k, 0), w) for c, f in ((1, .004), (-1, .004), (-.74, -.026), (0, -.034), (.74, -.026))]      # q 0, 4, 5, 6, 7
+        row = lambda f, lo, hi, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo) * k, z * k), w) for c, z in ((1, hi * .62), (.55, hi * .95), (0, hi), (-.55, hi * .95), (-1, hi * .62))]
+        flat = lambda f, lo, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo) * k, 0), w) for c in (1, .55, 0, -.55, -1)]
+        M, N = row(.072, .010, .0235, .0255, .002), row(.104, .018, .0125, .0185, -.002); m, n = flat(.072, .010, .0265, .002), flat(.107, .019, .0195, -.002)
         five = [I[0], I[1], I[2], I[3], I[4]]
         for a, b_, r in ((five, M, 1), (M, N, 2), (N, n, 3)):
             for q in range(4): s.face([a[q], a[q + 1], b_[q + 1], b_[q]], "foot", "L", r, .5, q)

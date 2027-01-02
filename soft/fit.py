@@ -7,6 +7,7 @@
 Rows go from the top of the head to the ground, all at the same distance. Each one is the list of stretches [from, to] that the figure covers, in shares of its height:
 in front and back, x to the left of the person; from the side, towards its front.
 It compares stretch with stretch at each height, and moves the points between its two ends in proportion. Body, clothes and hair at one place move together, so nothing comes out.
+skip: zones that stay as they are (trunk, shoulder, arm, leg), when a garment there is wider than the body: pulled to one line, the skin under its edge gets dents.
 It is the last step: the proportions have to be right before (Person(sheet=...)), because it pulls and does not model."""
 import math
 from .shape import V
@@ -15,10 +16,10 @@ ARM = ("UpperArm", "LowerArm", "Wrist", "Index", "Middle", "Ring", "Pinky", "Thu
 
 
 class Fit:
-    def __init__(s, outline, P, hair=("hair",), rounds=8, most=.02):
+    def __init__(s, outline, P, hair=("hair",), skip=(), rounds=8, most=.02):
         odd = {"front", "side"} - set(outline)
         if odd: raise ValueError(f"Fit: the outline lacks {', '.join(sorted(odd))}")
-        s.hair = set(hair); s.T, s.chin, s.crotch, s.rounds, s.most, s.steps = P.T, P.chin / P.T, P.crotch / P.T, rounds, most, []
+        s.hair, s.skip = set(hair), set(skip); s.T, s.chin, s.crotch, s.rounds, s.most, s.steps = P.T, P.chin / P.T, P.crotch / P.T, rounds, most, []
         s.n = len(outline["front"]) - 1; s.armpit = P.at_trunk(.70) / P.T; s.neck = P.at_trunk(1.0) / P.T
         s.faces = [outline["front"]] + ([outline["back"]] if "back" in outline else []); s.side = outline["side"]
 
@@ -83,6 +84,7 @@ class Fit:
         for _ in range(s.rounds):
             have, step = s.now(bodies), {}
             for (kind, axis), rows in have.items():
+                if kind in s.skip: continue
                 both = {r: (e, s.aim(kind, axis, r)) for r, e in rows.items()}; both = {r: x for r, x in both.items() if 2 < r < s.n - 1 and x[1] and x[0][1] - x[0][0] > .004}
                 if not both: continue
                 cap = lambda x: max(-s.most, min(s.most, x)); d = {}
