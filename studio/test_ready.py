@@ -1,5 +1,5 @@
 """python3 -W ignore studio/test_ready.py . The pieces are made here: a skinned tube with two bones and a clip"""
-import json
+import os, json
 import math
 import shutil
 import struct
@@ -152,7 +152,7 @@ class Ready(unittest.TestCase):
             self.assertLess(file.stat().st_size, self.glb.stat().st_size)
         self.assertTrue(100 <= n <= 300, n)
         if GLANCE.is_file():
-            r = subprocess.run([sys.executable, str(forge.KIT / "studio/studio.py"), "show", str(files[0]), "--out", str(self.dir / "a.png")], capture_output=True, text=True, env={"GODOT": "/no/existe", "PATH": "/usr/bin:/bin"})
+            r = subprocess.run([sys.executable, str(forge.KIT / "studio/studio.py"), "show", str(files[0]), "--out", str(self.dir / "a.png")], capture_output=True, text=True, env={**os.environ, "GODOT": "/no/existe"})      # the whole environment: Windows needs it to find the home and its libraries
             self.assertIn("Clips: bend", r.stdout, r.stderr)
 
     def test_command_line(self):

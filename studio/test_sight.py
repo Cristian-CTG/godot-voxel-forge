@@ -99,7 +99,7 @@ class Alone(unittest.TestCase):
             with self.assertRaises(studio.Trouble) as e:
                 studio.Server().call("trace", {"reference": "one.png"})
             self.assertIn("GODOT is /no/existe", str(e.exception))
-            self.assertIn("native/sight", str(e.exception))
+            self.assertIn(str(Path("native") / "sight"), str(e.exception))      # as the system writes its paths
         finally:
             studio.native = REAL
             os.environ.pop("GODOT") if env is None else os.environ.__setitem__("GODOT", env)

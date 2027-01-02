@@ -15,7 +15,15 @@ import cameras
 import glance
 import measure
 KIT = HERE.parent
-HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "godot-voxel-forge"
+def cache():
+    """Where what can be made again is kept. A service may have no home: then, the folder for temporary files"""
+    try:
+        return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    except RuntimeError:
+        return Path(tempfile.gettempdir())
+
+
+HOME = cache() / "godot-voxel-forge"
 WAIT = 90          # seconds before a request is given up and Godot is restarted
 IDLE = 900         # seconds without requests before Godot is closed
 BUS = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
