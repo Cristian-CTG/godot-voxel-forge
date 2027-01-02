@@ -94,7 +94,7 @@ void main() { vec4 w = body * vec4(p, 1.) + vec4(aside, 0.); at = w.xyz; no = ma
 const FS = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 at, no, dm; in vec2 st; in vec4 sh; out vec4 ink;
-uniform sampler2D paint, glow; uniform sampler2DShadow shade; uniform vec3 to, tint; uniform int mode; uniform float chosen;
+uniform sampler2D paint, glow; uniform sampler2DShadow shade; uniform vec3 to, tint; uniform int mode; uniform float chosen, lit; uniform vec4 toon;
 float open() { vec3 q = sh.xyz / sh.w * .5 + .5; if (any(greaterThan(abs(q - .5), vec3(.5)))) return 1.; float s = 0.; for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += texture(shade, vec3(q.xy + vec2(i, j) / 2048., q.z - .0006)); return s / 9.; }
 void main() {
   if (mode == 4) { ink = vec4(.94, .76, .27, 1.); return; }
@@ -103,6 +103,7 @@ void main() {
   if (mode == 2) { c = tint; e = vec3(0.); }
   c *= dm; float l = max(0., dot(n, to)); l *= l > 0. ? open() : 0.;
   vec3 v = c * (.40 + .15 * n.y + .95 * l) + e * 1.6;
+  if (toon.a > 0. && mode == 0) v = c * mix(toon.rgb, vec3(1.), max(lit, smoothstep(.17, .21, l))) + e;      // a drawing: two tones
   v = mix(v, vec3(.94, .62, .12), chosen * .35);
   ink = vec4(pow(min(v, 1.), vec3(1. / 2.2)), 1.);
 }`;
@@ -150,11 +151,11 @@ async function load(data) {
     const names = (m.extras && m.extras.targetNames) || [], shapes = Object.fromEntries((q.targets || []).map((t, i) => [names[i], read(t.POSITION)]));
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < at.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], at[i]); hi[k] = Math.max(hi[k], at[i]); }
     const lines = []; if (joints && !whole) for (let b = 0; b < ix.length; b += 3) lines.push(ix[b], ix[b + 1], ix[b + 1], ix[b + 2], ix[b + 2], ix[b]); else if (!q.targets) for (let b = 0; b < at.length / 3; b += 4) lines.push(b, b + 1, b + 1, b + 2, b + 2, b + 3, b + 3, b);
-    meshes.push({ name: o.name, at, now: at.slice(), no: read(q.attributes.NORMAL), shade, skin: joints && !whole ? { joints, weights, at: at.slice(), no: new Float32Array(at.length) } : null, uv: read(q.attributes.TEXCOORD_0), ix, lines: new Uint32Array(lines), bone, shapes, lo, hi, mid: mul(add(lo, hi), .5) });
+    meshes.push({ name: o.name, lit: !!(m.extras || {}).lit, at, now: at.slice(), no: read(q.attributes.NORMAL), shade, skin: joints && !whole ? { joints, weights, at: at.slice(), no: new Float32Array(at.length) } : null, uv: read(q.attributes.TEXCOORD_0), ix, lines: new Uint32Array(lines), bone, shapes, lo, hi, mid: mul(add(lo, hi), .5) });
   }
   const clips = Object.fromEntries((j.animations || []).map((a) => [a.name, a.channels.filter((c) => c.target.path === "rotation" || c.target.path === "translation").map((c) => { const s = a.samplers[c.sampler]; return { node: c.target.node, turn: c.target.path === "rotation", times: read(s.input), keys: read(s.output) }; })]));
   const all = meshes.map((m) => [m.lo, m.hi]), lo = [0, 1, 2].map((k) => Math.min(...all.map((b) => b[0][k]))), hi = [0, 1, 2].map((k) => Math.max(...all.map((b) => b[1][k])));
-  return { nodes: j.nodes, up, joints: skin ? skin.joints : [], inverse: skin && skin.inverseBindMatrices !== undefined ? read(skin.inverseBindMatrices) : null, meshes, clips, pics, lo, hi, tall: Math.max(hi[1] - lo[1], .01), big: Math.hypot(...sub(hi, lo)), data, tris: meshes.reduce((s, m) => s + m.ix.length / 3, 0) };
+  return { nodes: j.nodes, up, joints: skin ? skin.joints : [], toon: (look.extras || {}).toon || null, inverse: skin && skin.inverseBindMatrices !== undefined ? read(skin.inverseBindMatrices) : null, meshes, clips, pics, lo, hi, tall: Math.max(hi[1] - lo[1], .01), big: Math.hypot(...sub(hi, lo)), data, tris: meshes.reduce((s, m) => s + m.ix.length / 3, 0) };
 }
 function toCard(p) {
   for (const m of p.meshes) {
@@ -166,7 +167,8 @@ function toCard(p) {
   p.card = [0, 1].map((i) => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (p.pics[i]) gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, p.pics[i]); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); if (p.pics[i] && p.pics[i].width > 1024 && p.toon) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }      // painted by hand, and not squares
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   });
 }
@@ -224,14 +226,14 @@ function frame() {
   const w = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const a = (state.yaw - 38) * Math.PI / 180, to = unit([Math.sin(a) * .8, .95, Math.cos(a) * .8]), mid = mul(add(piece.lo, piece.hi), .5), r = piece.big * (.75 + state.apart * .8);
   const sun = mm(flat(r, .01, r * 4), lookAt(add(mid, mul(to, r * 2)), mid, [0, 1, 0])), see = camera();
-  const each = (g, lines) => { piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; gl.uniformMatrix4fv(g.at.body, false, m.body); gl.uniform3fv(g.at.aside, m.aside); if (g.at.tint) gl.uniform3fv(g.at.tint, tint(i)); if (g.at.chosen) gl.uniform1f(g.at.chosen, i === state.chosen ? 1 : 0); gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines ? m.edges : m.all); gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, lines ? m.lines.length : m.ix.length, gl.UNSIGNED_INT, 0); }); };
+  const each = (g, lines) => { piece.meshes.forEach((m, i) => { if (state.hidden.has(m.name) || state.aside.has(m.name)) return; gl.uniformMatrix4fv(g.at.body, false, m.body); gl.uniform3fv(g.at.aside, m.aside); if (g.at.tint) gl.uniform3fv(g.at.tint, tint(i)); if (g.at.lit) gl.uniform1f(g.at.lit, m.lit ? 1 : 0); if (g.at.chosen) gl.uniform1f(g.at.chosen, i === state.chosen ? 1 : 0); gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lines ? m.edges : m.all); gl.drawElements(lines ? gl.LINES : gl.TRIANGLES, lines ? m.lines.length : m.ix.length, gl.UNSIGNED_INT, 0); }); };
   const ready = (g) => { gl.useProgram(g.p); gl.uniformMatrix4fv(g.at.see, false, see); gl.uniformMatrix4fv(g.at.sun, false, sun); [["paint", piece.card[0]], ["glow", piece.card[1]], ["shade", shadow.map]].forEach(([k, t], i) => { if (!g.at[k]) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(g.at[k], i); }); };
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
   gl.bindFramebuffer(gl.FRAMEBUFFER, shadow.into); gl.viewport(0, 0, 2048, 2048); gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.useProgram(shadow.g.p); gl.uniformMatrix4fv(shadow.g.at.see, false, sun); each(shadow.g);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(.155, .16, .175, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  ready(draw); gl.uniform3fv(draw.at.to, to); gl.uniform1i(draw.at.mode, ["colour", "clay", "parts", "wire"].indexOf(state.mode));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); if (piece.toon) gl.clearColor(.93, .90, .83, 1); else gl.clearColor(.155, .16, .175, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  ready(draw); gl.uniform3fv(draw.at.to, to); gl.uniform1i(draw.at.mode, ["colour", "clay", "parts", "wire"].indexOf(state.mode)); gl.uniform4fv(draw.at.toon, [...(piece.toon || [0, 0, 0]), piece.toon ? 1 : 0]);
   gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); each(draw); gl.disable(gl.POLYGON_OFFSET_FILL);
   if (state.mode === "wire") { gl.uniform1i(draw.at.mode, 4); each(draw, true); }
   ready(ground); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
