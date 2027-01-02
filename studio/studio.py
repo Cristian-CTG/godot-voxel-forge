@@ -339,6 +339,40 @@ def native(name):
     return [str(exe)] if exe.is_file() and not os.environ.get("VOXEL_FORGE_PYTHON") else None
 
 
+SIGHT = ("trace", "look", "camera", "measure")      # they only read a picture: native/sight does it without Godot
+
+
+def sighted(name):
+    """The program that answers a tool without Godot. None: Godot does it. Neither of the two: it says both ways out"""
+    exe = native("sight") if name in SIGHT else None
+    if name in SIGHT and not exe:
+        try:
+            godot()
+        except Trouble as e:
+            raise Trouble(f"{e} Or, for {name}, do without Godot: build the reader of pictures once, with cargo build --release in {KIT / 'native/sight'}")
+    return exe
+
+
+def sight(exe, ask, project):
+    """trace and look by native/sight: the same question that studio.gd gets, with whole paths"""
+    t = time.time()
+    p = ask.get("reference")
+    if p:
+        full = Path(p.replace("res://", "", 1)).expanduser()
+        ask["reference"] = str(full if full.is_absolute() else project / full if p.startswith("res://") or (project / full).exists() else Path.cwd() / full)
+    with tempfile.TemporaryDirectory(prefix="sight-") as room:
+        ask["out"] = str(Path(room) / "sight.png")
+        try:
+            r = subprocess.run(exe, input=json.dumps({k: v for k, v in ask.items() if v is not None}), capture_output=True, text=True, encoding="utf-8", timeout=WAIT)
+            got = json.loads(r.stdout)
+        except subprocess.TimeoutExpired:
+            raise Trouble(f"sight took more than {WAIT} seconds with this picture")
+        except ValueError:
+            raise Trouble("sight stopped without answering: " + (r.stderr.strip()[-900:] or f"exit {r.returncode}"))
+        pic = Path(got["image"]).read_bytes() if got.get("image") else None
+    return got["text"], pic, got["ok"], time.time() - t
+
+
 def eye_command(what="eye.py", model=True):
     """The second look needs libraries. uv brings them apart, without installing anything in the system."""
     if not shutil.which("uv"):
@@ -569,8 +603,13 @@ class Server:
                     if s.proc and time.time() - s.used > IDLE:
                         s.stop()
 
-    def project(self, args):
+    def project(self, args, anywhere=False):
         given = args.pop("project", None) or self.default
+        if anywhere:      # pictures need no project of Godot; in one, res:// and its paths still mean the same
+            try:
+                return project_of(given or os.getcwd())
+            except Trouble:
+                return Path(given or os.getcwd()).expanduser().resolve()
         target = args.get("target", "")
         if target.endswith((".json", ".py")):      # it needs no project of Godot
             return Path(given or os.getcwd()).expanduser().resolve()
@@ -989,7 +1028,8 @@ class Server:
                 raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
         if name in ("export", "view", "soft"):
             return getattr(self, name)(args)
-        project = self.project(args)
+        seer = sighted(name)
+        project = self.project(args, bool(seer))
         if name == "weigh":
             if not args["scene"].startswith("uid://"):
                 at = Path(args["scene"].replace("res://", "", 1)).expanduser()
@@ -1053,6 +1093,9 @@ class Server:
         if name in ("camera", "measure"):
             name = "look"
         args["op"] = name
+        if seer:
+            text, pic, ok, took = sight(seer, args, project)
+            return say + text + f"\n({took:.1f} s)", pic, ok
         for k in ("target", "reference"):      # a path inside the project, however it was written
             p = args.get(k)
             if p and not p.startswith("res://"):

@@ -90,10 +90,10 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `simplify` | `simplify`, o `uv` sin él | `python3 studio/studio.py simplify kit/pieces.gd lamp on --boxes 40 --project GAME` |
 | `voxelize` | `voxelize` | `python3 studio/studio.py voxelize models/bag.glb --cubes 24 --project GAME` |
 | `blueprint` | ninguno (`uv`) | `python3 studio/studio.py blueprint --reference sheet.png --views front=10,10,110,110 left=130,10,230,110 --project GAME` |
-| `trace` | ninguno | `python3 studio/studio.py trace sheet.png --project GAME` |
-| `look` | ninguno | `python3 studio/studio.py look sheet.png --project GAME` |
-| `measure` | ninguno | `python3 studio/studio.py measure marks.json --project GAME` |
-| `camera` | ninguno | `python3 studio/studio.py camera marks.json --project GAME` |
+| `trace` | `sight`, o Godot sin él | `python3 studio/studio.py trace sheet.png` |
+| `look` | `sight`, o Godot sin él | `python3 studio/studio.py look sheet.png` |
+| `measure` | `sight`, o Godot sin él | `python3 studio/studio.py measure marks.json` |
+| `camera` | `sight`, o Godot sin él | `python3 studio/studio.py camera marks.json` |
 | `compare` | ninguno | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
 | `critique` | ninguno (`uv`); `forge` para JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
 | `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
