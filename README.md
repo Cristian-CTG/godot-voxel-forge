@@ -18,6 +18,23 @@ Everything in the picture is built by GDScript, without a modelling program or i
 |---|---|
 | ![Close view of the two people and the workbench](docs/people.jpg) | ![Close view of the generator and the pipes](docs/machine.jpg) |
 
+## One character, three styles
+
+![The same miner three times: made of cubes, in low poly with flat faces, and as a cartoon with a line of ink](docs/styles.jpg)
+
+The same miner, each time from a set of model sheets. An AI agent wrote her in code, looked at her with the studio and corrected her, with the remarks of a person.
+
+| | Cubes | Low poly | Cartoon |
+|---|---|---|---|
+| Look | Worn cubes, with stains and rust | Flat faces, one tone each | Line of ink, flat paint and one tone of shade |
+| Made with | This kit, in Godot | Python in Blender | Python in Blender |
+| Triangles | 10,364 | 10,954 | 29,938, about half of them the line of ink |
+| Animations | 12 | 15 | 15 |
+
+![The three miners from behind, with their backpacks](docs/styles-back.jpg)
+
+Both pictures come from the viewer of this project (`view`). The kit only makes cubes and hard parts: for the other two, the studio measured, compared and showed what Blender built. The models are not in this repository. What we learned from each style is in [references/styles.md](references/styles.md).
+
 ## The studio
 
 ![Sheet of a generator: front, left, back and 3/4 view, with rulers in metres](docs/studio.jpg)
@@ -152,7 +169,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
-- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`.
+- Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`. `voxelize` needs it in `native/voxelize`, and `export` and `view` in `native/forge`.
 
 ## Which AI model do you need?
 
