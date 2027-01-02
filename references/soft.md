@@ -73,7 +73,7 @@ Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apa
 
 A part is learnt alone before it is joined to another. `soft.model.Model` has the operations of a modeller: `tube` (rings), `extrude`, `delete`, `cut` (a loop between two rows), `column` (a loop along several), and `whole` for the mirror; `holes()` gives the open loops, which is where the next part goes. `soft.parts.torso(P, step)` is the trunk in the 12 steps of the channel, and stops at the one that is asked: `STEP=7 python3 studio/soft.py examples/parts/torso.py`.
 
-What those steps teach: the trunk is a bottle, with a tall upper row and a very low slope to the neck; the shoulder is **two faces of the side pulled out**, a short wing whose two faces below are deleted, and that is why the hole of the arm has 6 points and the arm is a cylinder of 6; the hips are a cone of two rows whose edge goes up to the sides; and the bridge between the legs joins the middle edge of the front to a narrow strip of the back with two cuts, which leaves 8 points for each leg.
+What those steps teach: the trunk is a bottle, with a tall upper row and a very low slope to the neck; the shoulder is **two faces of the side pulled out**, a short wing whose two faces below are deleted, and that is why the hole of the arm has 6 points and the arm is a cylinder of 6; the hips are a cone of two rows whose edge goes up to the sides; a loop runs along the whole back beside the middle, from the edge of the hips to the base of the neck; and the bridge between the legs joins the middle edge of the front to that narrow strip with two cuts, which leaves 8 points for each leg.
 
 ### From a drawing
 

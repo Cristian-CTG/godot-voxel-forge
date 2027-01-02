@@ -332,9 +332,11 @@ def build():
         assert loops == sorted(want) or step == 11 and loops == [6, 7, 8], f"step {step}: open loops of {loops}"
         assert all(len(q) in (4, 5) for q in f), f"step {step}: a face that is not of four sides"
     assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
+    strip = [p for p in m.v if abs(p.x - min(q.x for q in m.v if q.x > 1e-6 and q.y < 0 and abs(q.z - p.z) < 1e-6)) < 1e-9 and p.y < 0 and 0 < p.x < .03 * P.T]
+    assert max(p.z for p in strip) > P.at_trunk(.99), "the loop of the back ends before the base of the neck"
     b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
 '''
-        s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 214)
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 222)
 
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")

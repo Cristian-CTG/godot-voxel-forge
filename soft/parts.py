@@ -8,7 +8,7 @@ TORSO = ["a cylinder of 12 sides without lids, a band at the waist", "pulled up:
          "the shoulder: the two faces of the side of the upper row, pulled out as a block", "made round, and its two faces below deleted: a hole of 6 points that looks down, for the arm",
          "the waist goes down and leans, and a loop under the chest, arched",
          "the hips: two rows pulled down and opened as a short skirt. Its edge is a V from the front: low in the middle, high at the sides", "from the side: the seat goes back, the belly in, and the rings are arched",
-         "a loop along the back, close to the middle, up to the shoulder blades: a narrow strip between both sides of the seat", "the bridge: the edge of the middle of the front is joined to that strip, with two cuts. At each side, a hole of 8 points for the leg"]
+         "a loop along the whole back, close to the middle, from the edge to the base of the neck: a narrow strip between both sides of the seat", "the bridge: the edge of the middle of the front is joined to that strip, with two cuts. At each side, a hole of 8 points for the leg"]
 
 
 def torso(P, step=len(TORSO)):
@@ -40,7 +40,8 @@ def torso(P, step=len(TORSO)):
         if side: edge[6] = V((0, edge[6].y * .80, edge[6].z)); hip[6] = V((0, hip[6].y * .90, hip[6].z))      # the valley between both sides of the seat
         R["edge"], R["hip"] = [m.put(q) for q in edge], [m.put(q) for q in hip]; m.strip(R["edge"], R["hip"]); m.strip(R["hip"], R["waist"])
     if step >= 11:
-        m.column([R[k] for k in ("edge", "hip", "waist", "under", "armpit")], 5, .70, lambda q, j: V((.011 * T, q.y, q.z)))
+        rows = [R[k] for k in ("edge", "hip", "waist", "under", "armpit", "shoulder", "neck")]; near = [m.v[r[5]].x for r in rows]      # narrow between both sides of the seat, wider at the shoulder blades, and it closes at the neck
+        m.column(rows, 5, .70, lambda q, j: V((min((.011, .013, .017, .021, .024, .021, .012)[j] * T, near[j] * .6), q.y, q.z)))
     if step >= 12:
         e = R["edge"]; c = P.crotch; cuts = [(.022, .018), (.013, -.024)]; mids = [m.put((0, y * T, c)) for _, y in cuts]; sides = [m.put((x * T, y * T, c + .001 * T)) for x, y in cuts]
         m.face([e[1], sides[0], mids[0], e[0]]); m.face([sides[0], sides[1], mids[1], mids[0]]); m.face([sides[1], e[6], e[7], mids[1]]); R["leg"] = e[1:7] + sides[::-1]
