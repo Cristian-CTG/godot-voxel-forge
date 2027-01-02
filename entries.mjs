@@ -28,6 +28,7 @@ const SUMMARY = {
   view: "One page to see a piece in any browser: turn it, play it and go to each fault",
   soft: "Build a character with skin from a Python file, in low poly or as a cartoon",
   critique: "The strictest look at a piece against a picture: shape, colour, light and detail by zone",
+  edit: "A page where a person moves by hand the points of a part of a character",
   weigh: "Find what makes a Godot scene slow without being noticed",
   guide: "How to make things with the kit and the studio, by topic",
 };
@@ -178,7 +179,7 @@ const studioEntries = TOOLS.filter((tool) => tool.name !== "guide").map((tool) =
 });
 
 // what the studio's own guide offers; "start" is for agents without this plugin: here its Skill says it
-const TOPICS = [...TOOLS.find((tool) => tool.name === "guide").inputSchema.properties.topic.enum.filter((topic) => topic !== "start"), "studio"];
+const TOPICS = TOOLS.find((tool) => tool.name === "guide").inputSchema.properties.topic.enum.filter((topic) => topic !== "start");
 
 export default [
   ...studioEntries,

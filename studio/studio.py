@@ -4,9 +4,9 @@
 As an MCP server (what agents use):   python3 studio.py [--project DIR]
 By hand:                              python3 studio.py show TARGET [PIECE] [STATE] [--project DIR] [--view front] [--out sheet.png]
 
-Only needs Python 3.9 and Godot 4.8. On Linux it draws inside a virtual screen if KWin or Xvfb are installed; otherwise a small window opens.
+Needs Python 3.9. Godot 4.8 is needed to see scenes and GDScript; references/studio.md says what works without it. On Linux it draws inside a virtual screen if KWin or Xvfb are installed; otherwise a small window opens.
 """
-import atexit, base64, hashlib, json, math, os, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import atexit, base64, hashlib, json, math, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -34,6 +34,34 @@ def godot():
         if name and shutil.which(name):
             return shutil.which(name)
     raise Trouble("Godot was not found. Put it in the PATH or set the GODOT variable to its executable.")
+
+
+def has_godot():
+    try:
+        return bool(godot())
+    except Trouble:
+        return False
+
+
+# what each tool can do without Godot, said when Godot is asked for and is not there
+WAY_OUT = {
+    "show": "Only Godot opens this file. Without it, show takes a .glb (native/glance) or a piece written in .json (native/forge): export your mesh as .glb, or write the piece in JSON (guide export)",
+    "critique": "Only Godot opens this file. Without it, critique takes a .glb or a piece written in .json",
+    "compare": "Only Godot opens this file. Without it, compare takes a .glb or a piece written in .json",
+    "voxelize": "Only Godot opens this file. Without it, voxelize takes a .glb or a .gltf: export the mesh to one of them",
+    "simplify": "A .gd piece is a program that only Godot runs. Without it, simplify takes a piece written in .json (guide export)",
+    "export": "A .gd piece is a program that only Godot runs. Without it: write the piece in JSON (guide export)",
+    "view": "A .gd piece is a program that only Godot runs. Without it: write the piece in JSON (guide export), or give a .glb",
+    "weigh": "weigh checks a scene running in Godot, and nothing else can do that. Without Godot, show of a .glb tells its triangles, its materials and what flickers",
+}
+
+
+def need_godot(tool):
+    """Stops before Godot is asked for, and says what to do without it"""
+    try:
+        godot()
+    except Trouble as e:
+        raise Trouble(f"{e}. {WAY_OUT[tool]}".replace("..", "."))
 
 
 def project_of(path):
@@ -194,6 +222,7 @@ REF = {"reference": {"type": "string", "description": "Path of the picture"},
        "crop": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Part of the picture to use: left, top, right, bottom, from 0 to 1"},
        "limit": {"type": "number", "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"}}
 ENGINE = {"type": "string", "enum": ["glance", "godot"], "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"}
+PARTS = ("lower", "torso", "leg")      # those of studio/edit.py
 TOOLS = [
     {"name": "show", "description": SHOW, "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
@@ -230,26 +259,26 @@ TOOLS = [
         "known": {"type": "object", "description": "{name: [x, y, z]} in metres, in the coordinates of YOUR piece (where that corner is in your model, or will be), null for what is not known. A point in the middle of a symmetric thing has x = 0: [0, null, null]"},
         "mirror": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}, "description": "Pairs that are the same on both sides: [[\"ear L\", \"ear R\"]]. With a single picture this is what gives the depth"},
         "fresh": {"type": "boolean", "description": "Forget the earlier marks of these pictures"}, "project": {"type": "string"}}}},
-    {"name": "compare", "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+    {"name": "compare", "description": "Put a piece against its reference and say where they differ. A .glb or a piece .json needs no Godot: only its outline is compared (use critique for the rest). If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "references": {"type": "array", "items": {"type": "string"}, "maxItems": 3, "description": "Several pictures with their camera found"}, "zone": ZONE,
-        "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "view": {"type": "string", "enum": ["front", "back", "left", "right", "top", "fit"]}, **REF, "project": {"type": "string"}}}},
+        "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "view": {"type": "string", "enum": ["front", "back", "left", "right", "top", "fit"]}, **REF, "engine": ENGINE, "project": {"type": "string"}}}},
     {"name": "blueprint", "description": "Turns flat views of one thing (front, side, top: a sheet, a blueprint) into cubes by itself: finds the size of the cube, matches the views to each other and gives the body that fits them all, each view written in letters, and a file that cubes.gd reads (read). Do this BEFORE reading corners by eye and typing numbers. It says when the views contradict each other and when the picture has no clean grid. It cannot see hollows that no outline shows.", "inputSchema": {"type": "object", "required": ["reference", "views"], "properties": {
         "reference": {"type": "string"}, "views": {"type": "object", "description": "Each flat view and its rectangle in pixels [x0, y0, x1, y1], with some background around and no letters. Names: front, back, left (its head points to the left of the picture), right, top (head down), top_head_up, top_head_left, top_head_right. Example: {\"front\": [74, 76, 888, 700], \"left\": [952, 76, 1766, 700]}"},
         "cube": {"type": "number", "description": "Size of the cube in pixels, if you know it: width of the thing / cubes that you count"}, "split": {"type": "integer", "description": "2: reads half cubes, for faces"}, "mirror": {"type": "boolean", "description": "Its two halves are equal. Default true"},
         "unit": {"type": "number", "description": "Metres of each cube in the file. Default .03"}, "save": {"type": "string", "description": "File to write, .json"}, "project": {"type": "string"}}}},
-    {"name": "simplify", "description": "Turns a piece made of many cubes (cubes.gd) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. Takes 5 to 40 seconds. Needs uv.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+    {"name": "simplify", "description": "Turns a piece made of many cubes (cubes.gd, or written in .json) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. From a .json it needs no Godot (native/simplify and native/forge) and saves a .json and a .glb. Takes 5 to 40 seconds.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The state with its parts loose, not joined"}, "boxes": {"type": "integer", "description": "How many at most. Without it, the fewest that keep 95 % of the outline"},
-        "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes, by the start of their name: head, horns, hand"}, "save": {"type": "string", "description": "Scene to write, .scn"}, "project": {"type": "string"}}}},
+        "keep": {"type": "array", "items": {"type": "string"}, "description": "Parts that deserve more boxes, by the start of their name: head, horns, hand"}, "save": {"type": "string", "description": "Scene to write, .scn. From a .json piece: the .json to write, its .glb goes next to it"}, "project": {"type": "string"}}}},
     {"name": "critique", "description": "The strictest look at a piece against a picture, or against one panel of a sheet of details (zone). It finds the exact framing by itself, photographs the piece in it and says where they differ and in what: shape, colour, light, small lights (eyes, runes) and fine detail, zone by zone, enlarged in pairs. Call it again after each change: it keeps the framing and says whether you got closer. For the light of the scene to count, give as target a scene or a piece with its own WorldEnvironment. The first time takes 15 to 90 seconds and downloads a vision model of 88 MB; needs uv.", "inputSchema": {"type": "object", "required": ["target", "reference"], "properties": {
         "target": {"type": "string"}, "piece": {"type": "string"}, "state": {"type": "string"}, "reference": {"type": "string"}, "zone": ZONE, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name: for a picture that shows a head and not the whole body"}, 
         "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"},
         "light": {"type": "string", "enum": ["picture", "again", "studio"], "description": "picture (default): finds the light of the picture once, remembers it and puts it on yours. again: finds it again, after repainting a lot. studio: neutral light. A piece with its own WorldEnvironment always keeps its own"},
         "flat": {"type": "boolean", "description": "The first time: the picture is an exact flat view (front, side, top) and from is its exact angle. Only size and place are looked for"},
         "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "engine": ENGINE, "project": {"type": "string"}}}},
-    {"name": "voxelize", "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+    {"name": "voxelize", "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). A .glb or .gltf needs no Godot: without it, or with save ending in .glb, it writes a .glb of the cubes instead of the scene. Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"}, "piece": {"type": "string"}, "state": {"type": "string"}, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name"},
         "cubes": {"type": "number", "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene", "minimum": 2, "maximum": 190}, "colours": {"type": "integer", "description": "How many colours at most (12). Few: large clean faces", "minimum": 1, "maximum": 62},
-        "mirror": {"type": "boolean", "description": "Both halves equal, copied from its left (+x)"}, "turn": {"type": "number", "description": "Degrees around y, if it does not face +z"}, "save": {"type": "string", "description": "res:// path of the scene, .scn"}, "project": {"type": "string"}}}},
+        "mirror": {"type": "boolean", "description": "Both halves equal, copied from its left (+x)"}, "turn": {"type": "number", "description": "Degrees around y, if it does not face +z"}, "save": {"type": "string", "description": "res:// path of the scene, .scn. Without Godot (a .glb or .gltf), a .glb"}, "engine": {"type": "string", "enum": ["glance", "godot"], "description": "Only for a .glb or .gltf: who reads the mesh. Without it, Godot if it is there and the folder is a project, and glance if not"}, "project": {"type": "string"}}}},
     {"name": "export", "description": "Takes a piece made of cubes to any engine, as .glb: Godot, Roblox, Unity, Unreal, Blender or the web, with its skeleton, clips, expressions and wear in one drawing. Joins faces of different colours, so it has fewer triangles with the same shape. A piece written in JSON (guide export) needs no Godot at all. With levels, one lighter file for each distance.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "A library .gd made with cubes.gd, or a piece .json"}, "piece": {"type": "string"}, "state": {"type": "string"},
         "to": {"type": "string", "enum": ["godot", "roblox", "unity", "unreal", "blender", "web"], "description": "godot if it is not said. roblox: meshes of 20000 triangles at most and a larger drawing, because it blurs it"},
@@ -259,14 +288,16 @@ TOOLS = [
     {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
         "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
-    {"name": "soft", "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second. guide(soft) says how to write the file: read it first. Returns photos and what to fix.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+    {"name": "soft", "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second, and needs no Godot. guide(soft) says how to write the file, and also: parts learnt step by step (step), points moved by hand (the edit tool) and a body from a drawing (soft.fit, Person(sheet=...)): read it first. Returns photos and what to fix.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "The .py of the piece. Start from examples/gnome.py of the kit"}, "style": {"type": "string", "enum": ["toon", "lowpoly"], "description": "The same file serves for both. Without it, the STYLE of the piece"},
         "look": {"type": "string", "enum": ["sheet", "head", "looks", "clips", "joints", "faults"], "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each. joints: each joint of arms and legs when it bends most, from two sides. faults: a close photo of each place where a part goes through another in a clip, the worst first"}, "clip": {"type": "string", "description": "Only this clip"}, "near": {"type": "string", "description": "With clip: a bone, such as UpperArm.L, seen from near in each moment and from three sides"},
         "save": {"type": "string", "description": "Where, ending in .glb. Without it, it only looks, with a smaller drawing"}, "size": {"type": "integer", "description": "Pixels of the drawing: 512, 1024, 2048 or 4096"}, "fine": {"type": "number", "minimum": 0, "description": "Millimetres that the shape may change to save triangles; joints and expressions are not touched. Without it, 2 for each metre of height, which is not seen. Raise it for what is seen small or from far, and look. 0: as it was written"}, "library": {"type": "string", "description": "A .glb with clips of a humanoid, for the clips of the piece that say from"},
-        "still": {"type": "boolean", "description": "Without clips, while the shape is being made"}, "project": {"type": "string"}}}},
-    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
+        "still": {"type": "boolean", "description": "Without clips, while the shape is being made"}, "step": {"type": "integer", "minimum": 1, "description": "Stop a part at this step, to learn or check it: for a piece that reads STEP, as examples/parts/torso.py (12 steps), leg.py (8) and lower.py (7). The answer says what the step does"}, "project": {"type": "string"}}}},
+    {"name": "edit", "description": "For a PERSON to move by hand the points of a part of soft.parts (lower, torso, leg), in a page of the browser. It writes the page and gives the command that serves it: run that command in a terminal of its own (it does not end until it is stopped) or give it to the person. What is saved goes to soft/tweaks/PART.json, and soft uses it from then on. It needs no engine.", "inputSchema": {"type": "object", "properties": {
+        "part": {"type": "string", "enum": list(PARTS), "description": "lower if it is not said: trunk and legs"}, "port": {"type": "integer", "description": "8765 if it is not said"}, "save": {"type": "string", "description": "The page to write, ending in .html"}, "project": {"type": "string", "description": "Folder where the page goes"}}}},
+    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed (needs Godot): things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "cost": {"type": "boolean", "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"}, "eye": {"type": "array", "items": {"type": "number"}, "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"}, "size": {"type": "array", "items": {"type": "integer"}, "description": "With cost: pixels of the screen, [1920, 1080] by default"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "soft", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "soft", "studio", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
 
 
 def tell_parts(now, past):
@@ -401,6 +432,34 @@ def find(path, project):
         if q.is_file():
             return q.resolve()
     raise Trouble(f"No such picture: {path}")
+
+
+def cameras_of(paths, zone):
+    """The camera that measure or camera kept for each picture, or None if no picture has one"""
+    kept = [remember(p) for p in paths]
+    if not any("cam" in k for k in kept):
+        if len(paths) > 1 or zone:
+            raise Trouble("zone and several references need the camera of each picture: use measure (one 3/4 picture) or camera on them first. Without it there is only the outline of one whole picture, from a view (crop leaves things out)")
+        return None
+    if not all("cam" in k for k in kept):
+        raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use measure or camera on it, or leave it out")
+    wrong = [f"{p.name}: {k['bad']}" for p, k in zip(paths, kept) if k.get("bad")]
+    if wrong:
+        raise Trouble("The camera found for this picture is wrong, and through it every number would lie: " + "; ".join(wrong) + ". Correct its marks with measure or camera (its answer says LOOK AGAIN where), or give view for a flat picture")
+    return [k["cam"] for k in kept]
+
+
+def part_steps():
+    """What each step of the parts of soft.parts does. Asked apart: here `soft` is studio/soft.py"""
+    code = "import json; from soft import parts as p; print(json.dumps({'torso': p.TORSO, 'leg': p.LEG, 'lower': p.LOWER}))"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=KIT, stdin=subprocess.DEVNULL)
+    return json.loads(r.stdout) if r.returncode == 0 else {}
+
+
+def told_step(text, step):
+    """The words of that step, for each part that the piece takes from soft.parts"""
+    names = {w for line in re.findall(r"^from soft\.parts import (.+)$", text, re.M) for w in re.findall(r"\w+", line)}
+    return "".join(f"\nStep {min(step, len(l))} of {len(l)} of {name}: {l[min(step, len(l)) - 1]}" for name, l in part_steps().items() if name in names)
 
 
 def size_of(path):
@@ -690,6 +749,7 @@ class Server:
         """(the piece in the file of forge, what went wrong). Godot only reads what is written for it"""
         if full.suffix in (".json", ".glb"):
             return full, None
+        need_godot("view" if d.name.startswith("view-") else "export")
         source = d / "piece.json"
         target = "res://" + full.relative_to(root).as_posix() if full.is_relative_to(root) else str(full)
         with self.lock:
@@ -700,7 +760,7 @@ class Server:
         """One page with the piece inside, for the person: it opens in any browser"""
         import forge
         import view
-        root = self.project(a)
+        root = self.project(a, glance.is_it(a["target"]))      # a .glb needs no project
         full = Path(a["target"].replace("res://", "", 1)).expanduser()
         full = (full if full.is_absolute() else root / full).resolve()
         if not full.is_file():
@@ -711,7 +771,7 @@ class Server:
             raise Trouble(f"save has to end in .html and be inside {root}")
         ours = lambda: out.exists() and "Voxel Forge</title>" in out.read_text(encoding="utf-8", errors="replace")[:400]
         not_theirs(out, ours(), "view")
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(prefix="view-") as d:
             source, lack = self.neutral(a, root, full, Path(d))
             if lack:
                 return lack, None, False
@@ -748,10 +808,26 @@ class Server:
         if lib:
             lib = Path(lib.replace("res://", "", 1)).expanduser()
             lib = lib if lib.is_absolute() else root / lib
+        step, about = a.get("step"), ""
+        if step is not None:
+            if int(step) < 1:
+                raise Trouble("step starts at 1")
+            text = full.read_text(encoding="utf-8", errors="replace") if full.is_file() else ""
+            if full.is_file() and "STEP" not in text:
+                raise Trouble(f"{full.name} does not read a step, so step would change nothing. A piece that does has int(os.environ.get(\"STEP\", N)) in build(): see {KIT / 'examples/parts/torso.py'}")
+            about = told_step(text, int(step))
         try:
             with tempfile.TemporaryDirectory() as d:
                 new = Path(d) / "new.glb"
-                said, pic = soft.build(full, new if out else None, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("still")), a.get("fine"), a.get("near"))
+                with self.lock:      # the step goes to the program of the piece as a variable of the system
+                    was = os.environ.get("STEP")
+                    if step is not None:
+                        os.environ["STEP"] = str(int(step))
+                    try:
+                        said, pic = soft.build(full, new if out else None, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("still")), a.get("fine"), a.get("near"))
+                    finally:
+                        if step is not None:
+                            os.environ.pop("STEP") if was is None else os.environ.update(STEP=was)
                 if out and said["ok"]:
                     not_theirs(out, made.exists(), "soft")      # another one can have appeared meanwhile
                     out.parent.mkdir(parents=True, exist_ok=True)
@@ -760,7 +836,158 @@ class Server:
             raise Trouble(str(e))
         if out and said["ok"]:
             made.write_text("Made by soft: it can be written again\n")
-        return soft.tell(full.name, said, out) + f"\n({time.time() - t:.1f} s)", pic, said["ok"]
+        return soft.tell(full.name, said, out) + about + f"\n({time.time() - t:.1f} s)", pic, said["ok"]
+
+    def edit(self, a):
+        """The page to move points by hand: written here, served by a program that the caller starts, so this one never waits"""
+        root = self.project(a, True)
+        part, port = a.get("part") or "lower", int(a.get("port") or 8765)
+        if not 1 <= port <= 65535:
+            raise Trouble("port goes from 1 to 65535")
+        out = (root / Path((a.get("save") or f"edit_{part}.html").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".html" or not out.is_relative_to(root):
+            raise Trouble(f"save has to end in .html and be inside {root}")
+        ours = lambda: out.exists() and "<title>Ajustar geometría</title>" in out.read_text(encoding="utf-8", errors="replace")[:400]
+        not_theirs(out, ours(), "edit")
+        code = "import json, sys; sys.path.insert(0, sys.argv[1]); import edit; part, port = sys.argv[2], int(sys.argv[3]); page = edit.page('http://127.0.0.1:%d' % port, part); print(json.dumps({'page': page, 'moved': edit.data(part)['moved'], 'file': str(edit.parts.tweaks(part))}))"
+        r = subprocess.run([sys.executable, "-c", code, str(HERE), part, str(port)], capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=KIT, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise Trouble("The page could not be made: " + r.stderr.strip()[-600:])
+        got = json.loads(r.stdout)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        mine = ours()
+        not_theirs(out, mine, "edit")
+        put(out, got["page"].encode(), mine)
+        return "\n".join([f"Written: {out}",
+                          "A person moves the points there. It saves only while its server runs. Start it in a terminal of its own, it does not end until it is stopped:",
+                          f"  python3 {HERE / 'edit.py'} --port {port} --part {part}",
+                          f"Then open http://127.0.0.1:{port} (or the file written above)",
+                          f"Saved moves go to {got['file']}: {got['moved']} now. After the person saves, read that file, look at the part with soft, and when the moves are right write them into soft/parts.py and delete the file"]), None, True
+
+    def compare_free(self, a):
+        """compare of a .glb or a .json by native/sight and native/glance. None: Godot does it"""
+        target = a["target"]
+        want = a.get("engine") or os.environ.get("VOXEL_FORGE_ENGINE")
+        plain = target.endswith(".json")
+        if not plain and (not glance.is_it(target) or want == "godot"):
+            return None
+        if want and want not in glance.ENGINES:
+            raise Trouble(f"engine can be: {', '.join(glance.ENGINES)}, and it is {want}")
+        root = self.project(dict(a), True)
+        full = Path(target.replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else root / full).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        paths = [find(p, root) for p in a.get("references") or [a.get("reference")] if p]
+        if not paths:
+            raise Trouble("Give reference or references")
+        cams = None if a.get("view") else cameras_of(paths, a.get("zone"))
+        # through a camera, Godot also compares colours: it does it if it can
+        if not plain and cams and not want and has_godot() and (root / "project.godot").is_file():
+            return None
+        sight = native("sight")
+        lack = [n for n, there in (("sight", sight), ("glance", native("glance"))) if not there] + (["forge"] if plain and not native("forge") else [])
+        if lack:
+            if not plain and not want and has_godot():
+                return None
+            raise Trouble("To compare without Godot, build these once with cargo build --release: " + ", ".join(str(KIT / "native" / n) for n in lack))
+        try:
+            return glance.compare(sight, full, paths, a, cams)
+        except glance.forge.Trouble as e:
+            raise Trouble(str(e))
+
+    def voxelize_free(self, a):
+        """voxelize of a .glb or .gltf without Godot: native/glance reads it and native/forge writes the cubes as a .glb. None: Godot does it"""
+        target, want = a["target"], a.get("engine")
+        if not target.lower().endswith((".glb", ".gltf")) or want == "godot":
+            return None
+        root = self.project(dict(a), True)
+        save = (a.get("save") or "").replace("res://", "", 1)
+        if not (want == "glance" or save.endswith(".glb") or not has_godot() or not (root / "project.godot").is_file()):
+            return None
+        t = time.time()
+        lack = [str(KIT / "native" / n) for n in ("voxelize", "glance", "forge") if not native(n)]
+        if lack:
+            raise Trouble("To voxelize without Godot, build these once with cargo build --release: " + ", ".join(lack))
+        full = Path(target.replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else root / full).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        out = (root / Path(save or f"{full.stem}_cubes.glb").expanduser()).resolve()
+        if out.suffix != ".glb" or not out.is_relative_to(root):
+            raise Trouble(f"Without Godot, or outside a project of Godot, there is no scene to write: save has to end in .glb and be inside {root}")
+        made, plan = Path(str(out) + ".made"), out.with_suffix(".json")
+        ours = made.exists()
+        for p in (out, plan):
+            not_theirs(p, ours, "voxelize")
+        ask = {"cubes": float(a.get("cubes") or 64), "colours": int(a.get("colours") or 12), "mirror": bool(a.get("mirror")), "turn": float(a.get("turn") or 0), **({"only": a["only"]} if a.get("only") else {})}
+        with self.lock, tempfile.TemporaryDirectory() as d:
+            try:
+                n, text = glance.cubes(native("voxelize"), full, Path(d) / "out.glb", out.stem, ask)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                for p in (out, plan):
+                    not_theirs(p, ours, "voxelize")
+                put(plan, text.encode(), ours)
+                put(out, (Path(d) / "out.glb").read_bytes(), ours)
+                made.write_text("Made by voxelize: it can be written again\n")
+                s = glance.Glance(out)
+                try:
+                    seen, pic, _ = s.show({})
+                finally:
+                    s.end()
+            except glance.forge.Trouble as e:
+                raise Trouble(str(e))
+        lines = [f"{n['triangles']} triangles of any shape -> {n['cubes']} cubes ({n['size'][0]} wide, {n['size'][1]} tall, {n['size'][2]} deep) of {n['cube'] * 100:.2f} cm, {n['colours']} colours, {n['made']} triangles. Made without Godot"]
+        if n["thin"] > n["cubes"] * .2:
+            lines.append(f"CAREFUL: {n['thin']} cubes are only surface: the mesh is open there, or thinner than a cube. Look for holes, or ask for more cubes")
+        lines += [f"Saved: {out}, the cubes as a .glb for any engine; and {plan.name}, for a script of cubes.gd: var c := Cubes.new({n['cube']:.5f}); c.read(\"res://path/to/{plan.name}\", Vector3i(0, 0, {-(n['size'][2] // 2)})); c.move = Vector3(.5, 0, .5)",
+                  "It is a DRAFT of volume: good proportions, and steps without intention. To see the original next to it: show of your mesh",
+                  "--- what show says of the cubes"]
+        return "\n".join(lines) + "\n" + seen + f"\n({time.time() - t:.1f} s)", pic, True
+
+    def simplify_free(self, a):
+        """simplify of a piece written in JSON: native/forge and native/simplify, without Godot"""
+        import forge
+        t = time.time()
+        root = self.project(dict(a), True)
+        full = Path(a["target"].replace("res://", "", 1)).expanduser()
+        full = (full if full.is_absolute() else root / full).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        out = (root / Path((a.get("save") or f"{full.stem}_simple.json").replace("res://", "", 1)).expanduser()).resolve()
+        if out.suffix != ".json" or not out.is_relative_to(root) or out == full:
+            raise Trouble(f"From a .json piece, save has to end in .json, be inside {root} and not be the piece itself")
+        glb, made = out.with_suffix(".glb"), Path(str(out) + ".made")
+        ours = made.exists()
+        for p in (out, glb):
+            not_theirs(p, ours, "simplify")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            try:
+                forge.run(forge.tool("forge"), "expand", full, d / "whole.json")
+                piece = json.loads((d / "whole.json").read_text(encoding="utf-8"))
+                before = forge.run(forge.tool("forge"), "export", full, d / "before.glb")
+                less, n = forge.fewer(piece, a.get("boxes"), list(a.get("keep") or ()), d)
+                (d / "less.json").write_text(json.dumps(less), encoding="utf-8")
+                after = forge.run(forge.tool("forge"), "export", d / "less.json", d / "less.glb")
+            except forge.Trouble as e:
+                raise Trouble(str(e))
+            out.parent.mkdir(parents=True, exist_ok=True)
+            for p in (out, glb):
+                not_theirs(p, ours, "simplify")
+            put(out, (d / "less.json").read_bytes(), ours)
+            put(glb, (d / "less.glb").read_bytes(), ours)
+            made.write_text("Made by simplify: it can be written again\n")
+        seen, pic, _ = self.engine(root, out).show({})
+        lines = [f"{n['boxes']} boxes: {before['triangles']} triangles before, {after['triangles']} now ({before['triangles'] / max(1, after['triangles']):.0f} times less). {n['vertices']} vertices, one drawing of {n['drawing'][0]} x {n['drawing'][1]}",
+                 f"Outline kept: {n['outline'] * 100:.0f} % (front, side and top)"]
+        if len(n["table"]) > 1:
+            lines.append("With other numbers of boxes: " + ", ".join(f"{c}: {v * 100:.0f} %" for c, v in n["table"]))
+        lines.append("Boxes of each part: " + ", ".join(f"{k} {v}" for k, v in n["each"].items()))
+        lines.append(f"Saved: {out} (the piece) and {glb}, with its skeleton and clips. It is the far or light version: the original stays as it was")
+        lines.append("LOOK at both, next to each other. The number does not see eyes, claws or curves. If a part lost its character: keep: [its name], or more boxes")
+        lines.append("--- what show says of the simple one")
+        return "\n".join(lines) + "\n" + seen + f"\n({time.time() - t:.1f} s)", pic, True
 
     def export(self, a):
         """A piece to any engine. Written in JSON it does not need Godot at all; written in GDScript, Godot only reads it once"""
@@ -1031,7 +1258,10 @@ class Server:
             files = {"start": KIT / "SKILL.md", **{p.stem: p for p in (KIT / "references").glob("*.md")}}
             if topic not in files:
                 raise Trouble("Topics: " + ", ".join(files))
-            return files[topic].read_text(encoding="utf-8"), None, True
+            text = files[topic].read_text(encoding="utf-8")
+            if topic == "soft":      # read from the code, so that the list of steps is never old
+                text += "\n## The steps of each part (step)\n" + "".join(f"\n{name}, examples/parts/{name}.py:\n" + "".join(f"{i}. {w}\n" for i, w in enumerate(l, 1)) for name, l in part_steps().items())
+            return text, None, True
         schema = next((t for t in TOOLS if t["name"] == name), {"inputSchema": {"properties": {}}})["inputSchema"]
         lack = [k for k in schema.get("required", []) if args.get(k) is None]
         if lack:
@@ -1042,16 +1272,26 @@ class Server:
                 raise Trouble(f"each of {key} of {name} needs {', '.join(need)}")
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
                 raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
-        if name in ("export", "view", "soft"):
+        if name in ("export", "view", "soft", "edit"):
             return getattr(self, name)(args)
+        if name in ("compare", "voxelize"):
+            got = getattr(self, name + "_free")(args)
+            if got is not None:
+                return got
+            args.pop("engine", None)
+        if name == "simplify" and args["target"].endswith(".json"):
+            return self.simplify_free(args)
+        if name in ("compare", "voxelize", "simplify") or name in ("show", "critique") and not args["target"].lower().endswith((".glb", ".json")):
+            need_godot(name)      # before a project is asked for: the way out does not need one
         seer = sighted(name)
-        project = self.project(args, bool(seer), name in ("show", "critique"))
+        project = self.project(args, bool(seer) or name == "blueprint", name in ("show", "critique"))
         if name == "weigh":
             if not args["scene"].startswith("uid://"):
                 at = Path(args["scene"].replace("res://", "", 1)).expanduser()
                 at = (at if at.is_absolute() else project / at).resolve()
                 if not at.is_file():
                     raise Trouble(f"No such scene: {at}. Give its res:// path, or its path inside {project}")
+            need_godot("weigh")
             env = apart()
             cmd = [godot(), "--headless", "--path", str(project), "--fixed-fps", "60", "-s", str(KIT / "project/voxel_forge/heavy_check.gd"), "--", args["scene"]] + (["all"] if args.get("all") else [])
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
@@ -1097,17 +1337,10 @@ class Server:
             args["reference"] = str(paths[0])
             zone = args.pop("zone", None)
             if not args.get("view"):
-                kept = [remember(p) for p in paths]
-                if any("cam" in k for k in kept):
-                    if not all("cam" in k for k in kept):
-                        raise Trouble("Without camera yet: " + ", ".join(p.name for p, k in zip(paths, kept) if "cam" not in k) + ". Use measure or camera on it, or leave it out")
-                    wrong = [f"{p.name}: {k['bad']}" for p, k in zip(paths, kept) if k.get("bad")]
-                    if wrong:
-                        raise Trouble("The camera found for this picture is wrong, and through it every number would lie: " + "; ".join(wrong) + ". Correct its marks with measure or camera (its answer says LOOK AGAIN where), or give view for a flat picture")
-                    args["refs"] = [{"path": str(p), "cam": k["cam"], "zone": zone} for p, k in zip(paths, kept)]
+                cams = cameras_of(paths, zone)
+                if cams:
+                    args["refs"] = [{"path": str(p), "cam": c, "zone": zone} for p, c in zip(paths, cams)]
                     name = "match"
-                elif len(paths) > 1 or zone:
-                    raise Trouble("zone and several references need the camera of each picture: use measure (one 3/4 picture) or camera on them first. Without it there is only the outline of one whole picture, from a view (crop leaves things out)")
         say = args.pop("say", "")
         if name in ("camera", "measure"):
             name = "look"
@@ -1223,7 +1456,7 @@ def listen(server, where):
 def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; view TARGET [PIECE] [STATE] [--reference PICTURE]; soft PIECE.py [--style toon|lowpoly] [--look head] [--save PIECE.glb]; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
+    p.add_argument("what", nargs="*", help="show TARGET [PIECE] [STATE]; trace PICTURE; compare TARGET [PIECE] [STATE] --reference PICTURE; look PICTURE...; camera MARKS.json; blueprint --reference PICTURE --views front=X0,Y0,X1,Y1 ...; voxelize MESH --cubes N; export TARGET [PIECE] [STATE] --to ENGINE; view TARGET [PIECE] [STATE] [--reference PICTURE]; soft PIECE.py [--style toon|lowpoly] [--look head] [--step N] [--save PIECE.glb]; edit [lower|torso|leg] [--port N]; simplify TARGET [PIECE] [STATE] [--boxes N]; critique TARGET [PIECE] [STATE] --reference PICTURE --from TURN HEIGHT; weigh SCENE. Nothing: MCP server")
     p.add_argument("--project")
     p.add_argument("--listen", metavar="SOCKET", help="serve at this socket of the computer instead of the standard input")
     p.add_argument("--view")
@@ -1254,7 +1487,9 @@ def main():
     p.add_argument("--look", help="soft: sheet, head, looks or clips")
     p.add_argument("--library", help="soft: a .glb with clips of a humanoid")
     p.add_argument("--still", action="store_true", help="soft: without clips")
-    p.add_argument("--engine", choices=("glance", "godot"), help="show and critique of a .glb: who takes the photos. Also VOXEL_FORGE_ENGINE")
+    p.add_argument("--engine", choices=("glance", "godot"), help="show, compare, critique and voxelize of a .glb: who reads it. Also VOXEL_FORGE_ENGINE")
+    p.add_argument("--step", type=int, help="soft: stop a part at this step")
+    p.add_argument("--port", type=int, help="edit: port of its server (8765)")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
     p.add_argument("--top", action="store_true", help="add the top view")
     p.add_argument("--smooth", type=float, help="for --view lighter: degrees that neighbouring faces may lean apart")
@@ -1302,21 +1537,23 @@ def main():
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("save", a.save)) if v})
     elif a.what[0] == "soft":
         names = {"target": a.what[1]} if len(a.what) > 1 else {}
-        names.update({k: v for k, v in ((k, getattr(a, k)) for k in ("style", "look", "clip", "save", "library", "still")) if v})
+        names.update({k: v for k, v in ((k, getattr(a, k)) for k in ("style", "look", "clip", "save", "library", "still", "step")) if v is not None and v is not False})
         names.update({"size": a.size[0]} if a.size else {})
+    elif a.what[0] == "edit":
+        names = {k: v for k, v in (("part", a.what[1] if len(a.what) > 1 else None), ("port", a.port), ("save", a.save)) if v is not None}
     elif a.what[0] == "export":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("to", a.to), ("levels", a.levels), ("keep", a.keep), ("save", a.save)) if v})
     elif a.what[0] == "voxelize":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
-        names.update({k: v for k, v in (("cubes", a.cubes), ("colours", a.colours), ("mirror", a.mirror), ("turn", a.turn), ("only", a.only), ("save", a.save)) if v})
+        names.update({k: v for k, v in (("cubes", a.cubes), ("colours", a.colours), ("mirror", a.mirror), ("turn", a.turn), ("only", a.only), ("save", a.save), ("engine", a.engine)) if v})
     elif a.what[0] == "critique":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("light", a.light), ("flat", a.flat), ("only", a.only), ("engine", a.engine), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
     elif a.what[0] in ("trace", "compare"):
         names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
-        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit), ("engine", a.engine)) if v})
     try:
         text, pic, ok = server.call(a.what[0], names)
     except (Trouble, KeyError) as e:

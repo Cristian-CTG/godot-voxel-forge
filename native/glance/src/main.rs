@@ -1,5 +1,6 @@
 //! glance: any .glb, seen and checked without an engine nor a graphics card. It answers what studio/glance.py asks, as native/forge does for pieces in JSON.
 
+mod against;
 mod check;
 mod draw;
 mod glb;
@@ -254,7 +255,13 @@ impl Room {
                 std::fs::write(into, b).map_err(|e| format!("{into}: {e}"))?;
                 Ok(format!("{{{}}}", self.facts(&now, &tris)))
             }
-            other => Err(format!("'{other}' is not something to ask: show, film, shots, corners")),
+            // the outline against a reference, through the camera of it or from a named view
+            "against" => against::answer(&self.body, &self.rest, &tris, &j),
+            "mesh" => {
+                let many = against::mesh(&self.body, &self.rest, &tris, &j)?;
+                Ok(format!("{{\"ok\": true, \"text\": \"\", \"triangles\": {many}}}"))
+            }
+            other => Err(format!("'{other}' is not something to ask: show, film, shots, corners, against, mesh")),
         }
     }
 }
