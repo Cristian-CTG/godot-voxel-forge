@@ -213,7 +213,7 @@ mod tests {
         let v: Vec<V3> = (0..rings * 8).map(|i| { let (s, c) = ((i % 8) as f32 * 0.785_398).sin_cos(); [c * 0.1, s * 0.1, (i / 8) as f32 * 0.1] }).collect();
         let f = (0..(rings - 1) * 8).map(|i| { let (r, k) = (i / 8 * 8, i % 8); Face { q: vec![r + k, r + (k + 1) % 8, r + 8 + (k + 1) % 8, r + 8 + k], c: 0, soft: false, part: Some(0) } }).collect();
         let w = (0..v.len()).map(|i| vec![(usize::from(bends && i / 8 >= rings / 2), 1.0)]).collect();
-        Body { name: "b".into(), v, w, f, names: vec!["t".into()], swing: vec![0], line: vec![0.0], room: vec![1.0], off: false }
+        Body { name: "b".into(), v, w, f, names: vec!["t".into()], swing: vec![0], line: vec![0.0], room: vec![1.0], edge: vec![0.0], facet: vec![0.0], off: false }
     }
     #[test]
     fn rings_that_say_nothing_go_away() {

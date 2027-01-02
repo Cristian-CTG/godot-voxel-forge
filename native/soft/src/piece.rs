@@ -15,6 +15,8 @@ pub struct Body {
     pub swing: Vec<usize>,
     pub line: Vec<f32>,
     pub room: Vec<f32>,
+    pub edge: Vec<f32>,  // metres of the line on its edges
+    pub facet: Vec<f32>, // how much lighter or darker each face is by where it looks
     pub off: bool,
 }
 #[derive(Clone)]
@@ -76,7 +78,7 @@ pub fn body(j: &Json, bones: usize, colours: usize) -> Result<Body, String> {
     if !good {
         return Err("the piece names points, bones or colours that are not there".into());
     }
-    Ok(Body { name: j.need("name")?.text()?.into(), swing: j.need("swing")?.list()?.iter().map(whole).collect::<Result<_, _>>()?, line: nums(j.need("line")?)?, room: nums(j.need("room")?)?, off: yes(j.need("off")?), v, w, f, names })
+    Ok(Body { name: j.need("name")?.text()?.into(), swing: j.need("swing")?.list()?.iter().map(whole).collect::<Result<_, _>>()?, line: nums(j.need("line")?)?, room: nums(j.need("room")?)?, edge: nums(j.need("edge")?)?, facet: nums(j.need("facet")?)?, off: yes(j.need("off")?), v, w, f, names })
 }
 
 pub fn stripe(j: &Json) -> Result<Stripe, String> {
@@ -171,6 +173,27 @@ impl Body {
         let v = &self.v;
         self.f.retain(|f| f.soft || (1..f.q.len() - 1).map(|k| len(cross(sub(v[f.q[k]], v[f.q[0]]), sub(v[f.q[k + 1]], v[f.q[0]])))).sum::<f32>() > 1e-8);
     }
+    /// Where two faces of a part meet at an angle, or change of colour: that is where a drawing has its inner lines
+    pub fn edges(&self) -> Vec<([V3; 2], usize)> {
+        let mut at: HashMap<(usize, usize), (V3, usize, Option<usize>)> = HashMap::new();
+        let (mut out, limit) = (vec![], 24f32.to_radians().cos());
+        for f in &self.f {
+            let Some(p) = f.part.filter(|p| self.edge[*p] > 0.0) else { continue };
+            let n = unit(plane(&self.v, &f.q));
+            for (k, &a) in f.q.iter().enumerate() {
+                let b = f.q[(k + 1) % f.q.len()];
+                match at.entry((a.min(b), a.max(b))) {
+                    std::collections::hash_map::Entry::Occupied(e) => {
+                        if e.get().2 == f.part && (e.get().1 != f.c || dot(e.get().0, n) < limit) {
+                            out.push(([self.v[a], self.v[b]], p));
+                        }
+                    }
+                    std::collections::hash_map::Entry::Vacant(e) => { e.insert((n, f.c, f.part)); }
+                }
+            }
+        }
+        out
+    }
     pub fn part(&self, f: &Face) -> &str {
         f.part.map_or("", |p| &self.names[p])
     }
@@ -192,7 +215,7 @@ pub struct Solid {
 }
 
 /// The normal of each corner of each face. Two faces share theirs if they lean apart less than `most`; in low poly, only those of a soft face
-pub fn corners(b: &Body, flat: bool, most: f32) -> Vec<Vec<V3>> {
+pub fn corners(b: &Body, flat: bool, most: impl Fn(&Face) -> f32) -> Vec<Vec<V3>> {
     // a mouth that is closed has faces without area until it opens: they look ahead, as the face does
     let planes: Vec<V3> = b.f.iter().map(|f| unit(plane(&b.v, &f.q))).map(|n| if len(n) > 0.5 { n } else { [0.0, -1.0, 0.0] }).collect();
     let mut of: Vec<Vec<(usize, usize)>> = vec![vec![]; b.v.len()];
@@ -200,14 +223,14 @@ pub fn corners(b: &Body, flat: bool, most: f32) -> Vec<Vec<V3>> {
         f.q.iter().enumerate().for_each(|(k, p)| of[*p].push((i, k)));
     }
     let mut out: Vec<Vec<V3>> = b.f.iter().zip(&planes).map(|(f, n)| vec![*n; f.q.len()]).collect();
-    let limit = most.to_radians().cos();
+    let limit: Vec<f32> = b.f.iter().map(|f| most(f).to_radians().cos()).collect();
     for (p, mine) in of.iter().enumerate() {
         let next = |(i, k): (usize, usize)| { let q = &b.f[i].q; [q[(k + 1) % q.len()], q[(k + q.len() - 1) % q.len()]] };
         let mut group: Vec<usize> = (0..mine.len()).collect();
         for x in 0..mine.len() {
             for y in 0..x {
                 let (i, j) = (mine[x].0, mine[y].0);
-                let soft = if flat { b.f[i].soft && b.f[j].soft } else { dot(planes[i], planes[j]) >= limit };
+                let soft = if flat { b.f[i].soft && b.f[j].soft } else { dot(planes[i], planes[j]) >= limit[i] };
                 if soft && next(mine[x]).iter().any(|a| next(mine[y]).contains(a)) {
                     let (from, to) = (group[x], group[y]);
                     group.iter_mut().for_each(|g| if *g == from { *g = to });

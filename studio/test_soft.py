@@ -136,6 +136,43 @@ def build():
             for n in read(j, b, m["primitives"][0]["attributes"]["NORMAL"]):
                 self.assertAlmostEqual(math.hypot(*n), 1, 3)
 
+    def test_a_bone_that_turns_half_keeps_the_joint_wide(self):
+        arm = '''from soft.shape import *
+PAINT = {"blue": "#3050c0"}
+FLOOR = False
+BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "UpperArm.L": ("Root", (.3, 0, .9), (.3, -.01, .6)), "LowerArm.L": ("UpperArm.L", (.3, -.01, .6), (.3, 0, .3))}
+CLIPS = {"bend": {"seconds": .5, "keys": {0: {"LowerArm.L": (0, 0, 0)}, .5: {"LowerArm.L": (-150, 0, 0)}}}}
+def build():
+    b = Body(); limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05), (1, .05)], "blue", "arm", n=8, pinched=PINCHED); return b
+'''
+        thin = lambda r: [f for f in r["fix"] if "gets thin" in f]
+        straight = self.make(arm.replace("PINCHED", "False"), still=True, fine=0)
+        pinched = self.make(arm.replace("PINCHED", "True"), still=True, fine=0)
+        self.assertEqual(sum(n for _, n in straight["parts"]) - sum(n for _, n in pinched["parts"]), 8)
+        was = self.make(arm.replace("PINCHED", "True"))
+        self.assertRegex(" ".join(thin(was)), "Put 'LowerArm.L' in HALF")
+        now = self.make(arm.replace("PINCHED", "True") + 'HALF = {"LowerArm.L"}\n', save=self.dir / "half.glb", look="joints")
+        self.assertFalse(thin(now), now["fix"])
+        j, b = glb(self.dir / "half.glb"); names = [n.get("name") for n in j["nodes"]]
+        self.assertEqual(names.count("HalfLowerArm.L") + names.count("HalfLowerArm.R"), 2)
+        a = j["animations"][0]; turn = lambda n: read(j, b, a["samplers"][next(c["sampler"] for c in a["channels"] if c["target"]["path"] == "rotation" and names[c["target"]["node"]] == n)]["output"])
+        ang = lambda q: 2 * math.degrees(math.acos(min(1, abs(q[3]))))
+        self.assertAlmostEqual(max(map(ang, turn("LowerArm.L"))), 150, delta=1)
+        self.assertAlmostEqual(max(map(ang, turn("HalfLowerArm.L"))), 75, delta=1)      # it is written in the clip: any engine plays it
+        self.assertIn("HALF names the bone 'Tail'", self.make(arm.replace("PINCHED", "True") + 'HALF = {"Tail"}\n')["text"])
+
+    def test_lines_on_the_edges_and_plates_that_slide(self):
+        box_ = CONE.replace("ends=(False, False)", "ends=(True, True)")
+        plain = self.make(box_, still=True, save=self.dir / "a.glb")
+        drawn = self.make(box_ + 'EDGES = {"*": .004}\nFACETS = {"cone": .2}\n', still=True, save=self.dir / "b.glb")
+        self.assertTrue(plain["ok"] and drawn["ok"])
+        self.assertEqual(plain["triangles"], drawn["triangles"])      # it is paint
+        self.assertNotEqual((self.dir / "a.glb").read_bytes(), (self.dir / "b.glb").read_bytes())
+        code = CONE.replace("    return b", "    skin(b, [level(z, 0, .1, .3, .4, 8, 4) for z in (.1, .9)], 'blue', {'Head': 1}, 'plate')\n    return b") + 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (30, 0, 0)}}}}\n'
+        through = lambda c: [f for f in self.make(c)["fix"] if "goes through" in f]
+        self.assertTrue(through(code))
+        self.assertFalse(through(code + 'UNDER = [{"plate", "cone"}]\n'))
+
     def test_trousers_are_not_a_fault(self):
         code = '''from soft.shape import *
 PAINT = {"red": "#c04030", "blue": "#3050c0"}

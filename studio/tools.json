@@ -764,9 +764,10 @@
       "head",
       "looks",
       "clips",
+      "joints",
       "faults"
      ],
-     "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each. faults: a close photo of each place where a part goes through another in a clip, the worst first"
+     "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each. joints: each joint of arms and legs when it bends most, from two sides. faults: a close photo of each place where a part goes through another in a clip, the worst first"
     },
     "clip": {
      "type": "string",

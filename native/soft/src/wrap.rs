@@ -178,7 +178,7 @@ mod tests {
                 f.push(Face { q, c: 0, soft: false, part: Some(0) });
             }
         }
-        let b = Body { name: "b".into(), w: vec![vec![]; v.len()], v, f, names: vec!["a".into()], swing: vec![0], line: vec![0.0], room: vec![1.0], off: false };
+        let b = Body { name: "b".into(), w: vec![vec![]; v.len()], v, f, names: vec!["a".into()], swing: vec![0], edge: vec![0.0], facet: vec![0.0], line: vec![0.0], room: vec![1.0], off: false };
         let uv = wrap(&[b], &[], 256).unwrap();
         let t: Vec<[P2; 3]> = uv[0].iter().flat_map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]).collect();
         for i in 0..t.len() {

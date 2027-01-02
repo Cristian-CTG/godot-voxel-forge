@@ -16,7 +16,7 @@ from pathlib import Path
 import forge
 
 KIT = Path(__file__).resolve().parents[1]
-STYLES, LOOKS = ("toon", "lowpoly"), ("sheet", "head", "looks", "clips", "faults")
+STYLES, LOOKS = ("toon", "lowpoly"), ("sheet", "head", "looks", "clips", "joints", "faults")
 Trouble = forge.Trouble
 
 
