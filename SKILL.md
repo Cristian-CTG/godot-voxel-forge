@@ -43,7 +43,7 @@ Some tools need a program in Rust, built once with `cargo build --release` in `n
 | `camera` | none | `python3 studio/studio.py camera marks.json --project GAME` |
 | `compare` | none | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
 | `critique` | none (`uv`); `forge` for JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
-| `soft` | none (Blender) | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
+| `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
 | `weigh` | none | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
 | `guide` | none | `python3 studio/studio.py guide export` |
 

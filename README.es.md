@@ -96,7 +96,7 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `camera` | ninguno | `python3 studio/studio.py camera marks.json --project GAME` |
 | `compare` | ninguno | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
 | `critique` | ninguno (`uv`); `forge` para JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
-| `soft` | ninguno (Blender) | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
+| `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
 | `weigh` | ninguno | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
 | `guide` | ninguno | `python3 studio/studio.py guide export` |
 
