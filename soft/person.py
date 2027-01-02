@@ -10,7 +10,7 @@
 
 Why the numbers of points are these: a trunk of 12 leaves a hole of exactly 6 at each shoulder and of 8 at each hip, so an arm of 6 and a leg of 8 join it edge to edge, without loose triangles."""
 import itertools, math
-from .shape import V, across, frame, pinch, skin
+from .shape import Body, V, across, frame, pinch, skin
 
 SKINS = itertools.count(1)
 mix = lambda a, b, k: {a: 1 - k, b: k}
@@ -18,13 +18,15 @@ mix = lambda a, b, k: {a: 1 - k, b: k}
 
 class Person:
     """Measures of a body. Widths are half widths; all of them are shares of the height, except tall (metres) and heads (how many heads tall it is)"""
-    USUAL = dict(tall=1.7, heads=6.4, legs=.485, shoulders=.106, chest=.080, waist=.060, hips=.088, deep=.060, bust=0.0, belly=0.0, neck=.025, arm=.027, thigh=.049, calf=.033, hand=1.0, foot=1.0, head=.80, jaw=.55, fingers=4, spread=10)
+    USUAL = dict(tall=1.7, heads=6.4, legs=.485, shoulders=.106, chest=.080, waist=.060, hips=.088, deep=.060, bust=0.0, belly=0.0, neck=.025, arm=.027, thigh=.049, calf=.033, hand=1.0, foot=1.0, head=.80, jaw=.55, fingers=4, spread=10, cuts=None)
 
     def __init__(s, **own):
         odd = set(own) - set(s.USUAL)
         if odd: raise ValueError(f"Person: there is no measure {', '.join(sorted(odd))}. There are: {', '.join(s.USUAL)}")
         for k, v in {**s.USUAL, **own}.items(): setattr(s, k, v)
         if not 2 <= s.heads <= 9 or s.tall <= 0 or s.fingers not in (3, 4): raise ValueError("Person: heads goes from 2 to 9, tall is more than 0 and fingers are 3 or 4")
+        s.cuts = s.cuts or {}
+        if set(s.cuts) - {"arm", "leg"} or any(not .02 <= t <= .98 for l in s.cuts.values() for t in l): raise ValueError("Person: cuts is {'arm': [.3], 'leg': [.2]}, with shares of the way from .02 to .98")
         T = s.T = s.tall
         s.h = T / s.heads; s.chin = T - s.h; s.crotch = T * s.legs * min(1, s.chin / (T * .80))      # a big head takes its room from the legs too
         s.trunk = s.chin - T * .028 * min(1.3, s.chin / (T * .84)) - s.crotch; z = s.at_trunk
@@ -75,7 +77,7 @@ class Mesh:
             for i in range(1, len(q) - 1): n = n + (s.v[q[i]] - s.v[q[0]]).cross(s.v[q[i + 1]] - s.v[q[0]])
             for i in q: s.normal[i] = s.normal[i] + n.normalized()
         s.normal = [n.normalized() for n in s.normal]
-        s.paint = {i: colour for i in range(len(s.f))}
+        s.paint = {i: colour for i in range(len(s.f))}; s.bare = dict(s.paint)
 
     def put(s, p, w):
         p = V(p); k = tuple(round(x, 6) for x in p)
@@ -121,6 +123,14 @@ class Mesh:
 
     def _tube(s, first, rings, ws, cols, region, shares):
         """Rings joined to a hole that is already in the skin"""
+        # a loop more where a sleeve or a pair of shorts ends: the skin has to bend there as the cloth does
+        flat = lambda w, n: w if isinstance(w, list) else [w] * n
+        for t in sorted(s.P.cuts.get(region, ())):
+            i = next((i for i, x in enumerate(shares) if x >= t - 1e-6), None)
+            if i is None or abs(shares[i] - t) < .012: continue
+            old, n = ([s.v[q] for q in first], [s.w[q] for q in first]) if i == 0 else (rings[i - 1], flat(ws[i - 1], len(first))), len(first); lo = shares[i - 1] if i else 0.0; k = (t - lo) / (shares[i] - lo); new = flat(ws[i], n)
+            rings = rings[:i] + [[V(a).lerp(b_, k) for a, b_ in zip(old[0], rings[i])]] + rings[i:]
+            ws = list(ws[:i]) + [[{o: x.get(o, 0) * (1 - k) + y.get(o, 0) * k for o in {**x, **y}} for x, y in zip(old[1], new)]] + list(ws[i:]); shares = shares[:i] + [t] + shares[i:]
         before = first; s.rings[region] = [list(first)]
         for r, (pts, w) in enumerate(zip(rings, ws)):
             now = [s.put(p, w[q] if isinstance(w, list) else w) for q, p in enumerate(pts)]
@@ -224,7 +234,7 @@ class Mesh:
 
     def tint(s, faces, colour):
         """Another colour for some faces of the skin, such as a cheek or the sole"""
-        for i in faces: s.paint[i] = colour
+        for i in faces: s.bare[i] = colour; s.paint[i] = colour
 
     def wear(s, name, faces, colour, out=.01, edge=None, under=()):
         """Clothes: those faces of the body, pushed out (metres, or a function of the place), with the rim closed inwards. The skin below is taken away: it cannot come out, and it costs nothing.
@@ -249,9 +259,17 @@ class Mesh:
         """The place of each point of the body when it is pushed out"""
         return lambda i: s.v[i] + s.normal[i] * (out(s.v[i]) if callable(out) else out)
 
-    def into(s, b, name="body"):
-        """Everything to a Body: the skin that is seen, and each garment as a part with its name"""
-        def give(faces, cols, place, extra, label):
+    def into(s, b, name="body", apart=()):
+        """Everything to a Body: the skin that is seen, and each garment as a part with its name.
+        apart: names of clothes that the game can put on and take off. They come back as {name: Body}, for build() to give and TAKE_OFF to name, and the skin below them stays whole. They have its points and its shares, so they bend with it"""
+        odd = set(apart) - {l["name"] for l in s.layers}
+        if odd: raise ValueError(f"into: no garment is called {', '.join(sorted(odd))}")
+        loose = {}; out_ = b
+        for l in s.layers:
+            if l["name"] in apart:
+                for i in l["all"]:
+                    if not any(i in o["faces"] for o in s.layers if o["name"] not in apart): s.paint.setdefault(i, s.bare[i])
+        def give(faces, cols, place, extra, label, b=b):
             ix, v, w, f = {}, [], [], []
             def at(i, in_=False):
                 if (i, in_) not in ix: ix[i, in_] = len(v); v.append(s.v[i] if in_ else place(i)); w.append(s.w[i])
@@ -262,12 +280,13 @@ class Mesh:
         left = sorted(s.paint); give(left, [s.paint[i] for i in left], lambda i: s.v[i], [], name)
         for l in s.layers:
             mine = sorted(l["faces"]); c = l["colour"]; cols = [c(s.tag[i], s.middle(i)) if callable(c) else c for i in mine]
-            if mine: give(mine, cols, s.shell(l["out"]), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"])
+            if mine: give(mine, cols, s.shell(l["out"]), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"], loose.setdefault(l["name"], Body()) if l["name"] in apart else out_)
+        return loose
 
     def band(s, b, name, where, at, high, colour, out=.01, thick=.012, side="L", jag=0.0, edge=None):
         """A belt, a bracelet, a collar or a fur cuff: a loop of the body itself, so it has its sides (12, 6 or 8) and its shares, and bends with it.
         where: trunk, arm or leg. at: height in metres for the trunk, or share of the way for the others. high: metres along. side: L, R or both. jag: metres that every other point of the lower edge goes down, as fur or torn cloth"""
-        R = s.rings[where];
+        R = s.rings[where]
         whole = [r + [s.ix[tuple(round(x, 6) for x in (-s.v[i].x, s.v[i].y, s.v[i].z))] for i in reversed(r[1:-1])] for r in R[:9]] if where == "trunk" else R
         mid = [sum((s.v[i] for i in r), V()) / len(r) for r in whole]
         if where == "trunk": along = [m.z for m in mid]

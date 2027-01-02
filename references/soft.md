@@ -64,6 +64,8 @@ def build():
 | `tube` (4 to 12 sides), `block`, `ball`, `plate(..., ngon(6, ...))` | What is not body: handles 6, pots 8, pouches and hammers a cube with its chamfer, buckles and pads a hexagon |
 | `m.cap(colour)`, `sheet(b, rows, ...)`, `lock(b, path, ...)` | Hair: the head itself pushed out, a fringe in one sheet whose last row goes up and down, and single locks. `P.on_head(angle, height, out)` gives places on the head |
 
+Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apart={"top", "shorts"})}` and the same names in `TAKE_OFF`. The skin below stays whole. So that it does not come out when it bends, the cloth has the points and the shares of the skin, and the skin needs a loop where the cloth ends: `Person(cuts={"arm": [.25], "leg": [.24]})`, with the same numbers in `m.arms(0, .25)` and `m.legs(0, .24)`. If it still shows, push the cloth out a little more.
+
 When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.
 
 ## What the file says

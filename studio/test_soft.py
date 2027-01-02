@@ -204,6 +204,35 @@ def build():
         self.assertIn("there is no move 'fly'", self.make(code.replace("SIZE", "1") + 'CLIPS = {"a": {"move": "fly"}}\n')["text"])
         self.assertIn("Missing: Chest", self.make(CONE + 'CLIPS = {"a": {"move": "walk"}}\n')["text"])
 
+    def test_a_folded_face_is_seen(self):
+        code = '''from soft.shape import *
+import math
+PAINT, STYLE, FLOOR = {"c": "#806040"}, "lowpoly", False
+BONES = {"Root": ("", (0,0,0), (0,.1,0)), "Body": ("Root", (0,0,.2), (0,0,.5))}
+CLIPS = {"a": {"seconds": .4, "keys": {0: {"Body": (0,0,0)}, .4: {"Body": (5,0,0)}}}}
+def build():
+    b = Body(); H, W, S = FOLD
+    v = [(-.2,0,.3),(0,W,.3+H),(.2+S,0,.3),(0,-W,.3+H)]; v += [(x,f,0) for x,f,z in v]
+    b.add(v, [[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]], "c", {"Body": 1}, name="box"); return b
+'''
+        for p in ((-.12, .3, 0), (.12, .05, 0), (.25, .12, .2)):      # its middle is under its own fold: it was taken for hidden, and left a hole
+            self.assertEqual(self.make(code.replace('FOLD', str(p)))['unseen'], 0, p)
+
+    def test_clothes_that_are_taken_off(self):
+        code = '''from soft.person import *
+from soft.shape import *
+P = Person(tall=1.65, heads=5.8, bust=.014, cuts={"arm": [.25], "leg": [.24]}); BONES, HALF, HEAD = P.BONES, P.HALF, P.HEAD; STYLE, QUADS = "lowpoly", True
+PAINT = {"skin": "#d99a78", "top": "#cfcac2", "short": "#2f3b55", "hem": "#43506d"}; TAKE_OFF = {"top", "shorts"}
+CLIPS = {n: {"move": n} for n in ("walk", "crouch", "punch", "wave")}
+def build():
+    b = Body(); m = P.mesh("skin"); m.nose(b, "skin"); m.ears(b, "skin")
+    m.wear("top", m.torso(.3) | m.arms(0, .25), "top", .008); m.wear("shorts", m.hips() | m.torso(0, .1) | m.legs(0, .24), "short", .009, edge="hem")
+    return {"body": b, **m.into(b, apart={"top", "shorts"})}
+'''
+        s = self.make(code)
+        self.assertEqual((s['ok'], s['fix'], set(s['triangles'])), (True, [], {'body', 'top', 'shorts'}))
+        self.assertIn('no garment is called hat', self.make(code.replace('apart={"top", "shorts"}', 'apart={"hat"}'))['text'])
+
     def test_a_person_of_one_skin(self):
         code = '''from soft.person import *
 from soft.shape import *
