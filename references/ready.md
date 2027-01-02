@@ -1,5 +1,7 @@
 # Is it ready for a game
 
+> The levels are made by a plain collapse of edges. Seen on a character of 1,938 triangles: at half it is whole, with a face and hands less clear; at a quarter (482) a gap opened at the back of the waist and the hands became points. Look at every level before it is used, and use the lightest ones only far away.
+
 For any finished `.glb`: what a class of device can take, and lighter levels (LODs). Only Python 3: no Godot, no Blender.
 
 ```

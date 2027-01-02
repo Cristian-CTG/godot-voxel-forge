@@ -83,12 +83,15 @@ What those steps teach: the trunk is a bottle, with a tall upper row and a very 
 
 `python3 studio/edit.py` serves a page at `http://127.0.0.1:8765` (only on this computer) where a person moves the points of a part: drag a point and its mirror follows, select a whole row by its name, widen or narrow it, and put a picture behind to compare. `--html FILE` writes the page too, to open it as a file while the server runs.
 
+The server answers only to its own page: the page carries a key (`soft/tweaks/.edit-key`, not in git), and the name and the origin of each request are checked, so another page open in the browser cannot read or write through it. If the page was written with `--html` before the key existed, write it again.
+
 Saving writes `soft/tweaks/PART.json`, `{"moves": {"waist:3": [x, y, z]}}`: how far each point is from where the code puts it, in shares of the height, with the point called by its row and place, so a move lasts when the part gets more points elsewhere. `soft.parts` adds the moves at the last step of the part, and a part inside another has them too. Delete the file to go back. After a save, read the file, look at the part, and when the moves are right write them into the code of the part and delete the file: a tweak says where, and not why.
 
 ### From a drawing
 
 Ask for a sheet as the channel does: front, left side and back, strictly orthographic, the same scale and ground, white background, arms 20 degrees from the body, tight clothes, no text. Then, in this order:
 
+0. `python3 studio/sheet.py PICTURE --out DIR` (tool `sheet`) reads the picture and writes `sheet.json` and `outline.json`: see [sheet.md](sheet.md). Look at what it says it could not read.
 1. `Person(sheet={"trunk": [(height, half width, back, front)], "leg": [(height, inner, outer, back, front)], "arm": [(share, half width, half depth)], "joints": {...}})`, in shares of the height. Each ring of the body takes its numbers from there. Draw the mesh over the picture and look at it before dressing it. `ahead` moves the face forward from the neck.
 2. Clothes and hair.
 3. `Fit(outline, P, hair=(names of its parts))` of `soft.fit`: it compares the outline of the dressed person with that of the drawing at 200 heights, and pulls what is left. It is the last step and moves little: 2 % of the height each time.

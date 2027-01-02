@@ -405,6 +405,27 @@ def build():
 '''
         os.environ["KIT_STUDIO"] = str(HERE); s = self.make(code, still=True); self.assertTrue(s["ok"], s)
 
+    def test_the_editor_answers_only_its_page(self):
+        import urllib.request, urllib.error
+        run = subprocess.Popen([sys.executable, str(HERE / "edit.py"), "--port", "0"], stdout=subprocess.PIPE, text=True)      # by itself: here soft is studio/soft.py
+        at = run.stdout.readline().split()[1].rstrip(","); port = int(at.rsplit(":", 1)[1]); file = Path(os.environ["SOFT_TWEAKS"]) / ".edit-key"
+        def ask(path, body=None, **head):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(at + path, data=json.dumps(body).encode() if body is not None else None, headers=head), timeout=20) as r: return r.status, r.headers, r.read().decode()
+            except urllib.error.HTTPError as e: return e.code, e.headers, e.read().decode()
+        try:
+            code, head, page = ask("/"); key = file.read_text().strip()
+            self.assertTrue(code == 200 and json.dumps(key) in page and not head.get("Access-Control-Allow-Origin"), "the page has the key, and no other page may read it")
+            self.assertEqual(ask("/data?part=torso")[0], 403)                                                           # without the key
+            self.assertEqual(ask("/data?part=torso&key=" + key, Origin="https://other.example")[0], 403)               # another page, even with it
+            self.assertEqual(ask("/data?part=torso&key=" + key, Host="other.example:%d" % port)[0], 403)               # a name that is led to this computer
+            self.assertEqual(ask("/save", {"part": "torso", "clear": True}, Origin="null")[0], 403)                    # a page in a sandbox, without the key
+            self.assertEqual(ask("/save", {"part": "torso", "clear": True, "key": key}, Origin="https://other.example")[0], 403)
+            code, head, _ = ask("/data?part=torso&key=" + key, Origin="null"); self.assertTrue(code == 200 and head.get("Access-Control-Allow-Origin") == "null")      # the page opened as a file
+            self.assertEqual(ask("/save", {"part": "torso", "clear": True, "key": key})[0], 200)
+            if os.name != "nt": self.assertEqual(oct(file.stat().st_mode & 0o777), "0o600")
+        finally: run.kill(); run.wait(); run.stdout.close()
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'

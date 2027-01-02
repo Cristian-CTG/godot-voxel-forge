@@ -913,8 +913,116 @@
   }
  },
  {
+  "name": "sheet",
+  "description": "Reads a character sheet (one picture with the front, side and back of a person on white) and writes sheet.json for Person(sheet=...) and outline.json for soft.fit.Fit, so the body follows the drawing. Says which view each figure is and what could not be read. guide(sheet) first. Needs native/sight built (Rust).",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "save"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "The picture: PNG, JPG or WebP"
+    },
+    "save": {
+     "type": "string",
+     "description": "Folder inside the project for sheet.json and outline.json"
+    },
+    "views": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "front",
+       "side",
+       "back"
+      ]
+     },
+     "description": "What each figure is, from left to right. Default: front, side, back"
+    },
+    "straight": {
+     "type": "boolean",
+     "description": "Legs that stand apart brought to a vertical line, in both files"
+    },
+    "rows": {
+     "type": "integer",
+     "description": "Heights at which the figures are read, 40 to 1000. Default 200"
+    },
+    "project": {
+     "type": "string",
+     "description": "Folder that save and relative paths start from"
+    }
+   }
+  }
+ },
+ {
+  "name": "ready",
+  "description": "Is a finished .glb ready for a game on a class of device: triangles against the budget, draw calls, bones and weights, textures, size, ground and clips, each OK or FIX. With lods, lighter levels that keep the skeleton and play the same clips. Without Godot. guide(ready) first.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "role",
+    "tier"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "A .glb"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "hero",
+      "secondary",
+      "npc",
+      "prop"
+     ]
+    },
+    "tier": {
+     "type": "string",
+     "enum": [
+      "budget",
+      "mid",
+      "flagship"
+     ],
+     "description": "Class of the device"
+    },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "godot",
+      "unity",
+      "unreal",
+      "roblox"
+     ],
+     "description": "Also what this engine asks"
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Triangles at most, in place of the table"
+    },
+    "lods": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Lighter levels, each half of the one before: how many, or 0 down to the far range"
+    },
+    "save": {
+     "type": "string",
+     "description": "Folder for the levels"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), sheet (a character sheet into the measures of a body), ready (is a .glb ready for a device, and its LODs), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -936,6 +1044,8 @@
       "animals",
       "styles",
       "soft",
+      "sheet",
+      "ready",
       "studio",
       "simplify",
       "voxelize",

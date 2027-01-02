@@ -3,3 +3,4 @@ project/shots/
 project/voxel_forge/cache/
 *.tmp
 __pycache__/
+soft/tweaks/.edit-key

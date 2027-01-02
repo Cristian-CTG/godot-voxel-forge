@@ -7,8 +7,9 @@
 The page shows a part of soft.parts (torso, leg, lower), both halves; a point moved on one side moves on the other.
 Saving writes soft/tweaks/PART.json: {"moves": {"waist:3": [x, y, z]}}, how far each point is from where the code puts it, in shares of the height.
 soft.parts adds those moves at the last step of the part, so every piece that uses it has them. Delete the file to go back.
-It listens only on this computer."""
-import argparse, json, math, pathlib, sys, time, urllib.parse
+It listens only on this computer, and answers only to its own page: the page carries a key (kept in the folder of the moves, .edit-key),
+so another page that is open in the browser cannot read or write through it."""
+import argparse, hmac, json, math, os, pathlib, secrets, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -17,6 +18,14 @@ from soft import parts
 from soft.person import Person
 
 PARTS = ("lower", "torso", "leg")
+
+
+def key():
+    """What the page has to show to be answered: made once, and read only by this user"""
+    file = parts.tweaks("x").parent / ".edit-key"
+    if not file.exists():
+        file.parent.mkdir(parents=True, exist_ok=True); file.touch(mode=0o600); file.write_text(secrets.token_urlsafe(24))
+    return file.read_text().strip()
 
 
 def build(part, plain=False):
@@ -55,31 +64,49 @@ def save(body):
     return {"ok": True, "moves": len(moves), "file": str(file)}
 
 
-def page(address, part="lower"): return PAGE.replace("__SERVER__", json.dumps(address)).replace("__DATA__", json.dumps(data(part)))
+def page(address, part="lower"): return PAGE.replace("__SERVER__", json.dumps(address)).replace("__KEY__", json.dumps(key())).replace("__DATA__", json.dumps(data(part)))
 
 
 class Handler(BaseHTTPRequestHandler):
-    def answer(s, code, body, kind="application/json"):
+    def ours(s):
+        """The name this server was asked by, and the page that asks: only this computer, and only its own page or a file"""
+        port = s.server.server_address[1]; s.origin = s.headers.get("Origin")
+        return s.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}") and s.origin in (None, "null", f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
+    def answer(s, code, body, kind="application/json", share=True):
         raw = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
         s.send_response(code); s.send_header("Content-Type", kind + "; charset=utf-8"); s.send_header("Content-Length", str(len(raw)))
-        s.send_header("Access-Control-Allow-Origin", "*"); s.send_header("Cache-Control", "no-store"); s.end_headers(); s.wfile.write(raw)
+        if share and getattr(s, "origin", None): s.send_header("Access-Control-Allow-Origin", s.origin); s.send_header("Vary", "Origin")      # the page opened as a file is another origin
+        s.send_header("Cache-Control", "no-store"); s.end_headers(); s.wfile.write(raw)
+
+    def known(s, shown):
+        if not hmac.compare_digest(str(shown or ""), key()): raise PermissionError("this page does not have the key. Open the page again from this server, or write it again with --html")
 
     def do_GET(s):
+        if not s.ours(): s.origin = None; return s.answer(403, {"ok": False, "error": "only this computer, and only the page of the editor"})
         url = urllib.parse.urlparse(s.path); ask = urllib.parse.parse_qs(url.query)
         try:
-            if url.path == "/": s.answer(200, page(s.server.address), "text/html")
-            elif url.path == "/data": s.answer(200, data(ask.get("part", ["lower"])[0]))
+            if url.path == "/": s.answer(200, page(s.server.address), "text/html", share=False)      # it has the key: no other page may read it
+            elif url.path == "/data": s.known(ask.get("key", [""])[0]); s.answer(200, data(ask.get("part", ["lower"])[0]))
             else: s.answer(404, {"ok": False, "error": "there is only /, /data and /save"})
+        except PermissionError as e: s.answer(403, {"ok": False, "error": str(e)})
         except Exception as e: s.answer(400, {"ok": False, "error": str(e)})
 
     def do_POST(s):
+        if not s.ours(): s.origin = None; return s.answer(403, {"ok": False, "error": "only this computer, and only the page of the editor"})
         try:
             size = int(s.headers.get("Content-Length") or 0)
             if s.path != "/save" or not 0 < size < 1_000_000: raise ValueError("only /save, with less than a megabyte")
-            s.answer(200, save(json.loads(s.rfile.read(size))))
+            body = json.loads(s.rfile.read(size)); s.known(body.get("key") if isinstance(body, dict) else ""); s.answer(200, save(body))
+        except PermissionError as e: s.answer(403, {"ok": False, "error": str(e)})
         except Exception as e: s.answer(400, {"ok": False, "error": str(e)})
 
     def log_message(s, *a): pass
+
+
+def serve(port=8765):
+    """The server, not yet running. Port 0: any free one"""
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler); server.address = f"http://127.0.0.1:{server.server_address[1]}"; return server
 
 
 PAGE = r"""<!doctype html>
@@ -120,7 +147,7 @@ input[type=range]{width:100%} #out{display:none;height:120px;font:11px monospace
 </div>
 <canvas id="c"></canvas>
 <script>
-const SERVER=__SERVER__; let D=__DATA__;
+const SERVER=__SERVER__, KEY=__KEY__; let D=__DATA__;
 const NAMES={waist:"cintura",hip:"cadera",pelvis:"pelvis",edge:"borde de la cadera",groin:"corte ingle/glúteo",leg_top:"boca de la pierna",armpit:"axilas",shoulder:"hombros",neck:"base del cuello",throat:"cuello",under:"bajo el pecho",cap:"tapa del hombro",arm:"hueco del brazo",leg:"hueco de la pierna",middle:"entrepierna",top:"boca de la pierna",knee:"rodilla",calf:"pantorrilla",ankle:"tobillo",mid:"medio muslo",over:"sobre la rodilla",under_back:"bajo la corva",over_back:"sobre la corva",join:"unión",leg_knee:"rodilla",leg_calf:"pantorrilla",leg_ankle:"tobillo",leg_mid:"medio muslo",leg_over:"sobre la rodilla",leg_under:"bajo la rodilla",leg_over_back:"sobre la corva",leg_under_back:"bajo la corva",leg_join:"unión de la pierna"};
 const $=id=>document.getElementById(id), cv=$("c"), g=cv.getContext("2d");
 let V,L,sel=new Set(),undo=[],yaw=0,pitch=.09,zoom=1,panX=0,panY=0,W=0,H=0,dots=[],img=null,imgX=0,imgY=0,cz=0,span=1,used=[];
@@ -181,13 +208,13 @@ $("rows").onclick=e=>{const r=e.target.dataset.r;if(!r)return;if(!e.shiftKey)sel
 $("img").onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{img=im;draw()};im.src=URL.createObjectURL(f)};
 $("ia").oninput=$("is").oninput=draw;
 function say(t,bad){$("state").textContent=t;$("state").className=bad?"bad":""}
-async function send(body){try{const r=await fetch(SERVER+"/save",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)}),j=await r.json();if(!j.ok)throw Error(j.error);return j}
+async function send(body){try{const r=await fetch(SERVER+"/save",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(Object.assign({key:KEY},body))}),j=await r.json();if(!j.ok)throw Error(j.error);return j}
   catch(err){$("out").style.display="block";$("out").value=JSON.stringify(body);say("No pude guardar ("+err.message+"). Copia el texto de abajo y pégalo en el chat.",true);return null}}
 $("save").onclick=async()=>{const points={};V.forEach((p,i)=>{if(L[i].some((x,k)=>Math.abs(x-p[k])>1e-7))points[i]=p});
   if(!Object.keys(points).length&&!$("notes").value.trim()){say("No has movido ningún punto.",true);return}
   const j=await send({part:D.part,notes:$("notes").value,points});if(j){L=V.map(p=>p.slice());undo=[];$("notes").value="";$("out").style.display="none";$("moved").textContent=j.moves+" puntos ya ajustados";say("Guardado: "+Object.keys(points).length+" puntos movidos ahora, "+j.moves+" en total. Avisa en el chat.");draw()}};
 $("clear").onclick=async()=>{if(!confirm("¿Quitar todos los ajustes hechos a mano en esta parte?"))return;const j=await send({part:D.part,clear:true});if(j){say("Ajustes quitados.");fetchPart(D.part)}};
-async function fetchPart(p){try{const r=await fetch(SERVER+"/data?part="+p);load(await r.json())}catch(err){say("El servidor del editor no responde; trabajo con la copia de esta página.",true);load(D)}}
+async function fetchPart(p){try{const r=await fetch(SERVER+"/data?part="+p+"&key="+encodeURIComponent(KEY));load(await r.json())}catch(err){say("El servidor del editor no responde; trabajo con la copia de esta página.",true);load(D)}}
 $("part").onchange=e=>fetchPart(e.target.value);addEventListener("resize",size);load(D);size();fetchPart(D.part);
 </script></html>
 """
@@ -195,7 +222,7 @@ $("part").onchange=e=>fetchPart(e.target.value);addEventListener("resize",size);
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0]); a.add_argument("--port", type=int, default=8765); a.add_argument("--html", help="write the page here too"); a.add_argument("--part", default="lower", choices=PARTS)
-    a = a.parse_args(); server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler); server.address = f"http://127.0.0.1:{a.port}"
+    a = a.parse_args(); server = serve(a.port)
     if a.html: pathlib.Path(a.html).write_text(page(server.address, a.part), encoding="utf-8")
     print(f"edit: {server.address}, moves are kept in {parts.tweaks('PART')}", flush=True)
     try: server.serve_forever()

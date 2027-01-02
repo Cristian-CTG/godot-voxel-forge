@@ -127,6 +127,18 @@ Some tools need a program in Rust, built once with `cargo build --release` in `n
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |
 
+## Install
+
+Needs Python 3.9 or newer and [Rust](https://rustup.rs) 1.89 or newer. Godot 4.8, uv and node are optional. From the folder of the kit:
+
+```sh
+python3 install.py            # on Windows: python install.py
+```
+
+It says what is missing and how to get it, builds the programs in `native/`, tries them and prints how to connect your agent. It does not change the settings of any agent. `--check` only reports. More: [references/install.md](references/install.md). Tried on Linux only.
+
+Without Godot these work: `trace`, `look`, `camera`, `measure`, `blueprint`, `soft`, `sheet`, `ready`, `edit`, `view`, and `show`, `critique`, `compare`, `voxelize`, `simplify` and `export` for a `.glb` or a piece written in JSON. The table of what still needs it is in [references/studio.md](references/studio.md).
+
 ## Install as a skill
 
 Claude Code:

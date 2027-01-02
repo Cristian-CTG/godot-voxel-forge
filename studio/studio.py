@@ -6,7 +6,7 @@ By hand:                              python3 studio.py show TARGET [PIECE] [STA
 
 Needs Python 3.9. Godot 4.8 is needed to see scenes and GDScript; references/studio.md says what works without it. On Linux it draws inside a virtual screen if KWin or Xvfb are installed; otherwise a small window opens.
 """
-import atexit, base64, hashlib, json, math, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import atexit, base64, hashlib, json, math, os, re, secrets, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -297,7 +297,12 @@ TOOLS = [
         "part": {"type": "string", "enum": list(PARTS), "description": "lower if it is not said: trunk and legs"}, "port": {"type": "integer", "description": "8765 if it is not said"}, "save": {"type": "string", "description": "The page to write, ending in .html"}, "project": {"type": "string", "description": "Folder where the page goes"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed (needs Godot): things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "cost": {"type": "boolean", "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"}, "eye": {"type": "array", "items": {"type": "number"}, "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"}, "size": {"type": "array", "items": {"type": "integer"}, "description": "With cost: pixels of the screen, [1920, 1080] by default"}, "project": {"type": "string"}}}},
-    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "soft", "studio", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
+    {"name": "sheet", "description": "Reads a character sheet (one picture with the front, side and back of a person on white) and writes sheet.json for Person(sheet=...) and outline.json for soft.fit.Fit, so the body follows the drawing. Says which view each figure is and what could not be read. guide(sheet) first. Needs native/sight built (Rust).", "inputSchema": {"type": "object", "required": ["target", "save"], "properties": {"target": {"type": "string", "description": "The picture: PNG, JPG or WebP"}, "save": {"type": "string", "description": "Folder inside the project for sheet.json and outline.json"}, "views": {"type": "array", "items": {"type": "string", "enum": ["front", "side", "back"]}, "description": "What each figure is, from left to right. Default: front, side, back"}, "straight": {"type": "boolean", "description": "Legs that stand apart brought to a vertical line, in both files"}, "rows": {"type": "integer", "description": "Heights at which the figures are read, 40 to 1000. Default 200"}, "project": {"type": "string", "description": "Folder that save and relative paths start from"}}}},
+    {"name": "ready", "description": "Is a finished .glb ready for a game on a class of device: triangles against the budget, draw calls, bones and weights, textures, size, ground and clips, each OK or FIX. With lods, lighter levels that keep the skeleton and play the same clips. Without Godot. guide(ready) first.", "inputSchema": {"type": "object", "required": ["target", "role", "tier"], "properties": {
+        "target": {"type": "string", "description": "A .glb"}, "role": {"type": "string", "enum": ["hero", "secondary", "npc", "prop"]}, "tier": {"type": "string", "enum": ["budget", "mid", "flagship"], "description": "Class of the device"},
+        "engine": {"type": "string", "enum": ["godot", "unity", "unreal", "roblox"], "description": "Also what this engine asks"}, "max": {"type": "integer", "minimum": 1, "description": "Triangles at most, in place of the table"},
+        "lods": {"type": "integer", "minimum": 0, "description": "Lighter levels, each half of the one before: how many, or 0 down to the far range"}, "save": {"type": "string", "description": "Folder for the levels"}, "project": {"type": "string"}}}},
+    {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), sheet (a character sheet into the measures of a body), ready (is a .glb ready for a device, and its LODs), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "soft", "sheet", "ready", "studio", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
 
 
 def tell_parts(now, past):
@@ -989,6 +994,47 @@ class Server:
         lines.append("--- what show says of the simple one")
         return "\n".join(lines) + "\n" + seen + f"\n({time.time() - t:.1f} s)", pic, True
 
+    def sheet(self, a):
+        """A character sheet into the measures of a body: sheet.json and outline.json"""
+        import sheet
+        t = time.time()
+        root = self.project(a, True)
+        path = lambda p: (root / Path(p.replace("res://", "", 1)).expanduser()).resolve()
+        out = path(a["save"])
+        if not out.is_relative_to(root):
+            raise Trouble(f"save is a folder inside {root}")
+        made = out / "sheet.made"
+        if not made.exists() and any((out / n).exists() for n in ("sheet.json", "outline.json")):
+            raise Trouble(f"{out} has a sheet.json or outline.json not made by sheet. Give another folder in save")
+        try:
+            s = sheet.read(path(a["target"]), a.get("views") or sheet.VIEWS, bool(a.get("straight")), int(a.get("rows") or 200))
+            s.save(out)
+        except (sheet.Trouble, OSError) as e:
+            raise Trouble(str(e))
+        made.write_text("Made by sheet: it can be written again\n")
+        return s.report() + f"\nSaved: {out / 'sheet.json'} and {out / 'outline.json'}\n({time.time() - t:.1f} s)", None, True
+
+    def ready(self, a):
+        """Is a .glb ready for a game on a class of device, and its lighter levels"""
+        import ready
+        given = Path(a["target"].replace("res://", "", 1)).expanduser()
+        root = Path(a.get("project") or self.default or os.getcwd()).expanduser().resolve()
+        full = (given if given.is_absolute() else root / given).resolve()
+        if not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        try:
+            lines = ready.check(full, a["role"], a["tier"], a.get("engine"), a.get("max"))[0]
+            if a.get("lods") is not None:
+                out = (root / Path(a.get("save") or f"{full.stem}_lods").expanduser()).resolve()
+                if not out.is_relative_to(root):
+                    raise Trouble(f"save has to be a folder inside {root}")
+                lines += ready.lods(full, out, int(a["lods"]))[0]
+        except (ready.forge.Trouble, OSError) as e:
+            raise Trouble(str(e))
+        except (KeyError, IndexError, TypeError, ValueError, struct.error, RecursionError) as e:
+            raise Trouble(f"{full} is broken ({type(e).__name__}: {e}). Export it again")
+        return "\n".join(lines), None, True
+
     def export(self, a):
         """A piece to any engine. Written in JSON it does not need Godot at all; written in GDScript, Godot only reads it once"""
         import forge
@@ -1272,7 +1318,7 @@ class Server:
                 raise Trouble(f"each of {key} of {name} needs {', '.join(need)}")
             if args.get(key) is not None and "enum" in rule and args[key] not in rule["enum"]:
                 raise Trouble(f"{key} of {name} can be: " + ", ".join(rule["enum"]))
-        if name in ("export", "view", "soft", "edit"):
+        if name in ("export", "view", "soft", "edit", "sheet", "ready"):
             return getattr(self, name)(args)
         if name in ("compare", "voxelize"):
             got = getattr(self, name + "_free")(args)
@@ -1479,6 +1525,12 @@ def main():
     p.add_argument("--turn", type=float, help="voxelize: degrees around y, so that it faces +z")
     p.add_argument("--to", help="export: godot, roblox, unity, unreal, blender or web")
     p.add_argument("--levels", nargs="+", type=int, help="export: boxes of each level of distance")
+    p.add_argument("--straight", action="store_true", help="sheet: legs brought to a vertical line")
+    p.add_argument("--rows", type=int, help="sheet: heights at which it is read (200)")
+    p.add_argument("--role", help="ready: hero, secondary, npc or prop")
+    p.add_argument("--tier", help="ready: budget, mid or flagship")
+    p.add_argument("--max", type=int, help="ready: triangles at most")
+    p.add_argument("--lods", type=int, help="ready: lighter levels, 0 down to the far range")
     p.add_argument("--uneven", action="store_true", help="blueprint: its two halves are not equal")
     p.add_argument("--flat", action="store_true", help="critique: the picture is an exact flat view")
     p.add_argument("--only", nargs="+", help="only these parts, by the start of their name")
@@ -1541,6 +1593,12 @@ def main():
         names.update({"size": a.size[0]} if a.size else {})
     elif a.what[0] == "edit":
         names = {k: v for k, v in (("part", a.what[1] if len(a.what) > 1 else None), ("port", a.port), ("save", a.save)) if v is not None}
+    elif a.what[0] == "sheet":
+        names = {"target": a.what[1]} if len(a.what) > 1 else {}
+        names.update({k: v for k, v in (("save", a.save), ("views", a.views), ("straight", a.straight), ("rows", a.rows)) if v})
+    elif a.what[0] == "ready":
+        names = {"target": a.what[1]} if len(a.what) > 1 else {}
+        names.update({k: v for k, v in (("role", a.role), ("tier", a.tier), ("engine", a.to), ("max", a.max), ("lods", a.lods), ("save", a.save)) if v is not None})
     elif a.what[0] == "export":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("to", a.to), ("levels", a.levels), ("keep", a.keep), ("save", a.save)) if v})

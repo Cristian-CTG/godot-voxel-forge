@@ -127,6 +127,18 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
 | `heavy_check.gd` | Encuentra lo que vuelve lenta **cualquier** escena de Godot sin que se note |
 
+## Instalar
+
+Necesita Python 3.9 o posterior y [Rust](https://rustup.rs) 1.89 o posterior. Godot 4.8, uv y node son opcionales. Desde la carpeta del kit:
+
+```sh
+python3 install.py            # en Windows: python install.py
+```
+
+Dice qué falta y cómo conseguirlo, compila los programas de `native/`, los prueba y muestra cómo conectar tu agente. No cambia la configuración de ningún agente. `--check` solo informa. Más: [references/install.md](references/install.md). Probado solo en Linux.
+
+Sin Godot funcionan: `trace`, `look`, `camera`, `measure`, `blueprint`, `soft`, `sheet`, `ready`, `edit`, `view`, y `show`, `critique`, `compare`, `voxelize`, `simplify` y `export` para un `.glb` o una pieza escrita en JSON. La tabla de lo que aún lo necesita está en [references/studio.md](references/studio.md).
+
 ## Instalar como skill
 
 Claude Code:
