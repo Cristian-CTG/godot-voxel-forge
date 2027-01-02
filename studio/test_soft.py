@@ -332,8 +332,7 @@ def build():
         assert loops == sorted(want) or step == 11 and loops == [6, 7, 8], f"step {step}: open loops of {loops}"
         assert all(len(q) in (4, 5) for q in f), f"step {step}: a face that is not of four sides"
     assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
-    strip = [p for p in m.v if abs(p.x - min(q.x for q in m.v if q.x > 1e-6 and q.y < 0 and abs(q.z - p.z) < 1e-6)) < 1e-9 and p.y < 0 and 0 < p.x < .03 * P.T]
-    assert max(p.z for p in strip) > P.at_trunk(.99), "the loop of the back ends before the base of the neck"
+    assert len(rows["neck"]) == 8 and 0 < m.v[rows["neck"][6]].x < .02 * P.T and len(rows["throat"]) == 7, "the loop of the back ends before the base of the neck, or goes past it"
     b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 222)
