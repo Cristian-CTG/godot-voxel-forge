@@ -299,7 +299,10 @@ func _show(ask: Dictionary) -> Dictionary:
 	elif view == "lighter":      # the piece as it is and with its faces joined, side by side
 		var as_is := await _photo([["front", one], ["iso", one]])
 		var L: GDScript = load(get_script().resource_path.get_base_dir().path_join("../project/voxel_forge/lighten.gd"))
-		L.bin = ProjectSettings.globalize_path(get_script().resource_path.get_base_dir().path_join("../native/lighten/target/release/lighten"))
+		L.bin = ProjectSettings.globalize_path(get_script().resource_path.get_base_dir().path_join("../native/lighten/target/release/lighten")).simplify_path()
+		if L.program() == "":
+			n.free()
+			return _fail("view lighter needs native/lighten built, and there is no program at %s. Once: cargo build --release in %s" % [L.bin, L.bin.get_base_dir().get_base_dir().get_base_dir()], ask)
 		var less: Array = L.node(n, float(ask.get("smooth", 0.0)), float(ask.get("uv", 0.0)))
 		await process_frame
 		var lighter := await _photo([["front", one], ["iso", one]])
@@ -1944,11 +1947,12 @@ func _pixels(font: Font, q: Dictionary) -> void:
 ## The piece, and for each of its meshes the cubes that made it: [node, [[MeshInstance3D, cubes], ...], error]
 func _from_cubes(ask: Dictionary) -> Array:
 	_changed()
+	var out: bool = ask.get("op", "") == "neutral"      # asked by export or view, not by simplify
 	var kit: GDScript = load("res://voxel_forge/cubes.gd") if FileAccess.file_exists("res://voxel_forge/cubes.gd") else null
-	if kit == null or not "made" in kit: return [null, [], "simplify works with pieces made with voxel_forge/cubes.gd, and this project has none, or an old one: copy voxel_forge/ again"]
+	if kit == null or not "made" in kit: return [null, [], "%s pieces made with voxel_forge/cubes.gd%s, and this project has none, or an old one: copy voxel_forge/ again" % ["export and view need" if out else "simplify works with", " or written in JSON" if out else ""]]
 	var got := _open(ask)
 	if got[2]: return [null, [], got[2]]
-	if got[1].is_empty(): return [null, [], "simplify needs a library: a script with LIST and make(name, state)"]
+	if got[1].is_empty(): return [null, [], "%s a library: a script with LIST and make(name, state)" % ("export and view need cubes.gd or JSON, and from a script" if out else "simplify needs")]
 	if got[1].size() > 1 and not ask.get("piece", ""): return [null, [], "Say which piece: %s" % ", ".join(got[1].map(func(q: Array) -> String: return "%s %s" % [q[0], q[1]]))]
 	kit.made = []
 	var n: Node3D = got[0].make(got[1][0][0], got[1][0][1])
@@ -1967,7 +1971,8 @@ func _from_cubes(ask: Dictionary) -> Array:
 		else: other.append(String(o.name))
 	if other:
 		n.free()
-		return [null, [], "These meshes do not come straight from cubes.gd: %s. %s" % [", ".join(other.slice(0, 8)), "Use the state that has its parts loose, not joined in one mesh" if made.size() > 1 else "simplify cannot read them"]]
+		var why := "export and view need a piece made with cubes.gd, or written in JSON" if out else "simplify cannot read them"
+		return [null, [], "These meshes do not come straight from cubes.gd: %s. %s" % [", ".join(other.slice(0, 8)), "Use the state that has its parts loose, not joined in one mesh" if made.size() > 1 else why]]
 	# parts that turned the same way share a frame, and only inside one can it be known which faces would flicker: [node, cubes, frame, move in it, its number]
 	var frames := [Transform3D()]
 	for q: Array in pairs:

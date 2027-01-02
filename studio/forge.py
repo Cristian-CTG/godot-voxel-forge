@@ -60,7 +60,11 @@ def fewer(piece, boxes, keep, d):
     """The same piece in that many boxes, made by simplify"""
     frames, parts = [], []
     for p in piece["parts"]:
+        if "put" not in p:
+            raise Trouble(f"part '{p['name']}' is already made of boxes: levels need its cubes")
         put = [p["put"][i:i + 3] for i in range(0, 12, 3)]
+        if not all(any(c) for c in put[:3]):
+            raise Trouble(f"part '{p['name']}': put has a column of zeros, so its cubes have no size")
         size = sum(v * v for v in put[0]) ** .5
         turn, at = [[v / size for v in c] for c in put[:3]], put[3]
         k = next((i for i, f in enumerate(frames) if all(abs(sum(a * b for a, b in zip(f[x], turn[y])) - 0) < 1e-4 for x in range(3) for y in range(3) if x != y) and all(sum(a * b for a, b in zip(f[x], turn[x])) > 0 for x in range(3))), None)

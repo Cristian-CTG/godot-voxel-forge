@@ -59,8 +59,10 @@ def serve(piece, picture=None, port=0, show=True):
                     kept.update(version=v, error=None)
                     try:
                         kept["data"] = data(piece, picture)
-                    except forge.Trouble as e:
-                        kept["error"] = str(e)
+                    except OSError:
+                        raise
+                    except Exception as e:      # the page has to say it, whatever it is
+                        kept["error"] = str(e) if isinstance(e, forge.Trouble) else f"{type(e).__name__}: {e}"
             except OSError as e:
                 kept.update(version="gone", error=str(e))
             return dict(kept)
