@@ -1623,8 +1623,12 @@ class WithoutGodot(unittest.TestCase):
         cls.bin = cls.dir / "bin"      # the programs that are left: no godot among them
         cls.bin.mkdir()
         for name in ("uv", "sh"):
-            if shutil.which(name):
-                (cls.bin / name).symlink_to(shutil.which(name))
+            there = shutil.which(name)
+            if there:      # with its own name: on Windows it is uv.exe, and a link may not be allowed there
+                try:
+                    (cls.bin / Path(there).name).symlink_to(there)
+                except OSError:
+                    shutil.copy2(there, cls.bin / Path(there).name)
         cls.env = {**os.environ, "GODOT": "/no/existe", "PATH": str(cls.bin), "XDG_CACHE_HOME": str(cls.dir / "cache")}
         cls.env.pop("VOXEL_FORGE_ENGINE", None)
         cls.game = cls.dir / "free"      # no project.godot: nothing here is of Godot
