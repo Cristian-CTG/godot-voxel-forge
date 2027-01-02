@@ -198,6 +198,16 @@ def build():
             with self.subTest(a), self.assertRaises(Trouble):
                 server.call("soft", {"target": "piece.py", **a})
         self.assertEqual((self.dir / "mine.glb").read_bytes(), b"mine")
+        build = soft.build      # a file that appears while it builds
+        def slow(*a, **k):
+            done = build(*a, **k)
+            (self.dir / "late.glb").write_bytes(b"mine")
+            return done
+        soft.build = slow
+        self.addCleanup(setattr, soft, "build", build)
+        with self.assertRaises(Trouble):
+            server.call("soft", {"target": "piece.py", "save": "late.glb"})
+        self.assertEqual((self.dir / "late.glb").read_bytes(), b"mine")
 
 
 if __name__ == "__main__":

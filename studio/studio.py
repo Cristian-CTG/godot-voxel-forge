@@ -694,7 +694,13 @@ class Server:
             lib = Path(lib.replace("res://", "", 1)).expanduser()
             lib = lib if lib.is_absolute() else root / lib
         try:
-            said, pic = soft.build(full, out, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("still")), a.get("fine"))
+            with tempfile.TemporaryDirectory() as d:
+                new = Path(d) / "new.glb"
+                said, pic = soft.build(full, new if out else None, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("still")), a.get("fine"))
+                if out and said["ok"]:
+                    not_theirs(out, made.exists(), "soft")      # another one can have appeared meanwhile
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(new, out)
         except soft.Trouble as e:
             raise Trouble(str(e))
         if out and said["ok"]:
