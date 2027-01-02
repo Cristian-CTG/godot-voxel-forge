@@ -1,7 +1,7 @@
 [
  {
   "name": "show",
-  "description": "See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.\nAny style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {\"states\": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces.",
+  "description": "See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.\nAny style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {\"states\": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces. Opening a scene runs its scripts.",
   "inputSchema": {
    "type": "object",
    "required": [

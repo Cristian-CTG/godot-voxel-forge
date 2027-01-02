@@ -16,6 +16,7 @@ from scipy.spatial import cKDTree
 DIRS = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)])
 COUNTS = (15, 25, 40, 60, 90, 130, 180, 250, 350)
 ROOM = 512      # cells that fit on each side of the middle
+PLACES, WORK, PIECE = 3_000_000, 1.5e10, 6e10      # as in native/simplify: larger blocks take all the memory, and hours
 
 
 def best_box(V, mirror):
@@ -60,6 +61,22 @@ class Part:
         c = self.cells.copy()
         c[:, 0] = -c[:, 0] - (1 if self.half else 0)
         return set(map(tuple, c))
+
+
+def fits(parts):
+    if not 0 < min(p.size for p in parts) * 64 >= max(p.size for p in parts):
+        sys.exit("simplify: size is the metres of a cell: more than 0, and none more than 64 times another")
+    every = 0
+    for p in parts:
+        lo, hi = p.cells.min(0), p.cells.max(0) + 1
+        if p.mirror:
+            m = max(int(hi[0]), int(-lo[0]) if p.half else int(1 - lo[0]))
+            lo[0], hi[0] = -m if p.half else 1 - m, m
+        x, y, z = (int(v) for v in hi - lo)
+        work = ((int(hi[0]) if p.mirror else x) * y) ** 2 * z      # with both halves equal, one is searched
+        every += work
+        if x * y * z > PLACES or work > WORK or every > PIECE:
+            sys.exit(f"simplify: part '{p.name}': too large for the search, {x} x {y} x {z} cells: split it, or bring its cells closer")
 
 
 def holds(box, pts, room=1e-6):
@@ -138,6 +155,7 @@ def main():
         p.mirror = len(f & p.key) >= .95 * len(p.key)
         if not p.mirror:
             p.twin = next((j for j in range(i) if parts[j].twin is None and parts[j].size == p.size and len(f & parts[j].key) >= .95 * max(len(p.key), len(parts[j].key))), None)
+    fits(parts)
     trees = [cKDTree(p.centres() * p.size) for p in parts]
 
     def others(me):

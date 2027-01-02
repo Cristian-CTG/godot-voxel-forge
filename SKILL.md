@@ -22,6 +22,33 @@ If you have the tools `show`, `weigh` and `guide`, it is already connected. If n
 
 Do not open your own Godot windows to take photos. On a Linux desktop, a virtual screen without its own settings folder can overwrite the user's monitor configuration; the studio already avoids that.
 
+## By hand, and what has to be built
+
+Some tools need a program in Rust, built once with `cargo build --release` in `native/NAME`. From the folder of the kit (GAME: the folder of your Godot project):
+
+| Tool | Program in `native/` | Command line |
+|---|---|---|
+| `show` of a Godot piece | none | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
+| `show` of a piece in JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
+| `view` | `forge` (not for a `.glb`) | `python3 studio/studio.py view examples/robot.json` |
+| `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
+| `export --levels` | `forge` and `simplify` | `python3 studio/studio.py export examples/robot.json --levels 40 14` |
+| `simplify` | `simplify`, or `uv` without it | `python3 studio/studio.py simplify kit/pieces.gd lamp on --boxes 40 --project GAME` |
+| `voxelize` | `voxelize` | `python3 studio/studio.py voxelize models/bag.glb --cubes 24 --project GAME` |
+| `blueprint` | none (`uv`) | `python3 studio/studio.py blueprint --reference sheet.png --views front=10,10,110,110 left=130,10,230,110 --project GAME` |
+| `trace` | none | `python3 studio/studio.py trace sheet.png --project GAME` |
+| `look` | none | `python3 studio/studio.py look sheet.png --project GAME` |
+| `measure` | none | `python3 studio/studio.py measure marks.json --project GAME` |
+| `camera` | none | `python3 studio/studio.py camera marks.json --project GAME` |
+| `compare` | none | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
+| `critique` | none (`uv`); `forge` for JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `soft` | none (Blender) | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
+| `weigh` | none | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
+| `guide` | none | `python3 studio/studio.py guide export` |
+
+`export`, `simplify`, `voxelize` and `blueprint` (with `--save`) leave `NAME.made` next to what they write: with it they can write that file again, and without it they do not touch one that exists. `view` writes no marker: it only writes over a page that it made.
+
 ## The loop
 
 For anything larger than one simple object, read [references/method.md](references/method.md) first: the brief, the order of the steps and how to look.

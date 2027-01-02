@@ -5,6 +5,10 @@ use crate::maths::*;
 use std::collections::HashMap;
 
 pub const LIT: u32 = 1 << 24;
+const MOST: usize = 4_000_000; // cubes in the whole piece
+const WORK: usize = 64_000_000; // places that the steps of a piece may go through
+const FAR: i32 = 4096; // cells from the middle, in a part written as cells
+const BIG: f32 = 1e9; // no number of a piece is larger
 pub type Cell = [i32; 3];
 
 pub struct Bone {
@@ -55,7 +59,15 @@ pub struct Model {
 
 fn floats(j: &Json) -> Result<Vec<f32>, String> {
     let l = j.list()?.iter().map(|v| v.num().map(|n| n as f32)).collect::<Result<Vec<_>, _>>()?;
-    if l.iter().all(|v| v.is_finite()) { Ok(l) } else { Err("a number is not finite".into()) }
+    if l.iter().all(|v| v.abs() <= BIG) { Ok(l) } else { Err("a number is not finite, or too large".into()) }
+}
+fn finite(j: &Json) -> Result<f32, String> {
+    let v = j.num()? as f32;
+    if v.abs() <= BIG { Ok(v) } else { Err("a number is not finite, or too large".into()) }
+}
+/// Colours stay exact: an f32 loses the last bit of one that gives light
+fn inks(j: &Json) -> Result<Vec<u32>, String> {
+    j.list()?.iter().map(|v| v.num().map(|n| n as u32)).collect()
 }
 fn some<const N: usize>(j: &Json) -> Result<[f32; N], String> {
     floats(j)?.try_into().map_err(|_| format!("a list of {N} numbers was expected"))
@@ -144,8 +156,13 @@ fn old(cells: &HashMap<Cell, u32>, p: Cell, d: usize, grain: f32, wear: &HashMap
 }
 
 /// Cubes written as steps: box, carve, bevel, mirror
-fn carved(l: &[Json], grain: f32) -> Result<HashMap<Cell, u32>, String> {
+fn carved(l: &[Json], grain: f32, room: usize, work: &mut usize) -> Result<HashMap<Cell, u32>, String> {
     let mut cells: HashMap<Cell, u32> = HashMap::new();
+    let full = || format!("too many cubes: a piece has {MOST} at most");
+    let mut spend = |n: usize| -> Result<(), String> {
+        *work = work.checked_sub(n).ok_or("too much to do: its steps go through too many cubes")?;
+        Ok(())
+    };
     for s in l {
         let s = s.list()?;
         let what = s.first().ok_or("an empty step")?.text()?;
@@ -153,12 +170,23 @@ fn carved(l: &[Json], grain: f32) -> Result<HashMap<Cell, u32>, String> {
             let (a, b): (V3, V3) = (some(s.get(1).ok_or("a corner is missing")?)?, some(s.get(2).ok_or("a corner is missing")?)?);
             let at = |v: f32| (v / grain).round() as i32;
             let out = [std::array::from_fn(|i| at(a[i].min(b[i]))), std::array::from_fn(|i| at(a[i].max(b[i])))];
-            if out.iter().flatten().any(|v| v.abs() > 1000) { Err("a corner is too far: 1000 cubes at most".into()) } else { Ok(out) }
+            if out.iter().flatten().all(|v| (-1000..=1000).contains(v)) { Ok(out) } else { Err("a corner is too far: 1000 cubes at most".into()) }
         };
         match what {
             "box" | "carve" => {
                 let [a, b] = span()?;
                 let c = if what == "box" { Some(colour(s.get(3).ok_or("box needs a colour")?)?) } else { None };
+                // asked before going through it: a box of a few letters can be billions of cubes
+                let many = (0..3).fold(1usize, |n, i| n.saturating_mul((b[i] - a[i]) as usize));
+                if c.is_some() && many > room {
+                    return Err(full());
+                }
+                if c.is_none() && many > cells.capacity() {
+                    spend(cells.capacity())?; // only what there is
+                    cells.retain(|p, _| !(0..3).all(|i| p[i] >= a[i] && p[i] < b[i]));
+                    continue;
+                }
+                spend(many)?;
                 for x in a[0]..b[0] {
                     for y in a[1]..b[1] {
                         for z in a[2]..b[2] {
@@ -169,21 +197,23 @@ fn carved(l: &[Json], grain: f32) -> Result<HashMap<Cell, u32>, String> {
                         }
                     }
                 }
-                if cells.len() > 4_000_000 {
-                    return Err("too many cubes in one part".into());
-                }
             }
             "bevel" => {
+                spend(cells.capacity())?;
                 let [a, b] = span()?;
                 let way = if s.get(3).is_some_and(|v| v.num().is_ok_and(|v| v < 0.0)) { 3 } else { 2 };
                 let out: Vec<Cell> = cells.keys().filter(|p| (0..3).all(|i| p[i] >= a[i] && p[i] < b[i]) && !cells.contains_key(&beside(**p, way)) && [0, 1, 4, 5].iter().any(|d| !cells.contains_key(&beside(**p, *d)))).copied().collect();
                 out.iter().for_each(|p| { cells.remove(p); });
             }
             "mirror" => {
+                spend(cells.capacity())?;
                 let all: Vec<_> = cells.iter().map(|(p, c)| ([-1 - p[0], p[1], p[2]], *c)).collect();
                 all.into_iter().for_each(|(p, c)| { cells.entry(p).or_insert(c); });
             }
             other => return Err(format!("'{other}' is not a step: box, carve, bevel, mirror")),
+        }
+        if cells.len() > room {
+            return Err(full());
         }
     }
     Ok(cells)
@@ -191,9 +221,13 @@ fn carved(l: &[Json], grain: f32) -> Result<HashMap<Cell, u32>, String> {
 
 pub fn read(text: &str) -> Result<Model, String> {
     let d = parse(text)?;
-    let cube = d.given("cube").map_or(Ok(1.0), Json::num)? as f32;
+    let cube = d.given("cube").map_or(Ok(1.0), finite).map_err(|e| format!("cube: {e}"))?;
+    if cube.abs() > 1e4 {
+        return Err("cube is the metres of a cube: it is too large".into());
+    }
     let mut m = Model { name: d.given("name").map_or(Ok("piece"), Json::text)?.to_string(), bones: vec![], parts: vec![], faces: vec![], clips: vec![], follow: vec![], bend: HashMap::new() };
     let mut joints: Vec<V3> = vec![];
+    let mut stood: Vec<Option<Quat>> = vec![];
     let who = |m: &Model, j: Option<&Json>| -> Result<Option<usize>, String> {
         let Some(j) = j else { return Ok(None) };
         let s = j.text()?;
@@ -224,6 +258,7 @@ pub fn read(text: &str) -> Result<Model, String> {
                 (b.given("at").map_or(Ok([0.0; 3]), some)?, [0.0; 3])
             };
             joints.push(joint);
+            stood.push(b.given("stood").map(some).transpose()?);
             m.bones.push(Bone { name, parent: up, at, turn: q_unit(turn), stood: Place::NONE.turn });
         }
     }
@@ -232,13 +267,13 @@ pub fn read(text: &str) -> Result<Model, String> {
             let [a, b] = v.list()? else { return Err("follow: {bone: [other bone, how much]}".into()) };
             let (k, a) = (who(&m, Some(&Json::Str(k.clone())))?, who(&m, Some(a))?);
             if let (Some(k), Some(a)) = (k, a) {
-                m.follow.push((k, a, b.num()? as f32));
+                m.follow.push((k, a, finite(b)?));
             }
         }
     }
     if let Some(Json::Map(l)) = d.get("bend") {
         for (k, v) in l {
-            m.bend.insert(k.clone(), v.num()? as f32);
+            m.bend.insert(k.clone(), finite(v)?);
         }
     }
     let mut wear = HashMap::new();
@@ -247,6 +282,7 @@ pub fn read(text: &str) -> Result<Model, String> {
             wear.insert(colour(&Json::Str(k.clone()))?, some(v)?);
         }
     }
+    let (mut room, mut work) = (MOST, WORK);
     for p in rows(&d, "parts")? {
         let name = p.need("name")?.text()?.to_string();
         let wrong = |e: String| format!("part '{name}': {e}");
@@ -255,7 +291,9 @@ pub fn read(text: &str) -> Result<Model, String> {
             if grain != 1.0 && grain != 0.5 {
                 return Err(wrong("grain is 1 or 0.5".into()));
             }
-            let flat = carved(l.list()?, grain).map_err(wrong)?;
+            let flat = carved(l.list()?, grain, room, &mut work).map_err(wrong)?;
+            let both = flat.len() * if p.given("twin").is_some() { 2 } else { 1 };
+            room = room.checked_sub(both).ok_or_else(|| wrong(format!("too many cubes: a piece has {MOST} at most")))?;
             let s = cube * grain;
             let cells: HashMap<Cell, [u32; 6]> = flat.keys().map(|p| (*p, std::array::from_fn(|k| if flat.contains_key(&beside(*p, k)) { flat[p] } else { old(&flat, *p, k, grain, &wear) }))).collect();
             let put = [[s, 0.0, 0.0], [0.0, s, 0.0], [0.0, 0.0, s], [0.0; 3]];
@@ -271,7 +309,7 @@ pub fn read(text: &str) -> Result<Model, String> {
             let mut boxed = vec![];
             for f in l.list()? {
                 let (wide, high) = (f.need("wide")?.num()? as usize, f.need("high")?.num()? as usize);
-                let inks: Vec<u32> = floats(f.need("inks")?)?.iter().map(|v| *v as u32).collect();
+                let inks = inks(f.need("inks")?)?;
                 if inks.is_empty() || inks.len() != wide.saturating_mul(high) {
                     return Err(wrong("a face has not one colour for each of its squares".into()));
                 }
@@ -280,7 +318,15 @@ pub fn read(text: &str) -> Result<Model, String> {
             let bone = who(&m, p.given("bone")).map_err(wrong)?;
             m.parts.push(Part { name, bone, cells: HashMap::new(), put: [[0.0; 3]; 4], boxed });
         } else {
-            let l: Vec<[f32; 9]> = groups(p.need("cells")?).map_err(wrong)?;
+            let c = p.need("cells")?.list().and_then(|l| l.iter().map(Json::num).collect::<Result<Vec<_>, _>>()).map_err(wrong)?;
+            let (l, rest) = c.as_chunks::<9>();
+            if !rest.is_empty() {
+                return Err(wrong("a list in groups of 9 was expected".into()));
+            }
+            if l.iter().any(|c| c[..3].iter().any(|v| v.abs() > f64::from(FAR))) {
+                return Err(wrong(format!("a cell is too far: {FAR} from the middle at most")));
+            }
+            room = room.checked_sub(l.len()).ok_or_else(|| wrong(format!("too many cubes: a piece has {MOST} at most")))?;
             let put: Vec<V3> = groups(p.need("put")?).map_err(wrong)?;
             let bone = who(&m, p.given("bone")).map_err(wrong)?;
             m.parts.push(Part { bone, cells: l.iter().map(|c| ([c[0] as i32, c[1] as i32, c[2] as i32], std::array::from_fn(|i| c[3 + i] as u32))).collect(), put: put.try_into().map_err(|_| wrong("put has twelve numbers".into()))?, name, boxed: vec![] });
@@ -295,7 +341,7 @@ pub fn read(text: &str) -> Result<Model, String> {
                 shapes.push((k.clone(), groups(v)?));
             }
         }
-        let inks: Vec<u32> = floats(f.need("inks")?)?.iter().map(|v| *v as u32).collect();
+        let inks = inks(f.need("inks")?)?;
         if points.len() != inks.len() * 3 || shapes.iter().any(|(_, s)| s.len() != points.len()) {
             return Err("a face has other points in one of its expressions, or not one colour for each triangle".into());
         }
@@ -330,6 +376,8 @@ pub fn read(text: &str) -> Result<Model, String> {
         return Err("the piece has no cubes".into());
     }
     straighten(&mut m);
+    // written by `write`, from a piece whose bones were already straight
+    m.bones.iter_mut().zip(stood).for_each(|(b, s)| b.stood = s.unwrap_or(b.stood));
     Ok(m)
 }
 
@@ -362,8 +410,15 @@ impl Model {
         let list = |l: &[f32]| format!("[{}]", l.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(","));
         let bone = |b: Option<usize>| quote(b.map_or("", |b| &self.bones[b].name));
         let whole = |l: &[u32]| format!("[{}]", l.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
-        let bones: Vec<String> = self.bones.iter().map(|b| format!("{{\"name\":{},\"parent\":{},\"at\":{}}}", quote(&b.name), bone(b.parent), list(&b.at))).collect();
+        let bones: Vec<String> = self.bones.iter().map(|b| {
+            let stood = if b.stood == Place::NONE.turn { String::new() } else { format!(",\"stood\":{}", list(&b.stood)) };
+            format!("{{\"name\":{},\"parent\":{},\"at\":{}{stood}}}", quote(&b.name), bone(b.parent), list(&b.at))
+        }).collect();
         let parts: Vec<String> = self.parts.iter().map(|p| {
+            if !p.boxed.is_empty() {
+                let faces: Vec<String> = p.boxed.iter().map(|f| format!("{{\"at\":{},\"n\":{},\"wide\":{},\"high\":{},\"inks\":{}}}", list(f.at.as_flattened()), list(&f.n), f.wide, f.high, whole(&f.inks))).collect();
+                return format!("{{\"name\":{},\"bone\":{},\"boxed\":[{}]}}", quote(&p.name), bone(p.bone), faces.join(","));
+            }
             let mut l: Vec<_> = p.cells.iter().collect();
             l.sort();
             let cells: Vec<String> = l.iter().flat_map(|(c, k)| c.iter().map(i32::to_string).chain(k.iter().map(u32::to_string))).collect();
@@ -378,7 +433,17 @@ impl Model {
             let moves = c.moves.iter().map(|(b, t, p)| format!("{{\"bone\":{},\"times\":{},\"places\":{}}}", bone(Some(*b)), list(t), list(p.as_flattened())));
             format!("{{\"name\":{},\"tracks\":[{}]}}", quote(&c.name), turns.chain(moves).collect::<Vec<_>>().join(","))
         }).collect();
-        format!("{{\"name\":{},\"bones\":[{}],\"parts\":[{}],\"faces\":[{}],\"clips\":[{}]}}", quote(&self.name), bones.join(","), parts.join(","), faces.join(","), clips.join(","))
+        let mut more = String::new();
+        if !self.follow.is_empty() {
+            let l: Vec<String> = self.follow.iter().map(|f| format!("{}:[{},{:?}]", bone(Some(f.0)), bone(Some(f.1)), f.2)).collect();
+            more += &format!(",\"follow\":{{{}}}", l.join(","));
+        }
+        if !self.bend.is_empty() {
+            let mut l: Vec<String> = self.bend.iter().map(|(k, v)| format!("{}:{v:?}", quote(k))).collect();
+            l.sort();
+            more += &format!(",\"bend\":{{{}}}", l.join(","));
+        }
+        format!("{{\"name\":{},\"bones\":[{}],\"parts\":[{}],\"faces\":[{}],\"clips\":[{}]{more}}}", quote(&self.name), bones.join(","), parts.join(","), faces.join(","), clips.join(","))
     }
 
     /// At rest, with some joints bent. Each turn is counted from how the bone stands
@@ -413,5 +478,59 @@ impl Model {
             out.push(b.parent.map_or(o, |p| out[p].then(o)));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fails(piece: &str, why: &str) {
+        let e = read(piece).err().unwrap_or_default();
+        assert!(e.contains(why), "'{e}' for {piece}");
+    }
+    fn steps(l: &str) -> String {
+        format!(r##"{{"parts":[{{"name":"big","do":[{l}]}}]}}"##)
+    }
+
+    #[test]
+    fn tiny_files_do_not_take_the_machine() {
+        fails(&steps(r##"["box",[-1e9,0,0],[0,1,1],"#808080"]"##), "part 'big': a corner is too far");
+        fails(&steps(r##"["box",[-1e30,0,0],[0,1,1],"#808080"]"##), "part 'big': a number is not finite, or too large");
+        fails(&steps(r##"["box",[-200,-200,-200],[200,200,200],"#808080"]"##), "part 'big': too many cubes");
+        let part = |n| format!(r##"{{"name":"p{n}","do":[["box",[0,0,0],[158,158,158],"#808080"]]}}"##);
+        fails(&format!(r#"{{"parts":[{},{},{}]}}"#, part(0), part(1), part(2)), "part 'p1': too many cubes");
+        let cells = r#"{"parts":[{"name":"far","put":[1,0,0,0,1,0,0,0,1,0,0,0],"cells":[-2000000000,0,0,1,1,1,1,1,1,2000000000,0,0,1,1,1,1,1,1]}]}"#;
+        fails(cells, "part 'far': a cell is too far");
+        fails(&cells.replace("2000000000", "5000"), "part 'far': a cell is too far");
+        // carving a huge empty place takes no time
+        let carve = r##"["carve",[-1000,-1000,-1000],[1000,1000,1000]]"##;
+        let many = vec![carve; 1000].join(",");
+        let m = read(&steps(&format!(r##"{many},["box",[0,0,0],[2,2,2],"#808080"],{many},["box",[0,0,0],[1,1,1],"#808080"]"##))).unwrap();
+        assert_eq!(m.parts[0].cells.len(), 1);
+    }
+
+    #[test]
+    fn numbers_that_are_not_finite() {
+        let box_ = r##""parts":[{"name":"a","do":[["box",[0,0,0],[1,1,1],"#808080"]]}]"##;
+        for (more, why) in [(r#""cube":1e39"#, "cube: a number is not finite"), (r#""cube":1e38"#, "cube: a number is not finite"), (r#""cube":1e999"#, "cube: a number is not finite"), (r#""cube":20000"#, "it is too large"), (r#""bones":[{"name":"a","joint":[1e39,0,0]}]"#, "a number is not finite"), (r#""bend":{"LowerArm":1e39}"#, "a number is not finite")] {
+            fails(&format!("{{{more},{box_}}}"), why);
+        }
+    }
+
+    #[test]
+    fn write_and_read_again() {
+        let piece = r##"{"cube":0.1,"bones":[{"name":"Hips","joint":[0,1,0],"turn":[0,0,0.6,0.8]},{"name":"LeftLowerArm","parent":"Hips","joint":[1,1,0]},{"name":"LeftPad","parent":"Hips","joint":[1,2,0]}],
+            "follow":{"LeftPad":["LeftLowerArm",0.5]},"bend":{"LowerArm":70,"UpperArm":40},
+            "parts":[{"name":"c","bone":"Hips","do":[["box",[0,0,0],[2,2,2],"#7be8ff!"]]},
+                     {"name":"flat","bone":"LeftPad","boxed":[{"at":[0,0,0,1,0,0,1,1,0,0,1,0],"n":[0,0,1],"wide":2,"high":1,"inks":[33554431,255]}]}]}"##;
+        let m = read(piece).unwrap();
+        let n = read(&m.write()).unwrap();
+        assert_eq!(n.write(), m.write());
+        assert_eq!((n.follow.len(), n.bend.len(), n.parts[1].boxed.len()), (1, 2, 1));
+        assert_eq!((n.follow[0], n.bend["LowerArm"]), (m.follow[0], 70.0));
+        assert_eq!(n.parts[1].boxed[0].inks, [33554431, 255]);
+        assert_eq!(n.parts[0].cells, m.parts[0].cells); // the colour that gives light, to the last bit
+        assert_eq!(n.bones[0].stood, m.bones[0].stood);
     }
 }

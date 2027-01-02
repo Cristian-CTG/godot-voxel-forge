@@ -149,7 +149,7 @@ impl Room {
                     return Err("from 1 to 12 views".into());
                 }
                 let high = j.given("high").map_or(Ok(620.0), Json::num)?.clamp(32.0, 4096.0) as usize;
-                let r = check::check(&self.m, &self.meshes);
+                let r = check::check(&self.m, &self.meshes)?;
                 let moving = clip.is_some();
                 let (rgb, w, h) = self.sheet(&tris, &views, high, if moving || !only.is_empty() { &[] } else { &r.fix });
                 let out = j.need("out")?.text()?;
@@ -180,7 +180,7 @@ impl Room {
                 let (rgb, w, h) = draw::paper(&rows);
                 let out = j.need("out")?.text()?;
                 std::fs::write(out, png::write(&rgb, w, h)).map_err(|e| format!("{out}: {e}"))?;
-                Ok(format!("{{{}, {}}}", self.facts(&tris), check::check(&self.m, &self.meshes).json()))
+                Ok(format!("{{{}, {}}}", self.facts(&tris), check::check(&self.m, &self.meshes)?.json()))
             }
             other => Err(format!("'{other}' is not something to ask: shots, show, film")),
         }
@@ -194,7 +194,7 @@ fn run() -> Result<(), String> {
     match what.as_str() {
         "check" => {
             let r = Room::new(m)?;
-            println!("{{{}}}", check::check(&r.m, &r.meshes).json());
+            println!("{{{}}}", check::check(&r.m, &r.meshes)?.json());
             return Ok(());
         }
         "serve" => {
