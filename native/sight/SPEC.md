@@ -16,6 +16,7 @@ Paths are whole or from the current folder (`res://` is turned into a path by `s
 | `trace` | `reference`, `out` (PNG to write); optional `tall`, `wide` (metres), `figure` (from the left, from 1), `crop` [left, top, right, bottom] from 0 to 1, `limit` (9) |
 | `look` | `out`, `refs`: 1 to 16 of `{path, zone?, name?, marks?, found?, lines?}`; optional `say`, which comes back as `text`. `camera` and `measure` are solved in Python and end here |
 | `figure` | `reference`, `out` (file to write); optional `crop`, `limit`, `figure` |
+| `sheet` | `reference`; optional `rows` (200), `white` (238) |
 
 ## The file of `figure`
 
@@ -27,6 +28,12 @@ Paths are whole or from the current folder (`res://` is turned into a path by `s
 
     head, rest = data.split(b"\n", 1); d = json.loads(head); n = d["w"] * d["h"]
     mask, rgba = rest[:n], rest[n:]
+
+## The answer of `sheet`
+
+`text` is JSON: `{"w", "h", "figures": [{"box": [left, right, top, bottom], "rows": [...]}]}`, figures from left to right, in pixels of the picture as it is (nothing is made small). `right` is not inside; `bottom` is the last line with ink. `rows` has `rows + 1` lists of stretches `[from, to]`, from the top of the figure to its bottom at equal distance.
+
+Ink is a pixel with some channel under `white` and not clear. A figure is a run of columns with ink, and in it the tallest block of lines; what is less than half as tall as the tallest figure is not one. It does not use the reading of `figure.rs`, and `studio.gd` has nothing like it.
 
 ## The same as `studio.gd`
 

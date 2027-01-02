@@ -1,10 +1,11 @@
 //! sight: reads a picture and answers with text and an annotated picture, without Godot. One question in, one JSON line out.
 //!     sight ask.json     or the question on standard input
-//! The questions are the ones studio.py sends to studio.gd (op trace and op look), plus op figure. See SPEC.md.
+//! The questions are the ones studio.py sends to studio.gd (op trace and op look), plus op figure and op sheet. See SPEC.md.
 
 mod figure;
 mod paper;
 mod pic;
+mod sheet;
 #[path = "../../forge/src/png.rs"]
 mod png_out;
 
@@ -208,13 +209,25 @@ fn figure_file(q: &Value) -> Result<Done, String> {
     Ok(Done { text: head.to_string(), image: None })
 }
 
+/// The figures of a sheet as rows of stretches, for studio/sheet.py: JSON in the text. See SPEC.md
+fn sheet_rows(q: &Value) -> Result<Done, String> {
+    let count = q["rows"].as_u64().unwrap_or(200);
+    if !(40..=1000).contains(&count) {
+        return Err("rows goes from 40 to 1000".into());
+    }
+    let white = q["white"].as_u64().unwrap_or(238).clamp(1, 255) as u8;
+    let found = sheet::read(&read(words(q, "reference")?)?, white, count as usize)?;
+    Ok(Done { text: found.to_string(), image: None })
+}
+
 fn answer(text: &str) -> Result<Done, String> {
     let q: Value = serde_json::from_str(text).map_err(|e| format!("The question is not JSON: {e}"))?;
     match q["op"].as_str() {
         Some("trace") => trace(&q),
         Some("look") => look(&q),
         Some("figure") => figure_file(&q),
-        _ => Err("op can be: trace, look, figure".into()),
+        Some("sheet") => sheet_rows(&q),
+        _ => Err("op can be: trace, look, figure, sheet".into()),
     }
 }
 
