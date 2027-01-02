@@ -151,7 +151,8 @@ def section(n, rx, rf, p=2.0, phase=.5):
 
 
 def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, seed=0, closed=False, tri=False):
-    """Joins rings with the same number of points. cols: one, or one for each gap, or a function (gap, side, middle)"""
+    """Joins rings with the same number of points. cols: one, or one for each gap, or a function (gap, side, middle).
+    w: {bone: share}, or one for each ring; one of them can be a function of the place, for a hem that follows two legs"""
     n, v, f, c, ws = len(rings[0]), [], [], [], []
     for i, r in enumerate(rings):
         mid = sum((V(p) for p in r), V()) / n
@@ -160,7 +161,7 @@ def skin(b, rings, cols, w, name="", jit=0.0, ends=(True, True), soft=False, see
             if jit:
                 p = p + (p - mid).normalized() * jit * noise(name, seed, i, k)
             v.append(p)
-            ws.append(w if isinstance(w, dict) else w[i])
+            own = w if isinstance(w, dict) else w[i]; ws.append(own(p) if callable(own) else own)
     for i in range(len(rings) if closed else len(rings) - 1):
         j = (i + 1) % len(rings)
         for k in range(n):
@@ -201,6 +202,33 @@ def across(path, radii, n=6, p=2.0, up=(0, 1, 0), phase=.5):
         r = radii[i] if isinstance(radii[i], (tuple, list)) else (radii[i], radii[i])
         out.append([q + s * a + u * d for a, d in section(n, r[0], r[1], p, phase)])
     return out
+
+
+def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1, 0), soft=False):
+    """An arm, a leg, a tail: one skin over several bones, with its loops where it bends. Three at each joint, shared, and nothing between them that is not needed.
+    bones: BONES. chain: their names, in order. radii: [(share of the whole length, radius or (sideways, along up))]. root: the bone that holds it, which gets half of the first loop.
+    cols: one colour, or [(up to which share, colour)]"""
+    at = [V(bones[c][1]) for c in chain] + [V(bones[chain[-1]][2])]; long = [(y - x).length for x, y in zip(at, at[1:])]; full = sum(long)
+    ends = [sum(long[:i]) / full for i in range(len(at))]; two = lambda r: r if isinstance(r, (tuple, list)) else (r, r)
+    R = sorted((t, *two(r)) for t, r in radii)
+    def wide(t):
+        if t <= R[0][0]: return R[0][1:]
+        for x, y in zip(R, R[1:]):
+            if t <= y[0]: k = (t - x[0]) / ((y[0] - x[0]) or 1); return tuple(u + (v - u) * k for u, v in zip(x[1:], y[1:]))
+        return R[-1][1:]
+    def place(t):
+        i = max(i for i in range(len(long)) if ends[i] <= t + 1e-9 or i == 0); return at[i] + (at[i + 1] - at[i]) * ((t - ends[i]) * full / long[i])
+    rows = {}
+    for i, t in enumerate(ends[1:-1]):
+        d = max(wide(t)) * .75 / full; lo, hi = max(t - d, ends[i] + (t - ends[i]) * .4), min(t + d, t + (ends[i + 2] - t) * .6)
+        for s, k in ((lo, .1), (t, .5), (hi, .9)): rows[s] = {chain[i]: 1 - k, chain[i + 1]: k}
+    edges = [t for t, _ in cols[:-1]] if not isinstance(cols, str) else []
+    for s in [ends[0], ends[-1], *(r[0] for r in R), *edges]:
+        if s in edges or all(abs(s - t) * full > max(wide(s)) * .35 for t in rows) or s in (ends[0], ends[-1]):
+            i = max(i for i in range(len(long)) if ends[i] <= s + 1e-9 or i == 0); rows.setdefault(s, {chain[i]: 1.0})
+    if root: rows[ends[0]] = {root: .5, chain[0]: .5}
+    ts = sorted(rows); col = cols if isinstance(cols, str) else [next(c for k, c in cols if (x + y) / 2 <= k or (k, c) == cols[-1]) for x, y in zip(ts, ts[1:])]
+    skin(b, across([place(t) for t in ts], [wide(t) for t in ts], n, p, up), col, [rows[t] for t in ts], name, soft=soft)
 
 
 def frame(at, out, up=(0, 0, 1)):

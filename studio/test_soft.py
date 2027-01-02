@@ -81,6 +81,37 @@ class Soft(unittest.TestCase):
         self.assertNotIn("clip fixed", fix)
         self.assertRegex(fix, "clip dive: something sinks 15 cm")
 
+    def test_what_goes_wrong_when_it_moves(self):
+        arm = '''from soft.shape import *
+PAINT = {"red": "#c04030", "blue": "#3050c0"}
+FLOOR = False
+BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "Body": ("Root", (0, 0, .1), (0, 0, .5)), "UpperArm.L": ("Body", (.3, 0, .9), (.3, 0, .6)), "LowerArm.L": ("UpperArm.L", (.3, 0, .6), (.3, 0, .3))}
+CLIPS = {"bend": {"seconds": .5, "keys": {0: {"LowerArm.L": (0, 0, 0)}, .5: {"LowerArm.L": (-80, 0, 0)}}}, "hit": {"seconds": .5, "keys": {0: {"UpperArm.L": (0, 0, 0)}, .5: {"UpperArm.L": (0, 40, 0)}}}, "hit2": {"seconds": .5, "keys": {0: {"UpperArm.L": (0, 0, 0)}, .5: {"UpperArm.L": (0, -40, 0)}}}}
+def build():
+    b = Body()
+    skin(b, [level(z, 0, .15, -.15, .15, 12, 2) for z in (.1, .3, .5, .7, .9)], "red", {"Body": 1}, "trunk")
+    ARM
+    return b
+'''
+        one = self.make(arm.replace("ARM", 'limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05), (1, .04)], "blue", "arm")'))
+        hits = [f for f in one["fix"] if "goes through" in f]
+        self.assertEqual(len(hits), 1, one["fix"])      # towards the body it goes in, and away from it it does not
+        self.assertRegex(hits[0], r"clip hit2?: goes through: arm.* into trunk")
+        self.assertFalse([f for f in one["fix"] if "joint" in f], one["fix"])      # limb() gives the loops
+        straw = self.make(arm.replace("ARM", 'skin(b, across([(.3, 0, .9), (.3, 0, .3)], [.05, .04], 10), "blue", [{"UpperArm.L": 1}, {"LowerArm.L": 1}], "arm")'))
+        self.assertRegex("\n".join(straw["fix"]), "joint LowerArm.L bends 80 degrees in bend, and 'arm.*' has 0 loops there. It needs 3")
+        two = self.make(arm.replace("ARM", 'skin(b, across([(.3, 0, .9), (.3, 0, .6)], [.05, .05], 10), "blue", {"UpperArm.L": 1}, "upper"); skin(b, across([(.3, 0, .6), (.3, 0, .3)], [.05, .04], 10), "blue", {"LowerArm.L": 1}, "lower")'))
+        self.assertRegex("\n".join(two["fix"]), "'lower.*' and 'upper.*' touch when still and come apart")
+
+    def test_only_what_is_not_seen_is_left_out(self):
+        inner = CONE.replace("    return b", "    skin(b, [level(z, 0, r, -r, r, 12, 2) for z, r in ((.3, .05), (.5, .05))], 'blue', {'Body': 1}, 'inside')\n    return b").replace("ends=(False, False)", "ends=(True, True)")
+        still = self.make(inner, still=True)
+        self.assertEqual(still["unseen"], 0)      # without clips nobody knows what will be seen later
+        s = self.make(inner + 'CLIPS = {"a": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}}}}\n', style="lowpoly")
+        self.assertEqual(s["unseen"], 44)
+        whole = self.make(inner, style="lowpoly", fine=0)
+        self.assertEqual((whole["was"], whole["joined"], sum(whole["triangles"].values())), (136, 0, 136))
+
     def test_the_example_in_both_styles(self):
         server = Server(str(self.dir))
         for style in soft.STYLES:

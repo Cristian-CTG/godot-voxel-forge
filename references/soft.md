@@ -20,7 +20,7 @@ Start from [examples/gnome.py](../examples/gnome.py): it has everything below.
 1. Read the sheet: cut each view with a grid in metres and write down the widths at each height. `trace` gives proportions and colours. Measure the colours: by eye they come out too bright.
 2. Body without arms, then one arm and one leg, then the other side with `mirror`. `still: true` while there are no clips.
 3. Head, and `look: "head"` **before showing it to anyone**. Right from four sides can be broken between them. If it looks sunken from above, it lacks cheekbones.
-4. Paint, then expressions (`look: "looks"`), then clips (`look: "clips"`).
+4. Paint, then expressions (`look: "looks"`), then clips (`look: "clips"`), and `look: "faults"` if it says that something goes through.
 5. `save`, and then `show`, `critique` and `view` on the `.glb`.
 
 ## Shapes: `from soft.shape import *`
@@ -32,12 +32,13 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `skin(b, rings, colour, bones, "name")` | Joins rings with the same number of points. Almost everything is this |
 | `level(z, x, half_width, back, front, n, p)` | A horizontal ring. p 2 is an oval, 4 almost a box |
 | `across(path, radii, n)` | Rings across a path: arms, horns, handles |
+| `limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05), (1, .04)], colour, "arm", root="Chest")` | An arm, leg or tail as one skin, with its loops and shares already at each joint. Start limbs with this |
 | `plate(b, frame(at, looks_towards), shape, low, high, ...)`, `cushion`, `strap` | Buckles, pockets, belts that lie on something |
 | `lay(b, tree, *disc(...), ...)`, `ribbon(top, low)` | Eyes, brows and mouth, laid on the face as they are seen from the front |
 | `at = b.mark()` ... `b.mirror(*at)` | What was made since then, on the other side |
 | `curve(rows)` | The same rings, with smooth steps between them |
 
-`bones` is `{"Chest": 1}` for the whole part, or a list with one for each ring: `{"Chest": .5, "Neck": .5}` where it bends. At most 4 for each ring.
+`bones` is `{"Chest": 1}` for the whole part, or a list with one for each ring: `{"Chest": .5, "Neck": .5}` where it bends. At most 4 for each ring. One of the list can be a function of the place: `hem()` in the example makes the skirt of a coat follow each thigh.
 
 ## What the file says
 
@@ -71,7 +72,38 @@ HANG = {"Lantern": (1.5, .18, 40, 0)}      # swings in a second, damping, most d
 
 ## What it measures
 
-Height over the ground, triangles against `TRIS`, feet that sink, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good, if an arm goes through the body or if it resembles the sheet: that is `critique`, and your eyes.
+Height over the ground, triangles against `TRIS`, feet that sink, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good or if it resembles the sheet: that is `critique`, and your eyes.
+
+In every clip, every second frame, it also measures:
+
+| It says | What to do |
+|---|---|
+| `goes through: hand 7 cm into beard at 0.27 s` | If it gives `"open"`, put it in the clip: it was tried, and the arms come out. If not, change the pose. If it is a leg and a boot, they are one skin: see below |
+| `leg 3 cm out of coat` | What covers it does not follow: share the hem with the thigh |
+| `has 1 loop there. It needs 3` | Rings at the joint and at each side, or `limb()` |
+| `no point is shared by both bones` | The ring on the joint, half and half |
+| `touch when still and come apart` | One skin, or one goes further into the other |
+| `gets thin when it bends` | The usual skinning of every engine loses width past some 120 degrees. Bend less |
+
+It ignores what was already inside when modelled, what sinks up to 1 cm (for 1.3 m of height), cloth over its own joint and parts marked as soft. A fist through the beard between two measured frames can escape.
+
+## What is one skin, and what is apart
+
+| | |
+|---|---|
+| **One skin** | What bends together: sleeve from shoulder to cuff, trousers and boot, neck and torso. The change of colour is a ring, not another tube. Two tubes, one inside of the other, always cross at the knee |
+| **Apart, and well inside of the other** | What does not bend: head, hand, buckle, lantern, sole. One bone for the whole part |
+| **Apart, in another mesh** | What is taken off (`TAKE_OFF`), and the face, which has expressions |
+
+Loops: three where it bends more than 50 degrees, two if less, and none between joints unless the outline changes there. Share .1, .5, .9.
+
+## Fewer triangles
+
+Spend them where the outline or a joint needs them. What is left over goes away by itself: faces that nobody can see **in any of its clips**, and points that do not change the shape. The line of ink gets its own lighter copy. Joints and expressions are not touched.
+
+- `fine` is how much the shape may change, in millimetres. The gnome in low poly: 3410 as written, 3085 without noticing it, 2623 with `fine: 10`, which still looks the same at 500 pixels.
+- Faces are left out for the clips that the piece has. If the game adds clips from elsewhere, use `fine: 0` or put those clips in the piece. With `still` none are left out.
+- What really lowers it is writing less: fewer points in each ring (16 in the torso, 10 in an arm, 6 in a thumb), one skin in place of two, and no ring that lies on the line between its neighbours.
 
 ## In the game
 

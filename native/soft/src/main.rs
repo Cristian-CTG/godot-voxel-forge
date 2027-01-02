@@ -12,7 +12,9 @@ mod photo;
 mod piece;
 #[path = "../../forge/src/png.rs"]
 mod png;
+mod joints;
 mod space;
+mod spare;
 mod wrap;
 
 use gltf::{Library, Picture};
@@ -22,10 +24,11 @@ use motion::{Clip, Rig, FPS};
 use photo::{bent, posed, Film, Shot, Tri};
 use piece::*;
 use space::*;
+use std::collections::HashSet;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still]";
+const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
 const WARM: V3 = [0.50, 0.50, 0.60]; // drawing: what is left of the colour in the shade
 const TONES: [f32; 4] = [1.0, 0.955, 1.04, 0.91]; // low poly: the same paint, with the small differences of its faces
 
@@ -134,7 +137,8 @@ fn measure(rig: &Rig, bare: &[Bare], clips: &[Clip], floor: bool) -> Vec<String>
 }
 
 type Seen = (Vec<Vec<Tri>>, Vec<Shot>, [usize; 2], usize);
-fn looks(what: &str, clip: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
+#[allow(clippy::too_many_arguments)]
+fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
     let [lo, hi] = ends;
     let (mid, high) = (mul(add(lo, hi), 0.5), hi[2] - lo[2]);
     let span = high.max((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.15) * 1.08;
@@ -162,8 +166,17 @@ fn looks(what: &str, clip: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[C
         let shots = made.iter().enumerate().map(|(set, (at, _))| Shot { set, turn: 50.0, up: 8.0, mid: [at[0], at[1], mid[2]], tall: span * 1.2 }).collect();
         return Ok((made.into_iter().map(|m| m.1).collect(), shots, [230, 290], 8));
     }
+    if what == "faults" {
+        let worst = &near[..near.len().min(12)];
+        if worst.is_empty() {
+            return Err("nothing goes through anything in its clips".into());
+        }
+        let sets = share(worst.len(), |i| posed(solids, rig, Some(&rig.pose(&clips[worst[i].clip].frames[worst[i].frame])), "", false));
+        let shots = worst.iter().enumerate().map(|(set, t)| { let d = sub(t.at, mid); Shot { set, turn: d[0].atan2(-d[1]).to_degrees(), up: 12.0, mid: t.at, tall: high * 0.42 } }).collect();
+        return Ok((sets, shots, [360, 360], 4));
+    }
     if what != "sheet" {
-        return Err("look can be sheet, head, looks or clips".into());
+        return Err("look can be sheet, head, looks, clips or faults".into());
     }
     Ok((vec![still("", false)], [(0.0, 0.0), (90.0, 0.0), (180.0, 0.0), (35.0, 15.0)].map(|(turn, up)| Shot { set: 0, turn, up, mid, tall: span }).into(), [480, 560], 4))
 }
@@ -198,17 +211,84 @@ fn run() -> Result<String, String> {
         let [n, v] = k.list()? else { return Err("an expression has two things".into()) };
         shapes.push((n.text()?.into(), points(v)?));
     }
-    for b in &mut bodies {
-        if b.name == "face" && shapes.iter().any(|s| s.1.len() != b.v.len()) {
-            return Err("an expression has other points than the face".into());
+    let (mut clips, mut lack, mut opened): (Vec<Clip>, Vec<String>, Vec<f32>) = (vec![], vec![], vec![]);
+    let lib = g.text("--library").filter(|_| !g.has("--still")).map(|p| Library::read(&file(p)?)).transpose()?;
+    let mut soles = vec![vec![]; rig.bones.len()];
+    for (p, w) in bare.iter().flat_map(|b| b.v.iter().zip(&b.w)) {
+        if let Some((b, _)) = w.first().filter(|w| ["Foot", "FF", "FFB"].contains(&rig.bones[w.0].name.split('.').next().unwrap_or(""))) {
+            soles[*b].push(*p);
         }
+    }
+    let hang = j.need("hang")?.list()?.iter().map(many::<5>).collect::<Result<Vec<_>, _>>()?;
+    for c in if g.has("--still") { &[] } else { j.need("clips")?.list()? } {
+        let n = c.need("name")?.text()?;
+        let wanted = |k: &str| c.get(k).map(num).transpose();
+        let mut frames = match c.get("from") {
+            Some(from) => {
+                let Some(lib) = &lib else { lack.push(n.into()); continue };
+                rig.retarget(lib, from.text()?).map_err(|e| format!("clip {n}: {e}"))?
+            }
+            None => rig.animate(c, &clips)?,
+        };
+        rig.posture(&mut frames, wanted("back")?, wanted("face")?);
+        if let Some(o) = wanted("open")? {
+            rig.turn(&mut frames, "UpperArm.L", [0.0, -o, 0.0]);
+            rig.turn(&mut frames, "UpperArm.R", [0.0, o, 0.0]);
+        }
+        if c.get("plant").is_some_and(yes) {
+            rig.plant(&mut frames, &soles);
+        }
+        opened.push(wanted("open")?.unwrap_or(0.0));
+        clips.push(Clip { name: n.into(), round: yes(c.need("loop")?), faced: yes(c.need("faced")?), frames });
+    }
+    for c in &mut clips {
+        for h in &hang {
+            rig.hang(&mut c.frames, *h, c.round);
+        }
+    }
+    let t1 = t0.elapsed();
+    // what an expression moves stays as it is
+    let face = bodies.iter().position(|b| b.name == "face");
+    if face.is_some_and(|f| shapes.iter().any(|s| s.1.len() != bodies[f].v.len())) {
+        return Err("an expression has other points than the face".into());
+    }
+    let moving: HashSet<usize> = face.map_or(HashSet::new(), |f| (0..bodies[f].v.len()).filter(|i| shapes.iter().any(|s| len(sub(s.1[*i], bodies[f].v[*i])) > 1e-6)).collect());
+    let whole_tris = |l: &[Body]| l.iter().flat_map(|b| &b.f).map(|f| f.q.len() - 2).sum::<usize>();
+    let was = whole_tris(&bodies);
+    let (faults, near) = if clips.is_empty() { (vec![], vec![]) } else {
+        let p = joints::Parts::new(&rig, &bodies, hang.iter().map(|h| h[0] as usize).collect());
+        let l = p.through(&clips);
+        let mut t = p.tell(&clips, &l, &hang, &opened);
+        t.extend(p.bends(&clips));
+        (t, l)
+    };
+    let t2 = t0.elapsed();
+    let tall = bare.iter().flat_map(|b| &b.v).map(|p| p[2]).fold(f32::MIN, f32::max) - bare.iter().flat_map(|b| &b.v).map(|p| p[2]).fold(f32::MAX, f32::min);
+    let fine = g.text("--fine").map_or(Ok(tall * 2.0), |v| v.parse().map_err(|_| "fine is a number of millimetres"))? / 1000.0;
+    // without clips nobody knows what will be seen later
+    let unseen = if fine > 0.0 && (rig.bones.is_empty() || !clips.is_empty()) { spare::hidden(&mut bodies, &rig, &clips, &moving) } else { 0 };
+    let mut joined = 0;
+    for b in &mut bodies {
         if !toon {
             b.facets();
             striped(b, &stripes);
+            b.clean();
+            joined += if fine > 0.0 { spare::fewer(b, &|_| fine, &moving) } else { 0 };
             continue;
         }
+        b.clean();
         let was: Vec<Vec<V3>> = if b.name == "face" { shapes.iter().map(|s| b.normals(&s.1)).collect() } else { vec![] };
-        let from = b.ink(paints.ink);
+        let from = if fine > 0.0 {
+            joined += spare::fewer(b, &|_| fine, &moving);
+            // the line only shows its edge: it can have less, while it stays out of the body
+            let (kept, line) = (b.f.clone(), b.line.clone());
+            spare::fewer(b, &|p| p.map_or(0.0, |p| line[p] * 0.6), &moving);
+            let lean = std::mem::replace(&mut b.f, kept);
+            b.ink(paints.ink, &lean)
+        } else {
+            let all = b.f.clone();
+            b.ink(paints.ink, &all)
+        };
         for ((_, v), ns) in shapes.iter_mut().zip(&was) {
             for &(p, d) in &from {
                 v.push(add(v[p], mul(ns[p], d)));
@@ -237,44 +317,9 @@ fn run() -> Result<String, String> {
         }
         solid(b, &n, &uv[i], &shade[i], if b.name == "face" { &shapes } else { &[] })
     }).collect();
-    let t1 = t0.elapsed();
 
-    let (mut clips, mut lack): (Vec<Clip>, Vec<String>) = (vec![], vec![]);
-    let lib = g.text("--library").filter(|_| !g.has("--still")).map(|p| Library::read(&file(p)?)).transpose()?;
-    let mut soles = vec![vec![]; rig.bones.len()];
-    for (p, w) in bare.iter().flat_map(|b| b.v.iter().zip(&b.w)) {
-        if let Some((b, _)) = w.first().filter(|w| ["Foot", "FF", "FFB"].contains(&rig.bones[w.0].name.split('.').next().unwrap_or(""))) {
-            soles[*b].push(*p);
-        }
-    }
-    let hang = j.need("hang")?.list()?.iter().map(many::<5>).collect::<Result<Vec<_>, _>>()?;
-    for c in if g.has("--still") { &[] } else { j.need("clips")?.list()? } {
-        let n = c.need("name")?.text()?;
-        let wanted = |k: &str| c.get(k).map(num).transpose();
-        let mut frames = match c.get("from") {
-            Some(from) => {
-                let Some(lib) = &lib else { lack.push(n.into()); continue };
-                rig.retarget(lib, from.text()?).map_err(|e| format!("clip {n}: {e}"))?
-            }
-            None => rig.animate(c, &clips)?,
-        };
-        rig.posture(&mut frames, wanted("back")?, wanted("face")?);
-        if let Some(o) = wanted("open")? {
-            rig.turn(&mut frames, "UpperArm.L", [0.0, -o, 0.0]);
-            rig.turn(&mut frames, "UpperArm.R", [0.0, o, 0.0]);
-        }
-        if c.get("plant").is_some_and(yes) {
-            rig.plant(&mut frames, &soles);
-        }
-        clips.push(Clip { name: n.into(), round: yes(c.need("loop")?), faced: yes(c.need("faced")?), frames });
-    }
-    for c in &mut clips {
-        for h in &hang {
-            rig.hang(&mut c.frames, *h, c.round);
-        }
-    }
-    let t2 = t0.elapsed();
     let mut fix = measure(&rig, &bare, &clips, yes(j.need("floor")?));
+    fix.extend(faults);
     let tris: usize = solids.iter().map(|o| o.tris.len()).sum();
     let limit = whole(j.need("tris")?)?;
     if limit > 0 && tris > limit {
@@ -289,7 +334,7 @@ fn run() -> Result<String, String> {
     let (lo, hi) = bare.iter().flat_map(|b| &b.v).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|i| l[i].min(p[i])), std::array::from_fn(|i| h[i].max(p[i]))));
     if let Some(p) = g.text("--picture") {
         let clip = g.text("--clip");
-        let (sets, shots, side, across) = looks(if clip.is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, clip, &solids, &rig, &clips, [lo, hi], head)?;
+        let (sets, shots, side, across) = looks(if clip.is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, &near, clip, &solids, &rig, &clips, [lo, hi], head)?;
         let s = photo::sheet(&Film::new(tone).photos(&sets, &pictures, &shots, side), side, across);
         save(p, &png::write(&s.rgb, s.side[0], s.side[1]))?;
     }
@@ -305,7 +350,7 @@ fn run() -> Result<String, String> {
     let notes = if cut > 0 { quote(&format!("{cut} points followed more than 4 bones: only the 4 strongest stay")) } else { String::new() };
     let list = |l: Vec<String>| l.join(", ");
     let d = sub(hi, lo);
-    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"ms\": {{\"shape and paint\": {}, \"clips\": {}, \"measures and file\": {}, \"photos\": {}}}}}",
+    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"was\": {was}, \"unseen\": {unseen}, \"joined\": {joined}, \"ms\": {{\"clips\": {}, \"joints\": {}, \"shape, paint and file\": {}, \"photos\": {}}}}}",
         quote(style), d[0], d[1], d[2], list(solids.iter().map(|o| format!("{}: {}", quote(&o.name), o.tris.len())).collect()), list(parts.iter().map(|p| format!("[{}, {}]", quote(p.0), p.1)).collect()), rig.bones.len(),
         list(clips.iter().map(|c| format!("{}: {:.3}", quote(&c.name), c.long())).collect()), list(lack.iter().map(|l| quote(l)).collect()), list(shapes.iter().map(|s| quote(&s.0)).collect()), pictures[0].side, list(fix.iter().map(|f| quote(f)).collect()),
         t1.as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis(), (t0.elapsed() - t3).as_millis()))

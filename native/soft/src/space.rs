@@ -60,6 +60,16 @@ pub fn share<R: Send>(many: usize, work: impl Fn(usize) -> R + Sync) -> Vec<R> {
     all.into_iter().flat_map(|a| a.1).collect()
 }
 
+/// If a line that begins in o touches a triangle
+pub fn crosses(t: &[V3; 3], o: V3, d: V3) -> bool {
+    let (g, h, s) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(o, t[0]));
+    let q = cross(d, h);
+    let k = dot(g, q);
+    let c = cross(s, g);
+    let (u, v) = (dot(s, q) / k, dot(d, c) / k);
+    k.abs() > 1e-14 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && dot(h, c) / k > 0.0
+}
+
 struct Node {
     lo: V3,
     hi: V3,
@@ -105,9 +115,44 @@ impl Tree {
     }
     /// How far the first triangle is, up to far
     pub fn ray(&self, o: V3, d: V3, far: f32) -> Option<f32> {
+        self.hit(o, d, far).map(|h| h.0)
+    }
+    /// Something that is that way, the first one found: its number
+    pub fn blocker(&self, o: V3, d: V3) -> Option<usize> {
+        let back = d.map(|v| 1.0 / v);
+        let (mut todo, mut n) = ([0u32; 64], usize::from(!self.nodes.is_empty()));
+        while n > 0 {
+            n -= 1;
+            let i = todo[n] as usize;
+            let b = &self.nodes[i];
+            let (mut a, mut z) = (0.0f32, f32::MAX);
+            for k in 0..3 {
+                let (p, q) = ((b.lo[k] - o[k]) * back[k], (b.hi[k] - o[k]) * back[k]);
+                a = a.max(p.min(q));
+                z = z.min(p.max(q));
+            }
+            if a > z {
+                continue;
+            }
+            if b.many == 0 {
+                todo[n] = b.first;
+                todo[n + 1] = i as u32 + 1;
+                n += 2;
+            } else if let Some(t) = self.tris[b.first as usize..][..b.many as usize].iter().find(|t| crosses(&t.0, o, d)) {
+                return Some(t.1 as usize);
+            }
+        }
+        None
+    }
+    /// Inside of a shape the first thing in every direction is the back of a face. It works with open shapes too, by votes
+    pub fn holds(&self, p: V3) -> bool {
+        [[0.31, 0.87, 0.38], [-0.72, 0.21, 0.66], [0.5, -0.6, 0.62], [-0.2, -0.5, -0.84], [0.9, 0.1, -0.42]].into_iter().filter(|d| self.hit(p, *d, 1e6).is_some_and(|h| h.1)).count() > 3
+    }
+    /// How far the first triangle is, and if its back is what is seen
+    fn hit(&self, o: V3, d: V3, far: f32) -> Option<(f32, bool)> {
         let back = d.map(|v| 1.0 / v);
         let (mut best, mut todo, mut n) = (far, [0u32; 64], usize::from(!self.nodes.is_empty()));
-        let mut hit = false;
+        let mut hit = None;
         while n > 0 {
             n -= 1;
             let i = todo[n] as usize;
@@ -138,11 +183,11 @@ impl Tree {
                 let (u, v, f) = (dot(s, q) / k, dot(d, c) / k, dot(h, c) / k);
                 if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && f > 0.0 && f < best {
                     best = f;
-                    hit = true;
+                    hit = Some(k < 0.0);
                 }
             }
         }
-        hit.then_some(best)
+        hit.map(|h| (best, h))
     }
     /// Distance to the nearest triangle that is wanted, or reach
     pub fn near(&self, p: V3, reach: f32, want: impl Fn(u32) -> bool) -> f32 {
@@ -204,6 +249,7 @@ mod tests {
         for _ in 0..200 {
             let (p, d) = ([r(), r(), r()], unit([r() - 0.5, r() - 0.5, r() - 0.5]));
             assert_eq!(whole.ray(p, d, 2.0), alone.iter().filter_map(|t| t.ray(p, d, 2.0)).reduce(f32::min));
+            assert_eq!(whole.blocker(p, d).is_some(), whole.ray(p, d, 1e6).is_some());
             assert_eq!(whole.near(p, 1.0, |w| w % 2 == 0), alone.iter().map(|t| t.near(p, 1.0, |w| w % 2 == 0)).fold(1.0, f32::min));
         }
     }

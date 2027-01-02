@@ -763,9 +763,10 @@
       "sheet",
       "head",
       "looks",
-      "clips"
+      "clips",
+      "faults"
      ],
-     "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each"
+     "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each. faults: a close photo of each place where a part goes through another in a clip, the worst first"
     },
     "clip": {
      "type": "string",
@@ -778,6 +779,11 @@
     "size": {
      "type": "integer",
      "description": "Pixels of the drawing: 512, 1024, 2048 or 4096"
+    },
+    "fine": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Millimetres that the shape may change to save triangles; joints and expressions are not touched. Without it, 2 for each metre of height, which is not seen. Raise it for what is seen small or from far, and look. 0: as it was written"
     },
     "library": {
      "type": "string",

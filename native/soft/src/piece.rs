@@ -139,10 +139,11 @@ impl Body {
         out.into_iter().map(|n| if len(n) > 1e-12 { unit(n) } else { [0.0, 0.0, 1.0] }).collect()
     }
     /// The line of the drawing: the same shape, a little larger and inside out. Only its far side is seen, so it draws the edge.
+    /// lean: the faces that it copies; it can have less than the body, because only its edge is seen.
     /// Returns, for each new point, the one it comes from and how far it is
-    pub fn ink(&mut self, colour: usize) -> Vec<(usize, f32)> {
+    pub fn ink(&mut self, colour: usize, lean: &[Face]) -> Vec<(usize, f32)> {
         let (ns, mut new, mut from, mut shell) = (self.normals(&self.v), HashMap::new(), vec![], vec![]);
-        for f in &self.f {
+        for f in lean {
             let d = f.part.map_or(0.0, |p| self.line[p]);
             if d <= 0.0 {
                 continue;

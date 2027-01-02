@@ -57,8 +57,11 @@ def beard(b):
 
 def build():
     b = Body()
-    R = [(.235, .10, -.09, .09, "Body"), (.252, .165, -.14, .150, "Body"), (.282, .168, -.143, .155, "Body"), (.31, .170, -.145, .160, "Body"), (.375, .165, -.138, .158, "Body"), (.44, .158, -.128, .148, "Chest"), (.51, .145, -.112, .128, "Chest"), (.565, .115, -.09, .10, "Chest"), (.60, .07, -.06, .065, "Chest")]
-    skin(b, [level(z, 0, hx, k, f, 16, 2.3) for z, hx, k, f, _ in R], "coat", [only(r[4]) for r in R], "coat", jit=.002)
+    def hem(k):      # the skirt of the coat goes with the thigh of its side, more the lower it is
+        def own(p): s = k * min(1, abs(p[0]) / .07); return {"Body": 1 - s, "UpperLeg.L" if p[0] > 0 else "UpperLeg.R": s}
+        return own
+    R = [(.235, .10, -.09, .09, hem(.8)), (.252, .165, -.14, .150, hem(.8)), (.282, .168, -.143, .155, hem(.5)), (.31, .170, -.145, .160, "Body"), (.38, .165, -.138, .158, mix("Body", "Chest", .5)), (.44, .158, -.128, .148, "Chest"), (.51, .145, -.112, .128, "Chest"), (.565, .115, -.09, .10, "Chest"), (.60, .07, -.06, .065, "Chest")]
+    skin(b, [level(z, 0, hx, k, f, 16, 2.3) for z, hx, k, f, _ in R], "coat", [only(r[4]) if isinstance(r[4], str) else r[4] for r in R], "coat", jit=.002)
     skin(b, [level(z, 0, .168 + e, -.140 - e, .160 + e, 16, 2.3) for z, e in ((.345, 0), (.345, .012), (.388, .010), (.388, -.004))], "belt", only("Body"), "belt", ends=(False, False))
     plate(b, frame((0, .170, .367), (0, 1, 0)), box(.066, .056, .008), -.006, .012, "metal", only("Body"), "buckle", .003)
     skin(b, across([(0, .182, .777), (0, .212, .772), (0, .236, .765), (0, .248, .760)], [(.026, .022), (.037, .031), (.030, .026), (.010, .009)], 10, 2), "nose", only("Head"), "nose")
@@ -68,15 +71,16 @@ def build():
         skin(b, across([(.004 * s, .205, .742), (.045 * s, .212, .744), (.090 * s, .196, .728), (.128 * s, .165, .738)], [(.011, .014), (.020, .022), (.016, .018), (.003, .004)], 8, 2), "beard", only("Head"), "moustache")
     at = b.mark()
     skin(b, across([(.185, .030, .790), (.212, .022, .795), (.232, .012, .798)], [(.030, .036), (.032, .040), (.012, .020)], 8, 2, up=(0, 0, 1)), "skin", only("Head"), "ear")
-    skin(b, across([(.095, 0, .552), (.135, 0, .548), (.180, -.006, .485), (.215, -.010, .430), (.236, .010, .375), (.250, .025, .335)], [.050, .056, .050, .047, .046, .052], 10, 2.1), "coat", [mix("Chest", "Shoulder.L", .5), mix("Shoulder.L", "UpperArm.L", .6), only("UpperArm.L"), mix("UpperArm.L", "LowerArm.L", .5), only("LowerArm.L"), only("LowerArm.L")], "sleeve")
+    skin(b, across([(.095, 0, .552), (.135, 0, .548), (.160, -.003, .517), (.180, -.006, .485), (.215, -.010, .430), (.236, .010, .375), (.250, .025, .335)], [.050, .056, .053, .050, .047, .046, .052], 10, 2.1), "coat", [mix("Chest", "Shoulder.L", .5), mix("Shoulder.L", "UpperArm.L", .5), mix("Shoulder.L", "UpperArm.L", .9), only("UpperArm.L"), mix("UpperArm.L", "LowerArm.L", .5), only("LowerArm.L"), only("LowerArm.L")], "sleeve")
     skin(b, across([(.246, .021, .350), (.247, .022, .346), (.256, .031, .318), (.257, .032, .314)], [.045, .060, .060, .040], 10, 2.1), "trim", only("LowerArm.L"), "cuff")
     skin(b, across([(.255, .030, .322), (.258, .036, .298), (.262, .043, .266), (.264, .048, .240), (.264, .050, .226)], [(.030, .030), (.036, .040), (.040, .046), (.034, .040), (.014, .018)], 10, 2.2), "glove", only("Wrist.L"), "hand")
     skin(b, across([(.250, .062, .300), (.240, .088, .284), (.236, .098, .262)], [.014, .016, .008], 7, 2), "glove", only("Wrist.L"), "thumb")
-    L = [(.290, .078, .070, -.075, .080, mix("Body", "UpperLeg.L", .5)), (.235, .082, .068, -.068, .078, only("UpperLeg.L")), (.180, .085, .060, -.055, .070, mix("UpperLeg.L", "LowerLeg.L", .5)), (.130, .088, .056, -.062, .052, only("LowerLeg.L"))]
-    skin(b, [level(z, x, h, k, f, 12, 2.2) for z, x, h, k, f, _ in L], "belt", [q[5] for q in L], "leg")
-    S = [(.165, .088, .058, -.070, .052, only("LowerLeg.L")), (.170, .088, .068, -.080, .062, only("LowerLeg.L")), (.135, .089, .066, -.080, .062, only("LowerLeg.L")), (.085, .090, .062, -.082, .068, mix("LowerLeg.L", "Foot.L", .6)), (.030, .092, .060, -.082, .078, only("Foot.L"))]
-    skin(b, [level(z, x, h, k, f, 12, 2.3) for z, x, h, k, f, _ in S], "boot", [q[5] for q in S], "shaft")
-    skin(b, [[(.094 + a + (f - .03) * .10, f, mid + c) for a, c in section(10, hx, hz, 2.4)] for f, hx, mid, hz in ((.02, .058, .052, .040), (.075, .064, .050, .038), (.125, .060, .052, .038), (.155, .042, .058, .034), (.170, .016, .066, .020))], "boot", only("Foot.L"), "toe")
+    # trousers and boot are one skin: two tubes, one inside of the other, cross when the knee bends. Three loops at the knee, three at the ankle
+    knee, ankle = (lambda k: mix("UpperLeg.L", "LowerLeg.L", k)), (lambda k: mix("LowerLeg.L", "Foot.L", k))
+    L = [(.290, .078, .070, -.075, .080, mix("Body", "UpperLeg.L", .5)), (.218, .083, .065, -.064, .075, knee(.1)), (.180, .085, .060, -.058, .068, knee(.5)), (.172, .088, .060, -.066, .058, knee(.6)), (.168, .088, .068, -.080, .064, knee(.65)), (.138, .089, .066, -.080, .062, knee(.95)),
+         (.100, .090, .063, -.081, .065, ankle(.1)), (.070, .091, .061, -.082, .071, ankle(.5)), (.030, .092, .060, -.082, .078, ankle(1))]
+    skin(b, [level(z, x, h, k, f, 12, 2.2) for z, x, h, k, f, _ in L], ["belt"] * 3 + ["boot"] * 5, [q[5] for q in L], "leg")
+    skin(b, [[(.094 + a + (f - .03) * .10, f, mid + c) for a, c in section(10, hx, hz, 2.4)] for f, hx, mid, hz in ((.045, .058, .052, .040), (.075, .064, .050, .038), (.125, .060, .052, .038), (.155, .042, .058, .034), (.170, .016, .066, .020))], "boot", only("Foot.L"), "toe")
     skin(b, [[(.092 + x + (max(f, 0)) * .10, f, z) for x, f in ((-.058 * k, -.082 * k), (.058 * k, -.082 * k), (.064 * k, .03), (.066 * k, .11), (.040 * k, .160 * k), (-.030 * k, .160 * k), (-.060 * k, .11), (-.058 * k, .03))] for z, k in ((0, 1.0), (.004, 1.06), (.024, 1.06), (.026, 1.0))], "sole", only("Foot.L"), "sole")
     b.mirror(*at)
     # the lantern, only on its left
@@ -96,7 +100,7 @@ FRECKLES = [("head", "front", (0, .785), (.07, .010), 24, "#b06a48")]
 GRAIN = {"beard": (1, 1, .16)}
 DIRT = {"boot": 10, "coat": 9, "hat": 6, "glove": 5}
 SHEEN = {"hat": .10, "metal": .25, "boot": .12, "nose": .25, "belt": .08}
-SAME = [{"head", "nose"}, {"beard", "moustache", "hair"}, {"head", "ear"}, {"hand", "thumb"}, {"shaft", "toe"}, {"coat", "sleeve"}]
+SAME = [{"head", "nose"}, {"beard", "moustache", "hair"}, {"head", "ear"}, {"hand", "thumb"}, {"leg", "toe"}, {"coat", "sleeve"}]
 LIT = {"head", "nose", "ear"}
 ROOM = {"head": 1.6, "beard": 1.1, "sole": .5}
 
@@ -108,7 +112,7 @@ def LINE(part):
 
 step = lambda on: dict(on=on, duty=.55, fwd=.085, back=.085, lift=.045, toe=30)
 CLIPS = {"idle": {"seconds": 2.4, "loop": True, "keys": {0: {"Body.loc": (0, 0, 0), "Chest": (0, 0, 0), "Head": (0, 0, 0)}, 1.2: {"Body.loc": (0, 0, -.006), "Chest": (2, 0, 0), "Head": (-2, 2, 3)}}},
-         "walk": {"seconds": .8, "gait": {"Foot.L": step(0), "Foot.R": step(.5)}, "body": {"Body.loc": lambda t: (.012 * math.sin(2 * math.pi * t), 0, -.012 + .010 * math.cos(4 * math.pi * t)), "Body": lambda t: (4, 4 * math.sin(2 * math.pi * t), 8 * math.cos(2 * math.pi * t)),
+         "walk": {"seconds": .8, "open": 8, "gait": {"Foot.L": step(0), "Foot.R": step(.5)}, "body": {"Body.loc": lambda t: (.012 * math.sin(2 * math.pi * t), 0, -.012 + .010 * math.cos(4 * math.pi * t)), "Body": lambda t: (4, 4 * math.sin(2 * math.pi * t), 8 * math.cos(2 * math.pi * t)),
                   "Chest": lambda t: (0, 0, -12 * math.cos(2 * math.pi * t)), "Head": lambda t: (-4, 0, 4 * math.cos(2 * math.pi * t)), "UpperArm.L": lambda t: (28 * math.cos(2 * math.pi * t), 0, 0), "UpperArm.R": lambda t: (-28 * math.cos(2 * math.pi * t), 0, 0)}},
          "wave": {"seconds": 1.6, "loop": True, "base": ("idle", 0), "keys": {0: {"Hand.R.to": (-.34, -.08, .70), "Head": (0, 5, 0), "Chest": (0, 3, 0)}, .4: {"Hand.R.to": (-.41, -.06, .66)}, .8: {"Hand.R.to": (-.34, -.08, .70), "Head": (0, 8, 0)}, 1.2: {"Hand.R.to": (-.41, -.06, .66)}}},
          "jump": {"seconds": 1.1, "keys": {0: {"Body.loc": (0, 0, 0), "Chest": (0, 0, 0)}, .28: {"Body.loc": (0, 0, -.075), "Chest": (16, 0, 0), "Foot.L.loc": (0, 0, 0), "Foot.R.loc": (0, 0, 0)}, .5: {"Body.loc": (0, 0, .16), "Chest": (-6, 0, 0), "Foot.L.loc": (0, 0, .15), "Foot.R.loc": (0, 0, .15), "ease": "out"},
