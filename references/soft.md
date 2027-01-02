@@ -67,6 +67,8 @@ def build():
 
 Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apart={"top", "shorts"})}` and the same names in `TAKE_OFF`. The skin below stays whole. So that it does not come out when it bends, the cloth has the points and the shares of the skin, and the skin needs a loop where the cloth ends: `Person(cuts={"arm": [.25], "leg": [.24]})`, with the same numbers in `m.arms(0, .25)` and `m.legs(0, .24)`. If it still shows, push the cloth out a little more.
 
+`bust` cuts a panel out of the chest and joins a round shape of 12 faces to its edge, so there is a valley between the two. `wear(..., taut=.8)` makes the cloth go straight over that valley and over that of the seat: cloth is stretched, it is not a copy of the body. The loops of `cuts` are straight, for hems. `strands(b, rows, tips, ...)` is hair that goes down together and then ends in one point for each column.
+
 When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.
 
 ## What the file says

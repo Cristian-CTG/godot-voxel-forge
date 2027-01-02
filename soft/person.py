@@ -95,11 +95,14 @@ class Mesh:
         up = lambda ring, l: [V((p.x, p.y, P.crotch + k * T)) for p, k in zip(ring, l)]      # heights over the crotch, from the middle of the front to that of the back
         H = up(P.ring(0, hip, -D * 1.02, D * .74, 2.3), (.008, .020, .036, .038, .016, -.012, -.002)); H[6] = V((0, -D * .74, H[6].z)); H[0] = V((0, D * .60, H[0].z))
         G = up(P.ring(0, hip * 1.01, -D * 1.20, D * .84 + belly * .7, 2.35), (.062, .062, .064, .062, .050, .032, .036)); G[6] = G[6] + V((0, D * .20, 0))
-        R = [(H, body), (G, body), (P.ring(z(.31), hip * .84 + belly * .5, -D * .98, D * .94 + belly, 2.25), body), (P.ring(z(.46), wa + belly * .6, -D * .64, D * 1.02 + belly, 2.15), waist), (P.ring(z(.63), (wa + ch) / 2 + belly * .2, -D * .62, D * 1.10 + belly * .4 + bust * .10, 2.25), chest)]
-        A = P.ring(z(.79), ch, -D * .70, D * 1.04, 2.3); A[1] = A[1] + V((ch * .06, bust, -bust * .30)); A[0] = A[0] + V((0, bust * .35, -bust * .2)); A[2] = A[2] + V((-ch * .02, bust * .40, 0)); A[3] = V((ch * .99, -D * .02, A[3].z + .010 * T)); A[4] = A[4] + V((ch * .04, -D * .12, .004 * T))
-        ar = P.arm * T; S = P.ring(z(.87), sh, -D * .72, D * .80, 2.3); S[0] = S[0] + V((0, bust * .15, 0)); S[1] = S[1] + V((0, bust * .35, 0))
-        S[2], S[3], S[4] = V((sh - ar * .45, ar * .9 + D * .22 + bust * .15, S[2].z - .012 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.60, S[4].z - .014 * T))
+        R = [(H, body), (G, body), (P.ring(z(.31), hip * .84 + belly * .5, -D * .98, D * .94 + belly, 2.25), body), (P.ring(z(.46), wa + belly * .6, -D * .64, D * 1.02 + belly, 2.15), waist), (P.ring(z(.63), (wa + ch) / 2 + belly * .2, -D * .62, D * 1.10 + belly * .4, 2.25), chest)]
+        A = P.ring(z(.79), ch, -D * .70, D * 1.04, 2.3); A[3] = V((ch * .99, -D * .02, A[3].z + .010 * T)); A[4] = A[4] + V((ch * .04, -D * .12, .004 * T))
+        ar = P.arm * T; S = P.ring(z(.87), sh, -D * .72, D * .80, 2.3)
+        S[2], S[3], S[4] = V((sh - ar * .45, ar * .9 + D * .22, S[2].z - .012 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.60, S[4].z - .014 * T))
         U = P.ring(z(.935), sh * .86, -D * .62, D * .44, 2.3); U[2], U[3], U[4] = V((sh * .78, ar * .85 + D * .08, U[2].z + .001 * T)), V((sh * .98, -.006 * T, U[3].z - .006 * T)), V((sh * .78, -ar * 1.25, U[4].z + .001 * T)); U[0] = U[0] + V((0, .002 * T, -.008 * T)); U[1] = U[1] + V((-sh * .04, .002 * T, -.004 * T))
+        if bust > 0:      # the loop under the chest goes up in front, and arches: what is below hangs from it
+            for k, t in ((0, .700), (1, .690), (2, .675), (3, .65)): q = R[4][0][k]; R[4][0][k] = V((q.x, q.y, z(t)))
+            A[0] = V((0, A[0].y, z(.815)))
         N = P.ring(z(1.0), nk * 1.08, -nk * 1.45, nk * 1.15, 2.0, .004 * T)
         R += [(A, chest), (S, chest), (U, chest), (N, neck)]
         own = {5: {"Chest": 0.2, "Shoulder.L": 0.4, "UpperArm.L": 0.4}, 6: {"Shoulder.L": 0.45, "UpperArm.L": 0.55}, 7: {"Chest": 0.6, "Shoulder.L": 0.2, "UpperArm.L": 0.2}}; rows = []
@@ -116,9 +119,19 @@ class Mesh:
         for r in range(len(rows) - 1):
             for k in range(6):
                 if r == 5 and k in (2, 3): continue      # the hole of the arm
+                if bust > 0 and r in (4, 5) and k < 2: continue      # two shapes go there, see below
                 share = (r - 2) / 5 if 2 <= r < 8 else r / 2 if r < 2 else (r - 10) / 5 if r >= 10 else 0
                 s.face([rows[r][k], rows[r + 1][k], rows[r + 1][k + 1], rows[r][k + 1]], where[r], "L", r, share, k)
         s.rings = {"trunk": rows}
+        if bust > 0:
+            # as he does it: the shape is cut out of the chest and a round one is joined to its edge. The edge stays on the chest, so there is a valley in the middle; long and sloping above, short below
+            lo, mi, hi = rows[4], rows[5], rows[6]; edge = [lo[0], lo[1], lo[2], mi[2], hi[2], hi[1], hi[0], mi[0]]; e = [s.v[i] for i in edge]
+            z0, z1 = s.v[lo[1]].z, s.v[hi[1]].z; high = z1 - z0; y0 = sum(p.y for p in e) / 8; x0, zp = ch * .53, z0 + high * .46; peak = V((x0, y0 + bust, zp)); inner = []
+            for x, z_, f in ((-.72, -.75, .52), (0, -1, .66), (.72, -.75, .50), (1, 0, .58), (.74, .85, .36), (0, 1.15, .50), (-.74, .95, .40), (-1, .35, .60)):
+                inner.append(s.put((x0 + x * ch * .33, y0 + bust * f, zp + z_ * high * .27), chest))
+            m_ = s.put(peak, chest)
+            for q in range(8): r = 4 if q in (0, 1, 2, 7) else 5; s.face([edge[q], edge[(q + 1) % 8], inner[(q + 1) % 8], inner[q]], "torso", "L", r, .7 if 3 <= q <= 6 else (r - 2) / 5, 0 if q in (0, 5, 6, 7) else 1)
+            for q in (1, 3, 5, 7): r = 4 if q in (1, 7) else 5; s.face([inner[q], m_, inner[(q - 2) % 8], inner[q - 1]][::-1], "torso", "L", r, (r - 2) / 5, 0 if q in (5, 7) else 1)
         t = s.put((0, h * .06, top), head)
         for k in range(6): s.face([rows[-1][k], t, rows[-1][k + 1]], "head", "L", len(rows) - 1, 1.0, k)
         C = s.put((0, -.004 * T, P.crotch), body)
@@ -132,7 +145,9 @@ class Mesh:
             i = next((i for i, x in enumerate(shares) if x >= t - 1e-6), None)
             if i is None or abs(shares[i] - t) < .012: continue
             old, n = ([s.v[q] for q in first], [s.w[q] for q in first]) if i == 0 else (rings[i - 1], flat(ws[i - 1], len(first))), len(first); lo = shares[i - 1] if i else 0.0; k = (t - lo) / (shares[i] - lo); new = flat(ws[i], n)
-            rings = rings[:i] + [[V(a).lerp(b_, k) for a, b_ in zip(old[0], rings[i])]] + rings[i:]
+            cut = [V(a).lerp(b_, k) for a, b_ in zip(old[0], rings[i])]; n_ = len(cut); m = sum(cut, V()) / n_; way = (sum((V(p) for p in rings[i]), V()) / n_ - sum((V(p) for p in old[0]), V()) / n_).normalized()
+            cut = [p - way * (p - m).dot(way) for p in cut]      # the edge of a cloth is straight, although the loops of the body lean
+            rings = rings[:i] + [cut] + rings[i:]
             ws = list(ws[:i]) + [[{o: x.get(o, 0) * (1 - k) + y.get(o, 0) * k for o in {**x, **y}} for x, y in zip(old[1], new)]] + list(ws[i:]); shares = shares[:i] + [t] + shares[i:]
         before = first; s.rings[region] = [list(first)]
         for r, (pts, w) in enumerate(zip(rings, ws)):
@@ -242,16 +257,17 @@ class Mesh:
         """Another colour for some faces of the skin, such as a cheek or the sole"""
         for i in faces: s.bare[i] = colour; s.paint[i] = colour
 
-    def wear(s, name, faces, colour, out=.01, edge=None, under=()):
+    def wear(s, name, faces, colour, out=.01, edge=None, under=(), taut=0.0):
         """Clothes: those faces of the body, pushed out (metres, or a function of the place), with the rim closed inwards. The skin below is taken away: it cannot come out, and it costs nothing.
-        edge: another colour for the rim. under: names of clothes that stay below, for what is open or wide"""
+        edge: another colour for the rim. under: names of clothes that stay below, for what is open or wide.
+        taut: from 0 to 1, how much the cloth goes straight from one side of the trunk to the other, over the valley of the chest and that of the seat, and does not go into them"""
         faces = {i for i in faces}
         if not faces: raise ValueError(f"wear {name}: no face of the body is in there")
         far = out if callable(out) else lambda p: out
         for l in s.layers:
             if l["name"] not in under: l["faces"] -= faces
         for i in faces: s.paint.pop(i, None)
-        s.layers.append({"name": name, "faces": set(faces), "all": frozenset(faces), "out": far, "colour": colour, "edge": edge})
+        s.layers.append({"name": name, "faces": set(faces), "all": frozenset(faces), "out": far, "colour": colour, "edge": edge, "taut": taut})
 
     def rim(s, faces):
         """Edges with only one face of the set, as that face has them"""
@@ -264,6 +280,24 @@ class Mesh:
     def shell(s, out):
         """The place of each point of the body when it is pushed out"""
         return lambda i: s.v[i] + s.normal[i] * (out(s.v[i]) if callable(out) else out)
+
+    def stretch(s, l):
+        """The place of each point of a garment, and where it goes over a valley, straight between its two sides"""
+        place = s.shell(l["out"])
+        if not l["taut"]: return place
+        on = {k for i in l["all"] if s.tag[i][0] in ("torso", "hips") for k in s.f[i]}; P = {k: place(k) for k in on}; near = .012 * s.P.T; to = {}
+        for k, p in P.items():
+            side = 1 if s.normal[k].y >= 0 else -1; best = p.y * side
+            # the edges that cross the height of this point, farther from the middle: the cloth hangs from them
+            for i in l["all"]:
+                q = s.f[i]
+                for a, c in zip(q, q[1:] + q[:1]):
+                    if a not in P or c not in P: continue
+                    a_, c_ = P[a], P[c]
+                    if min(abs(a_.x), abs(c_.x)) < abs(p.x) - 1e-6 or not min(a_.z, c_.z) - near <= p.z <= max(a_.z, c_.z) + near: continue
+                    t = max(0.0, min(1.0, (p.z - a_.z) / (c_.z - a_.z))) if abs(c_.z - a_.z) > 1e-6 else .5; best = max(best, a_.lerp(c_, t).y * side)
+            to[k] = V((p.x, p.y + (best * side - p.y) * l["taut"], p.z))
+        return lambda i: to.get(i) or place(i)
 
     def into(s, b, name="body", apart=()):
         """Everything to a Body: the skin that is seen, and each garment as a part with its name.
@@ -286,7 +320,7 @@ class Mesh:
         left = sorted(s.paint); give(left, [s.paint[i] for i in left], lambda i: s.v[i], [], name)
         for l in s.layers:
             mine = sorted(l["faces"]); c = l["colour"]; cols = [c(s.tag[i], s.middle(i)) if callable(c) else c for i in mine]
-            if mine: give(mine, cols, s.shell(l["out"]), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"], loose.setdefault(l["name"], Body()) if l["name"] in apart else out_)
+            if mine: give(mine, cols, s.stretch(l), [(e, l["edge"] or max(set(cols), key=cols.count)) for e in s.rim(l["all"])], l["name"], loose.setdefault(l["name"], Body()) if l["name"] in apart else out_)
         return loose
 
     def band(s, b, name, where, at, high, colour, out=.01, thick=.012, side="L", jag=0.0, edge=None):
@@ -338,6 +372,15 @@ def sheet(b, rows, colour, w, name="hair", thick=.012, inside=None, closed=False
     rim = [(at(0, j + 1), at(0, j)) for j in range(wide)] + [(at(n - 1, j), at(n - 1, j + 1)) for j in range(wide)] + ([] if closed else [(at(i, 0), at(i + 1, 0)) for i in range(n - 1)] + [(at(i + 1, m - 1), at(i, m - 1)) for i in range(n - 1)])
     for x, y in rim: f.append([y, x, x + k, y + k]); cols.append(colour(0, 0) if callable(colour) else colour)
     a = sum((v[q[0]] - c).dot((v[q[1]] - v[q[0]]).cross(v[q[2]] - v[q[0]])) for q in f[:2 * wide * (n - 1):2]); b.add(v, f if a >= 0 else [q[::-1] for q in f], cols, w, name=name, turn=False)
+
+
+def strands(b, rows, tips, colour, w, name="strands", thick=.012, inside=None):
+    """Hair as he pulls it: the columns go down together (rows, as in sheet) and then each one is cut from the next and ends in its own point. tips: one place for each column"""
+    sheet(b, rows, colour, w, name, thick, inside); last = [V(p) for p in rows[-1]]; c = V(inside) if inside is not None else sum(last, V()) / len(last)
+    if len(tips) != len(last) - 1: raise ValueError(f"strands: {len(last) - 1} columns, and {len(tips)} tips")
+    for j, t in enumerate(tips):
+        x, y, t = last[j], last[j + 1], V(t); m = (x + y + t) / 3; d = (m - c).normalized() * thick; v = [x, y, t, x - d, y - d, t - d * .4]
+        b.add(v, [[0, 2, 1], [3, 4, 5], [0, 3, 5, 2], [2, 5, 4, 1], [1, 4, 3, 0]], colour(len(rows) - 1, j) if callable(colour) else colour, w, name=name)
 
 
 def lock(b, path, wide, thick, colour, bone="Head", name="lock", up=(0, 1, 0), weights=None):

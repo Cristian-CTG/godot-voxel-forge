@@ -261,6 +261,26 @@ BONES = dict(Person().BONES)
         self.assertTrue(self.make(closed, still=True)["ok"], self.make(closed, still=True))
         self.assertIn("there is no measure wings", self.make(closed + "Person(wings=2)\n", still=True)["text"])
 
+    def test_cloth_is_stretched_and_hair_ends_in_points(self):
+        code = '''from soft.person import *
+from soft.shape import *
+PAINT, STYLE, QUADS = {"skin": "#808080"}, "lowpoly", True
+P = Person(bust=.03, cuts={"leg": [.185]}); BONES = P.BONES
+def build():
+    m = P.mesh(); faces = m.torso(.35, .65); m.wear("top", faces, "skin", .008, taut=1.0); l = m.layers[0]; taut, loose = m.stretch(l), m.shell(l["out"])
+    front = [k for k in {k for i in faces for k in m.f[i]} if m.normal[k].y > .2]
+    assert all(taut(k).y >= loose(k).y - 1e-9 for k in front), "the cloth went in"
+    assert any(taut(k).y > loose(k).y + .005 for k in front if abs(m.v[k].x) < 1e-6), "the valley is not covered"
+    hem = [r for r in m.rings["leg"] if max(m.v[k].z for k in r) - min(m.v[k].z for k in r) < .006 * P.T]
+    assert hem, "no straight loop"
+    b = Body(); m.into(b)
+    try: strands(b, [[(0, 0, 1), (.1, 0, 1)], [(0, 0, .9), (.1, 0, .9)]], [], "skin", {"Head": 1})
+    except ValueError as e: assert "1 columns, and 0 tips" in str(e)
+    else: assert False, "tips are not counted"
+    return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
         code += 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (80, 0, 0)}}}}\nRIGID = {"plate"}\nFOLLOW = {"Plate": ("Head", .25)}\n'
