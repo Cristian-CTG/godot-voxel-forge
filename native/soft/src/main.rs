@@ -152,7 +152,7 @@ fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Sol
         let shot = |set, turn, up| Shot { set, turn, up, mid: [x, -f, z], tall };
         if what == "looks" {
             let names: Vec<&str> = std::iter::once("").chain(solids.iter().flat_map(|o| o.shapes.iter().map(|s| s.0.as_str()))).collect();
-            return Ok((names.iter().map(|n| still(n, false)).collect(), (0..names.len()).map(|i| shot(i, 14.0, 0.0)).collect(), [320, 320], 5));
+            return Ok((names.iter().map(|n| still(n, true)).collect(), (0..names.len()).map(|i| shot(i, 14.0, 0.0)).collect(), [320, 320], 5));
         }
         let sets: Vec<Vec<Tri>> = if solids.iter().any(|o| o.off) { vec![still("", false), still("", true)] } else { vec![still("", false)] };
         let round: Vec<(f32, f32)> = (0..12).map(|k| (k as f32 * 30.0, 0.0)).chain([(0.0, 15.0), (0.0, 30.0), (0.0, 45.0), (30.0, 30.0), (0.0, -25.0), (30.0, -25.0)]).collect();
@@ -273,7 +273,7 @@ fn run() -> Result<String, String> {
     let whole_tris = |l: &[Body]| l.iter().flat_map(|b| &b.f).map(|f| f.q.len() - 2).sum::<usize>();
     let was = whole_tris(&bodies);
     let (faults, near) = if clips.is_empty() { (vec![], vec![]) } else {
-        let p = joints::Parts::new(&rig, &bodies, hang.iter().map(|h| h[0] as usize).collect());
+        let p = joints::Parts::new(&rig, &bodies, hang.iter().map(|h| h[0] as usize).collect(), &j.need("under")?.list()?.iter().map(words).collect::<Result<Vec<_>, _>>()?);
         if !hang.is_empty() {
             clips.iter_mut().for_each(|c| p.clear(c));
         }
@@ -326,7 +326,7 @@ fn run() -> Result<String, String> {
     };
     let head = j.given("head").map(many::<4>).transpose()?;
     let solids: Vec<Solid> = bodies.iter().enumerate().map(|(i, b)| {
-        let mut n = corners(b, !toon, 48.0);
+        let mut n = corners(b, !toon, |f| if f.part.is_some_and(|p| b.edge[p] > 0.0) { 24.0 } else { 48.0 });
         if let Some([x, _, z, _]) = head { // the face takes its light from its place, as an egg: the light never carves it
             let much = if toon { 0.88 } else { 0.80 };
             for (face, n) in b.f.iter().zip(&mut n).filter(|(f, _)| f.soft) {

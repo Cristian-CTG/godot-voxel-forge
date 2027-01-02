@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from soft.shape import Body, V
 
-HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "LIT": set(), "ROOM": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
+HAVE = {"PAINT": {}, "BONES": {}, "LOOKS": {}, "CLIPS": {}, "HANG": {}, "GLOW": {}, "PLAIN": set(), "STROKES": [], "PATCHES": [], "STRIPES": [], "DIRT": {}, "BLUSH": [], "FRECKLES": [], "GRAIN": {}, "SHEEN": {}, "SAME": [], "UNDER": [], "LIT": set(), "ROOM": {}, "EDGES": {}, "FACETS": {}, "TAKE_OFF": set(), "FLOOR": True, "TRIS": 0, "HEAD": None, "LINE_OF_CONTACT": .0023, "STYLE": "toon"}
 VIEWS = ("front", "back", "side", "right", "top")
 FPS = 30
 
@@ -121,7 +121,7 @@ def describe(path):
         first = {}
         for q, i in zip(b.f, b.pid): first.setdefault(i, max(b.w[q[0]], key=b.w[q[0]].get) if b.w[q[0]] else "")
         hooks = list(piece.HANG); d["swing"] = [next((h + 1 for h, k in enumerate(hooks) if first.get(i, "").startswith(k.split(".")[0].rstrip("0123456789"))), 0) for i in range(len(b.names))]
-        d["line"] = [float(piece.LINE(p)) for p in b.names]; d["room"] = [float(piece.ROOM.get(p, 1)) for p in b.names]; d["off"] = n in piece.TAKE_OFF; bodies.append(d)
+        d["line"] = [float(piece.LINE(p)) for p in b.names]; d["room"] = [float(piece.ROOM.get(p, 1)) for p in b.names]; d["edge"], d["facet"] = ([float(k.get(p, k.get("*", 0))) for p in b.names] for k in (piece.EDGES, piece.FACETS)); d["off"] = n in piece.TAKE_OFF; bodies.append(d)
     looks = []
     for k, q in piece.LOOKS.items() if "face" in made else ():
         b = piece.face(**q)
@@ -134,7 +134,7 @@ def describe(path):
     rnd = random.Random(7)
     hang = [[at[x], *piece.HANG[b]] for b in piece.HANG if b in at or miss_bone(b) for x in ([b, b[:-1] + "R"] if b.endswith(".L") else [b])]
     return {"ok": True, "style": piece.STYLE, "name": Path(path).stem, "paint": [tint(h, f"PAINT '{k}'") for k, h in piece.PAINT.items()], "ink": colours["ink"], "dirty": colours["dirt"], "plain": sorted(ink(c, "PLAIN") for c in piece.PLAIN), "glow": [[ink(c, "GLOW"), float(k)] for c, k in piece.GLOW.items()],
-            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "lit": sorted(piece.LIT),
+            "bodies": bodies, "looks": looks, "cut": cut, "bones": bones, "clips": clips(piece, bones), "hang": hang, "head": piece.HEAD, "floor": bool(piece.FLOOR), "tris": piece.TRIS, "contact": piece.LINE_OF_CONTACT, "same": [sorted(s) for s in piece.SAME], "under": [sorted(s) for s in piece.UNDER], "lit": sorted(piece.LIT),
             "patches": [[n.split(), side(v, "PATCHES"), e, ink(c, "PATCHES"), b] for n, v, e, c, b in piece.PATCHES], "stripes": [[n.split(), *axis(a), lo, hi, [[s, ink(c, "STRIPES")] for s, c in bands]] for n, a, lo, hi, bands in piece.STRIPES],
             "blush": [[n.split(), side(v, "BLUSH"), m, r, tint(c, "BLUSH"), k, b] for n, v, m, r, c, k, b in piece.BLUSH],
             "freckles": [[n.split(), side(v, "FRECKLES"), [[m[0] + rnd.gauss(0, r[0]), m[1] + rnd.gauss(0, r[1]), rnd.uniform(.0006, .0012)] for _ in range(many)], tint(c, "FRECKLES")] for n, v, m, r, many, c in piece.FRECKLES],

@@ -136,6 +136,18 @@ def build():
             for n in read(j, b, m["primitives"][0]["attributes"]["NORMAL"]):
                 self.assertAlmostEqual(math.hypot(*n), 1, 3)
 
+    def test_lines_on_the_edges_and_plates_that_slide(self):
+        box_ = CONE.replace("ends=(False, False)", "ends=(True, True)")
+        plain = self.make(box_, still=True, save=self.dir / "a.glb")
+        drawn = self.make(box_ + 'EDGES = {"*": .004}\nFACETS = {"cone": .2}\n', still=True, save=self.dir / "b.glb")
+        self.assertTrue(plain["ok"] and drawn["ok"])
+        self.assertEqual(plain["triangles"], drawn["triangles"])      # it is paint
+        self.assertNotEqual((self.dir / "a.glb").read_bytes(), (self.dir / "b.glb").read_bytes())
+        code = CONE.replace("    return b", "    skin(b, [level(z, 0, .1, .3, .4, 8, 4) for z in (.1, .9)], 'blue', {'Head': 1}, 'plate')\n    return b") + 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (30, 0, 0)}}}}\n'
+        through = lambda c: [f for f in self.make(c)["fix"] if "goes through" in f]
+        self.assertTrue(through(code))
+        self.assertFalse(through(code + 'UNDER = [{"plate", "cone"}]\n'))
+
     def test_trousers_are_not_a_fault(self):
         code = '''from soft.shape import *
 PAINT = {"red": "#c04030", "blue": "#3050c0"}

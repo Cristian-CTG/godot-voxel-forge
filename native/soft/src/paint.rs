@@ -58,6 +58,8 @@ struct Dot {
     y: usize,
     p: V3, // here f looks forward, as it is written in the piece
     n: V3,
+    flat: V3, // where its whole face looks
+    size: f32, // metres of a pixel here
     part: usize, // among those of all the bodies
     kind: usize,
 }
@@ -103,6 +105,9 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
     let names: Vec<&str> = bodies.iter().flat_map(|b| b.names.iter().map(String::as_str)).collect();
     let swing: Vec<usize> = bodies.iter().flat_map(|b| b.swing.iter().copied()).collect();
     let own: Vec<usize> = bodies.iter().enumerate().flat_map(|(i, b)| vec![if b.off { i + 1 } else { 0 }; b.names.len()]).collect();
+    let edge: Vec<f32> = bodies.iter().flat_map(|b| b.edge.iter().copied()).collect();
+    let facet: Vec<f32> = bodies.iter().flat_map(|b| b.facet.iter().copied()).collect();
+    let rims = Tree::new(bodies.iter().zip(&first).flat_map(|(b, k)| b.edges().into_iter().map(move |([p, q], part)| ([flip(p), flip(q), flip(q)], (part + k) as u32))).collect());
     let same = j.need("same")?.list()?.iter().map(words).collect::<Result<Vec<_>, _>>()?;
     let n = names.len();
     // between which parts there is a line where they touch
@@ -154,6 +159,7 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
         let normals = b.normals(&b.v);
         for (f, uv) in b.f.iter().zip(&uv[i]) {
             let Some(part) = f.part.filter(|_| !c.plain.contains(&f.c)).map(|p| p + first[i]) else { continue };
+            let flat = flip(unit(plane(&b.v, &f.q)));
             for t in cut(&b.v, &f.q) {
                 let (a, p, n) = (t.map(|k| uv[k]), t.map(|k| flip(b.v[f.q[k]])), t.map(|k| flip(normals[f.q[k]])));
                 soup.push((p, part as u32));
@@ -161,6 +167,7 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
                 if area.abs() < 1e-9 {
                     continue;
                 }
+                let size_here = (len(cross(sub(p[1], p[0]), sub(p[2], p[0]))) / area.abs()).sqrt();
                 let ends = |k: usize| (a.iter().map(|p| p[k]).fold(f32::MAX, f32::min).max(0.0) as usize, (a.iter().map(|p| p[k]).fold(0.0, f32::max).ceil() as usize).min(size));
                 let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
                 for y in y0..y1 {
@@ -171,7 +178,7 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
                             continue;
                         }
                         let blend = |l: &[V3; 3]| add(add(mul(l[0], s[0]), mul(l[1], s[1])), mul(l[2], s[2]));
-                        let d = Dot { x, y, p: blend(&p), n: unit(blend(&n)), part, kind: f.c };
+                        let d = Dot { x, y, p: blend(&p), n: unit(blend(&n)), flat, size: size_here, part, kind: f.c };
                         let at = &mut who[y * size + x];
                         if *at == u32::MAX {
                             *at = dots.len() as u32;
@@ -237,6 +244,9 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
         let (p, mut line) = (d.p, 0.0f32);
         // the wash of the brush
         let mut col = mul(c.inks[d.kind], 1.0 + (noise(p, 0.09, 1) - 0.5) * 0.09 + (noise(p, 0.03, 2) - 0.5) * 0.05);
+        if facet[d.part] > 0.0 {
+            col = mul(col, 1.0 + facet[d.part] * (dot(d.flat, [-0.40, 0.45, 0.80]) + 0.35 * chance(mul(d.flat, 0.5), 5)));
+        }
         let act = |a: &Act, col: &mut V3, line: &mut f32| match a {
             Act::Patch(v, edge, i, both) => {
                 let (q, ahead) = d.seen(*v, *both);
@@ -312,6 +322,11 @@ pub fn bake(j: &Json, c: &Paints, bodies: &[Body], uv: &[Vec<Vec<P2>>], size: us
         if !free[d.part] {
             let much = step(0.30, 0.345, sky(d) + (noise(p, 0.02, 12) - 0.5) * 0.05);
             col = std::array::from_fn(|k| col[k] * (1.0 - much * [0.34, 0.32, 0.25][k]));
+        }
+        if edge[d.part] > 0.0 {
+            // thinner than a pixel it would be a row of dashes
+            let (half, soft) = ((edge[d.part] * 0.5).max(d.size * 0.75), (d.size * 0.4).clamp(0.0003, 0.0015));
+            line = line.max(1.0 - step(half - soft, half + soft, rims.near(p, half + soft * 1.1, |o| o as usize == d.part)));
         }
         if let Some(t) = groups[own[d.part]].as_ref().filter(|_| contact > 0.0) {
             line = line.max(1.0 - step(contact * 0.84, contact * 1.29, t.near(p, contact * 1.3, |o| touch[d.part * n + o as usize])));

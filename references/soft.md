@@ -52,7 +52,9 @@ Places are `(x, f, z)` in metres: x towards its left, f forward, z up.
 | `LINE(part)` | Metres of the line of ink of each part. 0 for tiny ones: the line doubles the triangles |
 | `STRIPES` | `(parts, axis, from, to, [(share, colour)])`. Both styles. In low poly, put a ring of points at each edge |
 | `STROKES`, `PATCHES`, `BLUSH`, `FRECKLES`, `DIRT`, `GRAIN`, `SHEEN` | Only the cartoon. Folds, patches, cheeks, dirt, hair: in metres, as seen from `front`, `back`, `side`, `right` or `top`. Nothing is unwrapped by hand |
+| `EDGES`, `FACETS` | Only the cartoon. Hard things: `{"helmet": .003}` draws a line that wide, in metres, where the faces of a part meet at an angle or change of colour; `{"helmet": .12}` makes each face lighter or darker by where it looks. `"*"` is every part without its own. Cloth and skin are better without |
 | `SAME` | Parts between which there is no line, such as hand and thumb |
+| `UNDER` | Parts that slide one under another on purpose, such as a soft belly under a hard breastplate: `[{"belly", "chest"}]`. They are not measured against each other, so name only what you have looked at |
 | `ROOM` | More or less room in the drawing: `{"head": 1.6, "sole": .5}` |
 | `TRIS`, `FLOOR` | Its limit, and if it stands on the ground |
 

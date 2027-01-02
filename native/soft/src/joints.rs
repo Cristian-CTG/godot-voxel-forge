@@ -33,6 +33,7 @@ pub struct Parts<'a> {
     rest: Moment,
     pub tall: f32,
     swings: Vec<usize>,
+    under: HashSet<(usize, usize)>, // one slides under the other, and the piece says so
     hung: Vec<bool>, // the whole part follows what swings
 }
 /// Where everything is at a moment
@@ -50,7 +51,7 @@ fn of_vector(v: V3) -> Quat {
 }
 
 impl<'a> Parts<'a> {
-    pub fn new(rig: &'a Rig, bodies: &'a [Body], swings: Vec<usize>) -> Self {
+    pub fn new(rig: &'a Rig, bodies: &'a [Body], swings: Vec<usize>, under: &[Vec<String>]) -> Self {
         let mut all = vec![];
         for (i, b) in bodies.iter().enumerate() {
             for (p, name) in b.names.iter().enumerate() {
@@ -72,9 +73,11 @@ impl<'a> Parts<'a> {
         for (p, _) in all.iter_mut().zip(&hung).filter(|p| *p.1 && p.0.bones.len() == 1) {
             p.name = p.bones.iter().map(|b| rig.bones[*b].name.clone()).collect();
         }
+        let said = |p: &Part| p.name.trim_end_matches(" (left)").trim_end_matches(" (right)").to_string();
+        let under = (0..all.len()).flat_map(|a| (0..all.len()).map(move |b| (a, b))).filter(|(a, b)| under.iter().any(|u| [*a, *b].iter().all(|p| u.contains(&said(&all[*p]))))).collect();
         let z = bodies.iter().flat_map(|b| &b.v).fold((f32::MAX, f32::MIN), |(a, c), p| (a.min(p[2]), c.max(p[2])));
         let rest = Self::moment(bodies, &all, bodies.iter().map(|b| b.v.clone()).collect());
-        Self { rig, bodies, all, rest, tall: z.1 - z.0, swings, hung }
+        Self { rig, bodies, all, rest, tall: z.1 - z.0, swings, hung, under }
     }
     fn moment(_: &[Body], all: &[Part], v: Vec<Vec<V3>>) -> Moment {
         let ends = all.iter().map(|p| p.points.iter().map(|q| v[p.body][*q]).fold([[f32::MAX; 3], [f32::MIN; 3]], |[l, h], p| [std::array::from_fn(|i| l[i].min(p[i])), std::array::from_fn(|i| h[i].max(p[i]))])).collect();
@@ -161,7 +164,7 @@ impl<'a> Parts<'a> {
             let (m, pose) = (self.when(&clips[clip], frame), self.rig.pose(&clips[clip].frames[frame]));
             let mut out: Vec<(usize, usize, f32, V3)> = vec![];
             for a in (0..self.all.len()).filter(|a| !self.all[*a].soft) {
-                for b in (0..self.all.len()).filter(|b| *b != a && (!arms || (arm[a] || arm[*b]) && !self.hung[a] && !self.hung[*b])) {
+                for b in (0..self.all.len()).filter(|b| *b != a && !self.under.contains(&(a, *b)) && (!arms || (arm[a] || arm[*b]) && !self.hung[a] && !self.hung[*b])) {
                     let (x, y) = (&m.ends[a], &m.ends[b]);
                     if (0..3).any(|k| x[1][k] < y[0][k] + least || x[0][k] > y[1][k] - least) || self.all[a].bones == self.all[b].bones && self.all[a].bones.len() == 1 {
                         continue;
