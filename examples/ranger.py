@@ -4,7 +4,7 @@
 from soft.person import *
 from soft.shape import *
 
-P = Person(tall=1.65, heads=5.8, shoulders=.100, chest=.076, waist=.056, hips=.088, bust=.014, jaw=.52)
+P = Person(tall=1.65, heads=5.9, bust=.018, waist=.049, hips=.080, hand=.95, foot=1.0)
 BONES, HALF, HEAD = P.BONES, P.HALF, P.HEAD
 STYLE, QUADS = "lowpoly", True
 TRIS = 3000

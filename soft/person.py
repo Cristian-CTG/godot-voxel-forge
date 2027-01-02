@@ -18,7 +18,7 @@ mix = lambda a, b, k: {a: 1 - k, b: k}
 
 class Person:
     """Measures of a body. Widths are half widths; all of them are shares of the height, except tall (metres) and heads (how many heads tall it is)"""
-    USUAL = dict(tall=1.7, heads=6.4, legs=.485, shoulders=.106, chest=.080, waist=.060, hips=.088, deep=.060, bust=0.0, belly=0.0, neck=.025, arm=.027, thigh=.049, calf=.033, hand=1.0, foot=1.0, head=.80, jaw=.55, fingers=4, spread=10, cuts=None)
+    USUAL = dict(tall=1.7, heads=6.6, legs=.53, shoulders=.078, chest=.056, waist=.048, hips=.078, deep=.055, bust=0.0, belly=0.0, neck=.0165, arm=.0150, thigh=.034, calf=.025, hand=.85, foot=.85, head=.67, jaw=.55, fingers=4, spread=8, cuts=None)
 
     def __init__(s, **own):
         odd = set(own) - set(s.USUAL)
@@ -31,10 +31,10 @@ class Person:
         s.h = T / s.heads; s.chin = T - s.h; s.crotch = T * s.legs * min(1, s.chin / (T * .80))      # a big head takes its room from the legs too
         s.trunk = s.chin - T * .028 * min(1.3, s.chin / (T * .84)) - s.crotch; z = s.at_trunk
         sh, hip = V((s.shoulders * T * .90, -.006 * T, z(.90))), V((s.hips * T * .55, 0, s.crotch + .035 * T))
-        long = s.crotch * .86; a = math.radians(s.spread); way = V((math.sin(a), 0, -math.cos(a)))
-        el = sh + way * (long * .40) + V((0, -.006 * T, 0)); wr = el + way * (long * .36) + V((0, .018 * T, 0)); s.palm = .050 * T * s.hand; tip = wr + way * s.palm
-        knee, ankle = V((s.hips * T * .58, .006 * T, s.crotch * .53)), V((s.hips * T * .60, -.010 * T, .045 * T))
-        nk = V((0, -.008 * T, z(1.0))); s.sh, s.el, s.wr, s.hip, s.knee, s.ankle, s.way = sh, el, wr, hip, knee, ankle, way
+        long = sh.z - s.crotch; a = math.radians(s.spread); way = V((math.sin(a), 0, -math.cos(a)))
+        el = sh + way * (long * .54) + V((0, -.004 * T, 0)); wr = el + way * (long * .48) + V((0, .016 * T, 0)); s.palm = .050 * T * s.hand; tip = wr + way * s.palm
+        knee, ankle = V((max(s.hips * .44, s.thigh * .95) * T, -.010 * T, s.crotch * .57)), V((max(s.hips * .40, s.calf * 1.15) * T, -.024 * T, .045 * T))
+        nk = V((0, 0, z(1.0))); s.sh, s.el, s.wr, s.hip, s.knee, s.ankle, s.way = sh, el, wr, hip, knee, ankle, way
         B = {"Root": ("", (0, 0, 0), (0, .1 * T, 0)), "Body": ("Root", (0, 0, s.crotch + .05 * T), (0, 0, z(.38))), "Chest": ("Body", (0, 0, z(.38)), (0, 0, z(.9))), "Neck": ("Chest", nk, (0, 0, s.chin + .02 * T)), "Head": ("Neck", (0, 0, s.chin + .02 * T), (0, 0, T)),
              "Shoulder.L": ("Chest", (.02 * T, 0, sh.z), sh), "UpperArm.L": ("Shoulder.L", sh, el), "LowerArm.L": ("UpperArm.L", el, wr), "Wrist.L": ("LowerArm.L", wr, tip),
              "UpperLeg.L": ("Body", hip, knee), "LowerLeg.L": ("UpperLeg.L", knee, ankle), "Foot.L": ("LowerLeg.L", ankle, (ankle.x + .01 * T, .085 * T * s.foot, .015 * T))}
@@ -58,7 +58,7 @@ class Person:
 
     def on_head(s, angle, at, out=0.0):
         """A place on the head: degrees from the front towards its left, height from the chin (0) to the top (1), and how far out, in shares of the head. For hair, hats, glasses and horns"""
-        h, hw = s.h, s.head * s.h / 2; R = ((-.30, .44, -.34, .16), (.0, .50, -.38, .30), (.28, .45 + s.jaw * .62, -.42, .40), (.47, .99, -.50, .395), (.66, 1.0, -.51, .40), (.84, .86, -.44, .32), (.965, .50, -.25, .16), (1.0, .02, -.05, -.03)); at_ = max(R[0][0], min(1.0, at))
+        h, hw = s.h, s.head * s.h / 2; R = ((-.30, .60, -.20, .20), (.0, .66, -.20, .33), (.28, .66 + s.jaw * .48, -.25, .415), (.44, 1.0, -.345, .425), (.645, 1.0, -.355, .425), (.825, .90, -.315, .375), (.955, .52, -.13, .24), (1.0, .02, .04, .08)); at_ = max(R[0][0], min(1.0, at))
         i = next(i for i in range(len(R) - 1) if at_ <= R[i + 1][0]); k = (at_ - R[i][0]) / (R[i + 1][0] - R[i][0]); w, b_, f = (x + (y - x) * k for x, y in zip(R[i][1:], R[i + 1][1:])); a = math.radians(angle); x, y = math.sin(a), math.cos(a); up = max(0, (at_ - .66) / .34)
         return V((x * (w * hw + out * h * (1 - up * .6)), (b_ + f) / 2 * h + y * ((f - b_) / 2 * h + out * h * (1 - up * .6)), s.chin + (at + out * up) * h))
 
@@ -92,22 +92,25 @@ class Mesh:
         P, T, z = s.P, s.P.T, s.P.at_trunk; D = P.deep * T; hip, wa, ch, sh = (getattr(P, k) * T for k in ("hips", "waist", "chest", "shoulders")); nk = P.neck * T; bust, belly = P.bust * T, P.belly * T
         body, waist, chest, neck, head = {"Body": 1}, mix("Body", "Chest", .5), {"Chest": 1}, mix("Chest", "Neck", .5), {"Head": 1}
         # from the crease of the leg up. The seat has a row of its own, and its crease goes under it; the shoulder comes down over the arm, which goes into it from below, at the height of the armpit
-        H = P.ring(P.crotch, hip * 1.0, -D * .98, D * .80, 2.3); H = [V((p.x, p.y, P.crotch + k * T)) for p, k in zip(H, (.016, .030, .056, .070, .040, .002, .006))]; H[6] = V((0, -D * .74, H[6].z)); H[0] = V((0, D * .66, H[0].z))
-        G = P.ring(z(.30), hip * 1.02, -D * 1.16, D * .84 + belly * .7, 2.35); G[6] = G[6] + V((0, D * .16, .004 * T)); G[3] = G[3] + V((0, 0, .006 * T))
-        R = [(H, body), (G, body), (P.ring(z(.42), hip * .84 + belly * .5, -D * .88, D * .80 + belly, 2.25), body), (P.ring(z(.53), wa + belly * .6, -D * .66, D * .74 + belly, 2.15), waist), (P.ring(z(.64), (wa + ch) / 2 + belly * .2, -D * .72, D * .82 + belly * .4 + bust * .25, 2.25), chest)]
-        A = P.ring(z(0.8), ch, -D * .90, D * .92, 2.3); A[1] = A[1] + V((ch * .04, bust, -bust * .25)); A[0] = A[0] + V((0, bust * .40, -bust * .2)); A[2] = A[2] + V((-ch * .02, bust * .40, 0)); A[3] = V((ch * .97, -D * .02, A[3].z + .012 * T))
-        ar = P.arm * T; S = P.ring(z(0.87), sh, -D * .90, D * .78, 2.3); S[0] = S[0] + V((0, bust * .15, 0)); S[1] = S[1] + V((0, bust * .35, 0))
-        S[2], S[3], S[4] = V((sh - ar * .30, ar * 1.02, S[2].z - .014 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.26, S[4].z - .014 * T))
-        U = P.ring(z(.935), sh * .86, -D * .74, D * .44, 2.3); U[2], U[3], U[4] = V((sh * .78, ar * .66, U[2].z + .001 * T)), V((sh * .98, -.006 * T, U[3].z - .006 * T)), V((sh * .78, -ar * 1.02, U[4].z + .001 * T)); U[0] = U[0] + V((0, .002 * T, -.008 * T)); U[1] = U[1] + V((-sh * .04, .002 * T, -.004 * T))
-        N = P.ring(z(1.0), nk * 1.3, -D * .58, nk * .95, 2.0, .004 * T)
+        up = lambda ring, l: [V((p.x, p.y, P.crotch + k * T)) for p, k in zip(ring, l)]      # heights over the crotch, from the middle of the front to that of the back
+        H = up(P.ring(0, hip, -D * 1.02, D * .74, 2.3), (.008, .020, .036, .038, .016, -.012, -.002)); H[6] = V((0, -D * .74, H[6].z)); H[0] = V((0, D * .60, H[0].z))
+        G = up(P.ring(0, hip * 1.01, -D * 1.20, D * .84 + belly * .7, 2.35), (.062, .062, .064, .062, .050, .032, .036)); G[6] = G[6] + V((0, D * .20, 0))
+        R = [(H, body), (G, body), (P.ring(z(.31), hip * .84 + belly * .5, -D * .98, D * .94 + belly, 2.25), body), (P.ring(z(.46), wa + belly * .6, -D * .64, D * 1.02 + belly, 2.15), waist), (P.ring(z(.63), (wa + ch) / 2 + belly * .2, -D * .62, D * 1.10 + belly * .4 + bust * .10, 2.25), chest)]
+        A = P.ring(z(.79), ch, -D * .70, D * 1.04, 2.3); A[1] = A[1] + V((ch * .06, bust, -bust * .30)); A[0] = A[0] + V((0, bust * .35, -bust * .2)); A[2] = A[2] + V((-ch * .02, bust * .40, 0)); A[3] = V((ch * .99, -D * .02, A[3].z + .010 * T)); A[4] = A[4] + V((ch * .04, -D * .12, .004 * T))
+        ar = P.arm * T; S = P.ring(z(.87), sh, -D * .72, D * .80, 2.3); S[0] = S[0] + V((0, bust * .15, 0)); S[1] = S[1] + V((0, bust * .35, 0))
+        S[2], S[3], S[4] = V((sh - ar * .45, ar * .9 + D * .22 + bust * .15, S[2].z - .012 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.60, S[4].z - .014 * T))
+        U = P.ring(z(.935), sh * .86, -D * .62, D * .44, 2.3); U[2], U[3], U[4] = V((sh * .78, ar * .85 + D * .08, U[2].z + .001 * T)), V((sh * .98, -.006 * T, U[3].z - .006 * T)), V((sh * .78, -ar * 1.25, U[4].z + .001 * T)); U[0] = U[0] + V((0, .002 * T, -.008 * T)); U[1] = U[1] + V((-sh * .04, .002 * T, -.004 * T))
+        N = P.ring(z(1.0), nk * 1.08, -nk * 1.45, nk * 1.15, 2.0, .004 * T)
         R += [(A, chest), (S, chest), (U, chest), (N, neck)]
         own = {5: {"Chest": 0.2, "Shoulder.L": 0.4, "UpperArm.L": 0.4}, 6: {"Shoulder.L": 0.45, "UpperArm.L": 0.55}, 7: {"Chest": 0.6, "Shoulder.L": 0.2, "UpperArm.L": 0.2}}; rows = []
         for r, (pts, w) in enumerate(R):
             rows.append([s.put(p, own[r] if r in own and k in (2, 3, 4) else {"Body": .7, "UpperLeg.L": .3} if r == 0 and k in (2, 3, 4) else w) for k, p in enumerate(pts)])
         h, top = P.h, P.T; hw = P.head * h / 2; c, j = P.chin, P.jaw
-        under = P.ring(c + h * .09, nk, -h * .22, h * .17, 2.0)
-        jaw = P.ring(c + h * .07, hw * (j * .82 + .20), -h * .20, h * .33, 2.0, h * .12); jaw[0] = V((0, h * .350, c)); jaw[1] = V((hw * j * .50, h * .325, c + h * .012)); jaw[2] = V((hw * (j * .74 + .16), h * .18, c + h * .085)); jaw[5], jaw[6] = V((jaw[5].x, -h * .30, c + h * .20)), V((0, -h * .33, c + h * .20))
-        for pts, w in ((under, mix("Neck", "Head", .6)), (jaw, head), (P.ring(c + h * .28, hw * (.50 + j * .56), -h * .42, h * .385, 2.25), head), (P.ring(c + h * .47, hw * .98, -h * .50, h * .385, 2.3), head), (P.ring(c + h * .66, hw, -h * .51, h * .400, 2.3), head), (P.ring(c + h * .84, hw * .86, -h * .44, h * .32, 2.2), head), (P.ring(c + h * .965, hw * .50, -h * .25, h * .16, 2.0), head)):
+        # the head, measured on his: as an egg seen from the front, flat in the face, and its back goes up from the nape. Each ring: width, back, front, and heights from the front to the back, in shares of the head
+        def round_(w, b_, f, lo, hi, p=2.3): return [V((q.x, q.y, c + h * (lo + (hi - lo) * (k / 6) ** 1.5))) for k, q in enumerate(P.ring(0, hw * w, b_ * h, f * h, p))]
+        under = [V((q.x, q.y, c + h * (.05 + .09 * k / 6))) for k, q in enumerate(P.ring(0, nk * 1.0, -.03 * h - nk, .03 * h + nk, 2.0))]
+        jaw = [V((hw * x * (1 if k < 2 else .72 + j * .5), f * h, c + z_ * h)) for k, (x, f, z_) in enumerate(((0, .345, 0), (.28 + .28 * j, .325, .035), (.74, .215, .125), (.80, .06, .165), (.62, -.05, .19), (.34, -.105, .19), (0, -.125, .18)))]
+        for pts, w in ((under, mix("Neck", "Head", .6)), (jaw, head), (round_(.66 + j * .48, -.25, .415, .21, .37), head), (round_(1.0, -.345, .425, .40, .49), head), (round_(1.0, -.355, .425, .63, .66), head), (round_(.90, -.315, .375, .82, .83, 2.2), head), (round_(.52, -.13, .24, .96, .95, 2.0), head)):
             rows.append([s.put(p, w) for p in pts])
         where = ["hips"] * 2 + ["torso"] * 6 + ["neck"] * 2 + ["head"] * 5
         for r in range(len(rows) - 1):
@@ -116,7 +119,7 @@ class Mesh:
                 share = (r - 2) / 5 if 2 <= r < 8 else r / 2 if r < 2 else (r - 10) / 5 if r >= 10 else 0
                 s.face([rows[r][k], rows[r + 1][k], rows[r + 1][k + 1], rows[r][k + 1]], where[r], "L", r, share, k)
         s.rings = {"trunk": rows}
-        t = s.put((0, -h * .04, top), head)
+        t = s.put((0, h * .06, top), head)
         for k in range(6): s.face([rows[-1][k], t, rows[-1][k + 1]], "head", "L", len(rows) - 1, 1.0, k)
         C = s.put((0, -.004 * T, P.crotch), body)
         a, sh_, h_ = rows[5], rows[6], rows[0]; s.arm_hole = [sh_[3], sh_[2], a[2], a[3], a[4], sh_[4]]; s.leg_hole = [h_[3], h_[2], h_[1], h_[0], C, h_[6], h_[5], h_[4]]
@@ -141,8 +144,8 @@ class Mesh:
     def _arm(s):
         P, T = s.P, s.P.T; r = P.arm * T; sh, el, wr = P.sh, P.el, P.wr; up, low = {"UpperArm.L": 1}, {"LowerArm.L": 1}
         # (place, half width outwards, half depth, how far its middle goes out): the muscles lean, they are not a pipe
-        L = [(sh.lerp(el, 0.34), r * 1.02, r * 1.14, .10, {"Shoulder.L": 0.12, "UpperArm.L": 0.88}, .12), (sh.lerp(el, .68), r * .92, r * 1.04, 0, up, .34), (el + (sh - el) * .13, r * .84, r * .90, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * .90, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
-             (el + (wr - el) * .14, r * .86, r * .96, 0, mix("UpperArm.L", "LowerArm.L", .9), .58), (el.lerp(wr, .36), r * .90, r * 1.06, .04, low, .68), (wr, r * .52, r * .70, 0, mix("LowerArm.L", "Wrist.L", .5), 1.0)]
+        L = [(sh.lerp(el, .34), r * 1.02, r * 1.38, .10, {"Shoulder.L": .12, "UpperArm.L": .88}, .12), (sh.lerp(el, .68), r * .92, r * 1.34, 0, up, .34), (el + (sh - el) * .13, r * .84, r * 1.16, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * 1.14, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
+             (el + (wr - el) * .14, r * .88, r * 1.20, 0, mix("UpperArm.L", "LowerArm.L", .9), .58), (el.lerp(wr, .36), r * .92, r * 1.26, .04, low, .68), (wr, r * .58, r * .84, 0, mix("LowerArm.L", "Wrist.L", .5), 1.0)]
         rings = []
         for at, o, d, off, _, _ in L:
             t = (wr - el if at.z < el.z - 1e-6 else el - sh).normalized(); out = V((-t.z, 0, t.x)).normalized(); fw = out.cross(t); fw = fw if fw.y > 0 else -fw; m = at + out * r * off
@@ -181,11 +184,14 @@ class Mesh:
         finger([wo[0], wi[0], mi[0], mo[0]], [sq(.45, .034, .0075), sq(.98, .043, .0050)], [w, w], 20)
 
     def _leg(s):
-        P, T = s.P, s.P.T; th, ca = P.thigh * T, P.calf * T; hip, kn, an = P.hip, P.knee, P.ankle; up, low = {"UpperLeg.L": 1}, {"LowerLeg.L": 1}; long = P.crotch - kn.z; top = P.crotch - long * .10; shin = kn.z - an.z; kr = (th + ca) * .40
+        P, T = s.P, s.P.T; th, ca = P.thigh * T, P.calf * T; hip, kn, an = P.hip, P.knee, P.ankle; up, low = {"UpperLeg.L": 1}, {"LowerLeg.L": 1}; long = P.crotch - kn.z; top = P.crotch - long * .10; shin = kn.z - an.z; kr = (th + ca) * .37
         # (height, middle x, half width, back, front, share)
-        L = [(top, max(th * 1.02 + .003 * T, hip.x), th, -th * 1.12, th * .98, mix("Body", "UpperLeg.L", .8), .10), (P.crotch - long * .48, hip.x * 1.03, th * .88, -th * .90, th * 1.04, up, .28), (kn.z + kr * .80, kn.x, kr * 1.0, -kr * .92, kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .1), .47), (kn.z, kn.x, kr * .94, -kr * .90, kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .5), .53),
-             (kn.z - kr * .80, kn.x, kr * .90, -kr * 1.00, kr * 1.00, mix("UpperLeg.L", "LowerLeg.L", .9), .59), (kn.z - shin * .38, kn.x * 1.01, ca, -ca * 1.38, ca * .80, low, .72), (an.z + .026 * T, an.x, ca * .60, -ca * .98, ca * .46, mix("LowerLeg.L", "Foot.L", .12), .97), (an.z + .004 * T, an.x, ca * .61, -ca * .98, ca * .52, mix("LowerLeg.L", "Foot.L", .5), .99)]
-        rings = [[V((x + math.cos(a) * h, (b + f) / 2 + math.sin(a) * (f - b) / 2, z + (.012 * T * math.cos(a) if i in (0, 1) else -.010 * T * math.sin(a) if i == 5 else 0))) for a in (math.pi * q / 4 for q in range(8))] for i, (z, x, h, b, f, _, _) in enumerate(L)]
+        ky, ay = kn.y, an.y; my = ky * .4
+        L = [(top, max(th * 1.02 + .003 * T, hip.x), th, -th * 1.52, th * 1.12, mix("Body", "UpperLeg.L", .8), .10), (P.crotch - long * .48, (hip.x + kn.x) / 2 * 1.03, th * .88, my - th * 1.16, my + th * 1.24, up, .28), (kn.z + kr * .80, kn.x, kr * 1.0, ky - kr * 1.05, ky + kr * 1.30, mix("UpperLeg.L", "LowerLeg.L", .1), .47), (kn.z, kn.x, kr * .94, ky - kr * 1.02, ky + kr * 1.28, mix("UpperLeg.L", "LowerLeg.L", .5), .53),
+             (kn.z - kr * .80, kn.x, kr * .92, ky - kr * 1.18, ky + kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .9), .59), (kn.z - shin * .32, kn.x * 1.02, ca, (ky + ay) / 2 - ca * 1.50, (ky + ay) / 2 + ca * .86, low, .70), (an.z + .026 * T, an.x, ca * .55, ay - ca * .86, ay + ca * .56, mix("LowerLeg.L", "Foot.L", .12), .97), (an.z + .004 * T, an.x, ca * .58, ay - ca * .88, ay + ca * .66, mix("LowerLeg.L", "Foot.L", .5), .99)]
+        # the loops lean, as the muscles do; under the seat the first one goes down, and there is its crease
+        lean = lambda i, a: T * (.010 * math.cos(a) - .012 * max(0, -math.sin(a)) if i == 0 else .012 * math.cos(a) if i == 1 else -.010 * math.sin(a) if i == 5 else 0)
+        rings = [[V((x + math.cos(a) * h, (b + f) / 2 + math.sin(a) * (f - b) / 2, z + lean(i, a))) for a in (math.pi * q / 4 for q in range(8))] for i, (z, x, h, b, f, _, _) in enumerate(L)]
         rings, ws = pinch(rings, [l[5] for l in L], 3, cap=1)
         A = s._tube(s.leg_hole, rings, ws, None, "leg", [l[6] for l in L]); s._foot(A)
 
@@ -306,14 +312,14 @@ class Mesh:
 
     # --- what goes on the head ---------------------------------------------------------------------------------------------------------
     def nose(s, b, colour, size=1.0):
-        P = s.P; h = P.h; z = P.chin + h * .36; f = h * .375; k = h * size; w = {"Head": 1}
+        P = s.P; h = P.h; z = P.chin + h * .32; f = h * .412; k = h * size; w = {"Head": 1}
         b.add([(0, f - .01 * k, z + .11 * k), (.040 * k, f - .02 * k, z), (-.040 * k, f - .02 * k, z), (0, f + .070 * k, z + .005 * k), (0, f - .01 * k, z - .035 * k)], [[0, 3, 1], [0, 2, 3], [3, 2, 4], [1, 3, 4], [0, 1, 4, 2]], colour, w, name="nose")
 
     def ears(s, b, colour, size=1.0, point=0.0):
         """point: metres that the tip goes out and up, for an elf or an orc"""
         P = s.P; h = P.h; x = P.head * h / 2; k = h * size
         for g in (1, -1):
-            at = lambda dx, f, z: (g * (x + dx * k), f * k - .03 * h, P.chin + h * .44 + z * k); tip = V(at(.075, -.085, .12)) + V((g * point, -point * .55, point * .45))
+            at = lambda dx, f, z: (g * (x + dx * k), f * k + .05 * h, P.chin + h * .38 + z * k); tip = V(at(.075, -.085, .12)) + V((g * point, -point * .55, point * .45))
             b.add([at(-.05, .05, .10), at(-.05, -.07, .11), at(-.05, -.05, -.09), at(-.05, .045, -.07), at(.045, .035, .085), tip, at(.045, -.045, -.06), at(.02, .04, -.05)], [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7], [0, 3, 2, 1]], colour, {"Head": 1}, name="ear")
 
     def cap(s, colour, faces=None, out=.03, name="hair"):

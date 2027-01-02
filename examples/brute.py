@@ -3,7 +3,7 @@
 from soft.person import *
 from soft.shape import *
 
-P = Person(tall=2.05, heads=7.2, legs=.44, shoulders=.142, chest=.112, waist=.094, hips=.094, deep=.082, belly=.010, neck=.045, arm=.046, thigh=.064, calf=.045, hand=1.35, foot=1.25, head=.86, jaw=.86, fingers=3, spread=20)
+P = Person(tall=2.05, heads=7.0, legs=.46, shoulders=.132, chest=.104, waist=.088, hips=.090, deep=.080, belly=.010, neck=.036, arm=.036, thigh=.056, calf=.041, hand=1.35, foot=1.25, head=.74, jaw=.86, fingers=3, spread=18)
 BONES, HALF, HEAD = {**P.BONES, "Hammer": ("Wrist.R", (-P.wr.x - .03, .02, P.wr.z - .09), (-P.wr.x - .03, .30, P.wr.z - .09))}, P.HALF, P.HEAD
 STYLE, QUADS = "lowpoly", True
 TRIS = 3500

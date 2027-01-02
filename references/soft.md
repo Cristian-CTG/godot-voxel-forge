@@ -58,6 +58,7 @@ def build():
 | | |
 |---|---|
 | `QUADS = True` | Each face of four sides is one plane for the eye. Without it they are cut in two at random, which is the look of another style, and a body looks like crumpled paper |
+| Usual measures | Taken from a finished body of that channel, pixel by pixel: 6.6 heads, legs .53 of the height, and half widths of shoulders .083, waist .048, hips .078 (widest just over the crotch), neck .016, thigh .034, calf .025, arm .015. Limbs are about 1.35 times deeper than wide, and the legs go a little back from hip to ankle. By eye everything comes out too thick |
 | trunk 12, arm 6, leg 8 | Not by chance: the hole of the shoulder has 6 points and that of the hip 8, so all is one skin. The shoulder comes down over the arm, which goes in **from below**, at the height of the armpit |
 | `m.wear(name, faces, colour, out)` | Clothes: faces of the body, pushed out. The skin below is taken away, so it cannot come out. Choose with `torso hips arms legs hands feet neck head`, joined with `\|`. `arms(0, .46)` is a short sleeve |
 | `m.band(b, name, "trunk", "arm" or "leg", ...)` | Belt, bracelet, collar; with `jag`, fur or torn cloth. It is a loop of the body, and bends with it |
