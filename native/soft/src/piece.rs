@@ -193,7 +193,8 @@ pub struct Solid {
 
 /// The normal of each corner of each face. Two faces share theirs if they lean apart less than `most`; in low poly, only those of a soft face
 pub fn corners(b: &Body, flat: bool, most: f32) -> Vec<Vec<V3>> {
-    let planes: Vec<V3> = b.f.iter().map(|f| unit(plane(&b.v, &f.q))).collect();
+    // a mouth that is closed has faces without area until it opens: they look ahead, as the face does
+    let planes: Vec<V3> = b.f.iter().map(|f| unit(plane(&b.v, &f.q))).map(|n| if len(n) > 0.5 { n } else { [0.0, -1.0, 0.0] }).collect();
     let mut of: Vec<Vec<(usize, usize)>> = vec![vec![]; b.v.len()];
     for (i, f) in b.f.iter().enumerate() {
         f.q.iter().enumerate().for_each(|(k, p)| of[*p].push((i, k)));

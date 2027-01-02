@@ -108,6 +108,7 @@ fn striped(b: &mut Body, l: &[Stripe]) {
 struct Bare {
     v: Vec<V3>,
     w: Vec<Weights>,
+    who: Vec<String>, // the part of each point
 }
 /// What can be measured, and a person would say later
 fn measure(rig: &Rig, bare: &[Bare], clips: &[Clip], floor: bool) -> Vec<String> {
@@ -127,10 +128,13 @@ fn measure(rig: &Rig, bare: &[Bare], clips: &[Clip], floor: bool) -> Vec<String>
         if let Some([_, face]) = rig.lean(&c.frames).filter(|f| !c.faced && f[1].abs() > 10.0) {
             fix.push(format!("clip {}: the face looks {:.0} degrees {}. If it is not on purpose: \"face\": 0", c.name, face.abs(), if face > 0.0 { "down" } else { "up" }));
         }
-        let lows = share(c.frames.len(), |i| { let m = rig.pose(&c.frames[i]); bare.iter().flat_map(|b| b.v.iter().zip(&b.w)).map(|(p, w)| bent(rig, &m, *p, w)[2]).fold(f32::MAX, f32::min) });
-        let (at, deep) = lows.iter().enumerate().fold((0, f32::MAX), |m, (i, v)| if *v < m.1 { (i, *v) } else { m });
+        let lows = share(c.frames.len(), |i| {
+            let now = rig.pose(&c.frames[i]);
+            bare.iter().flat_map(|b| b.v.iter().zip(&b.w).zip(&b.who)).map(|((p, w), who)| (bent(rig, &now, *p, w)[2], who)).fold((f32::MAX, ""), |m, (z, who)| if z < m.0 { (z, who) } else { m })
+        });
+        let (at, (deep, who)) = lows.iter().enumerate().fold((0, (f32::MAX, "")), |m, (i, v)| if v.0 < m.1 .0 { (i, *v) } else { m });
         if floor && deep - low.min(0.0) < -0.02 {
-            fix.push(format!("clip {}: something sinks {:.0} cm into the ground, at {:.2} s", c.name, (low.min(0.0) - deep) * 100.0, at as f32 / FPS));
+            fix.push(format!("clip {}: {who} sinks {:.0} cm into the ground, at {:.2} s", c.name, (low.min(0.0) - deep) * 100.0, at as f32 / FPS));
         }
     }
     fix
@@ -204,7 +208,11 @@ fn run() -> Result<String, String> {
     if stripes.iter().any(|s| s.hi <= s.lo || s.bands.iter().any(|b| b.1 >= paints.inks.len())) {
         return Err("STRIPES: a band goes from a smaller to a larger number".into());
     }
-    let bare: Vec<Bare> = bodies.iter().map(|b| Bare { v: b.v.clone(), w: b.w.clone() }).collect();
+    let bare: Vec<Bare> = bodies.iter().map(|b| {
+        let mut who = vec![String::new(); b.v.len()];
+        b.f.iter().for_each(|f| f.q.iter().for_each(|p| who[*p] = b.part(f).into()));
+        Bare { v: b.v.clone(), w: b.w.clone(), who }
+    }).collect();
 
     let mut shapes: Vec<(String, Vec<V3>)> = vec![];
     for k in j.need("looks")?.list()? {
@@ -220,6 +228,12 @@ fn run() -> Result<String, String> {
         }
     }
     let hang = j.need("hang")?.list()?.iter().map(many::<5>).collect::<Result<Vec<_>, _>>()?;
+    let mut touch = vec![vec![]; rig.bones.len()];
+    for (p, w) in bare.iter().flat_map(|b| b.v.iter().zip(&b.w)) {
+        if let Some((b, _)) = w.first().filter(|w| !hang.iter().any(|h| h[0] as usize == w.0)) {
+            touch[*b].push(*p);
+        }
+    }
     for c in if g.has("--still") { &[] } else { j.need("clips")?.list()? } {
         let n = c.need("name")?.text()?;
         let wanted = |k: &str| c.get(k).map(num).transpose();
@@ -236,6 +250,9 @@ fn run() -> Result<String, String> {
             rig.turn(&mut frames, "UpperArm.R", [0.0, o, 0.0]);
         }
         if c.get("plant").is_some_and(yes) {
+            let round = yes(c.need("loop")?);
+            rig.plant(&mut frames, &soles);
+            rig.lift(&mut frames, &touch, round);
             rig.plant(&mut frames, &soles);
         }
         opened.push(wanted("open")?.unwrap_or(0.0));
@@ -257,8 +274,11 @@ fn run() -> Result<String, String> {
     let was = whole_tris(&bodies);
     let (faults, near) = if clips.is_empty() { (vec![], vec![]) } else {
         let p = joints::Parts::new(&rig, &bodies, hang.iter().map(|h| h[0] as usize).collect());
-        let l = p.through(&clips);
-        let mut t = p.tell(&clips, &l, &hang, &opened);
+        if !hang.is_empty() {
+            clips.iter_mut().for_each(|c| p.clear(c));
+        }
+        let l = p.through(&clips, false);
+        let mut t = p.tell(&clips, &l, &opened);
         t.extend(p.bends(&clips));
         (t, l)
     };

@@ -21,19 +21,20 @@ pub fn hidden(bodies: &mut [Body], rig: &Rig, clips: &[Clip], moving: &HashSet<u
     let ways: Vec<V3> = (0..96).map(|i| { let z = 1.0 - (i as f32 + 0.5) / 96.0; let (s, c) = (i as f32 * 2.399_963).sin_cos(); let r = (1.0 - z * z).sqrt(); [c * r, s * r, z] }).collect();
     // what covered each way the last time is what most likely covers it now
     let mut left: Vec<(usize, usize, Vec<u32>)> = bodies.iter().enumerate().flat_map(|(i, b)| (0..b.f.len()).filter(move |f| !(b.name == "face" && b.f[*f].q.iter().any(|p| moving.contains(p)))).map(move |f| (i, f, vec![]))).collect();
-    for now in moments(rig, clips, 8) {
-        let v: Vec<Vec<V3>> = bodies.iter().map(|b| placed(b, rig, &now)).collect();
+    let look = |now: &[Place], left: Vec<(usize, usize, Vec<u32>)>, alone: bool| {
+        let each = |n: usize, work: &(dyn Fn(usize) -> Option<Vec<u32>> + Sync)| -> Vec<Option<Vec<u32>>> { if alone { (0..n).map(work).collect() } else { share(n, work) } };
+        let v: Vec<Vec<V3>> = bodies.iter().map(|b| placed(b, rig, now)).collect();
         type Soup = Vec<([V3; 3], u32)>;
         let soup = |own: Option<usize>| -> (Soup, Tree) {
             let mut l: Soup = bodies.iter().enumerate().filter(|(i, b)| !b.off || Some(*i) == own).flat_map(|(i, b)| { let v = &v[i]; b.f.iter().flat_map(move |f| cut(v, &f.q).into_iter().map(move |t| (t.map(|k| v[f.q[k]]), 0))) }).collect();
             l.iter_mut().enumerate().for_each(|(i, t)| t.1 = i as u32);
             (l.clone(), Tree::new(l))
         };
-        let soups = share(bodies.len() + 1, |i| match i {
+        let soups: Vec<Option<(Soup, Tree)>> = (0..=bodies.len()).map(|i| match i {
             0 => left.iter().any(|l| !bodies[l.0].off).then(|| soup(None)),
             i => (bodies[i - 1].off && left.iter().any(|l| l.0 == i - 1)).then(|| soup(Some(i - 1))),
-        });
-        let dark = share(left.len(), |k| {
+        }).collect();
+        let dark = each(left.len(), &|k| {
             let (i, f, last) = &left[k];
             let (q, v) = (&bodies[*i].f[*f].q, &v[*i]);
             let n = unit(plane(v, q));
@@ -52,10 +53,22 @@ pub fn hidden(bodies: &mut [Body], rig: &Rig, clips: &[Clip], moving: &HashSet<u
             }
             Some(seen)
         });
-        left = left.into_iter().zip(dark).filter_map(|((i, f, _), d)| Some((i, f, d?))).collect();
-        if left.is_empty() {
-            return 0;
-        }
+        left.into_iter().zip(dark).filter_map(|((i, f, _), d)| Some((i, f, d?))).collect::<Vec<_>>()
+    };
+    // the first moments leave few faces. Then each processor looks at its own piece of the clips
+    let all = moments(rig, clips, 8);
+    let first = all.len().min(2);
+    for now in &all[..first] {
+        left = look(now, left, false);
+    }
+    let rest = &all[first..];
+    let hands = std::thread::available_parallelism().map_or(4, |v| v.get()).min(rest.len().max(1));
+    let size = rest.len().div_ceil(hands).max(1);
+    for l in share(rest.len().div_ceil(size), |h| rest[h * size..].iter().take(size).fold(left.clone(), |l, now| if l.is_empty() { l } else { look(now, l, true) }).into_iter().map(|l| (l.0, l.1)).collect::<HashSet<_>>()) {
+        left.retain(|f| l.contains(&(f.0, f.1)));
+    }
+    if left.is_empty() {
+        return 0;
     }
     let gone: HashSet<(usize, usize)> = left.into_iter().map(|l| (l.0, l.1)).collect();
     let mut many = 0;

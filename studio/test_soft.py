@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks the characters with skin. Needs native/soft built; with Godot, also how they are seen there:   python3 studio/test_soft.py"""
-import json, os, shutil, struct, subprocess, sys, tempfile, unittest
+import json, math, os, shutil, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,7 +79,7 @@ class Soft(unittest.TestCase):
         self.assertIn("its lowest point is at 0.050 m", fix)
         self.assertIn("clip stare: the face looks 25 degrees down", fix)
         self.assertNotIn("clip fixed", fix)
-        self.assertRegex(fix, "clip dive: something sinks 15 cm")
+        self.assertRegex(fix, "clip dive: cone sinks 15 cm")
 
     def test_what_goes_wrong_when_it_moves(self):
         arm = '''from soft.shape import *
@@ -102,6 +102,53 @@ def build():
         self.assertRegex("\n".join(straw["fix"]), "joint LowerArm.L bends 80 degrees in bend, and 'arm.*' has 0 loops there. It needs 3")
         two = self.make(arm.replace("ARM", 'skin(b, across([(.3, 0, .9), (.3, 0, .6)], [.05, .05], 10), "blue", {"UpperArm.L": 1}, "upper"); skin(b, across([(.3, 0, .6), (.3, 0, .3)], [.05, .04], 10), "blue", {"LowerArm.L": 1}, "lower")'))
         self.assertRegex("\n".join(two["fix"]), "'lower.*' and 'upper.*' touch when still and come apart")
+
+    def test_what_hangs_leans_on_the_body_without_jumps(self):
+        code = '''from soft.shape import *
+PAINT = {"red": "#c04030", "blue": "#3050c0"}
+FLOOR = False
+BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "Body": ("Root", (0, 0, .1), (0, 0, .5)), "Tail": ("Body", (0, .2, .9), (0, .2, .4))}
+CLIPS = {"lean": {"seconds": 2, "loop": True, "keys": {0: {"Body": (0, 0, 0)}, 1: {"Body": (-35, 0, 0)}}}}
+HANGS
+def build():
+    b = Body()
+    skin(b, [level(z, 0, .15, -.15, .15, 12, 2) for z in (.1, .3, .5, .7, .9)], "red", {"Body": 1}, "trunk")
+    skin(b, across([(0, .2, .88), (0, .2, .4)], [.03, .03], 8), "blue", {"Tail": 1}, "rope")
+    return b
+'''
+        stiff = self.make(code.replace("HANGS", "HANG = {}").replace('"keys": {0: {"Body": (0, 0, 0)}, 1: {"Body": (-35, 0, 0)}}', '"keys": {0: {"Body": (0, 0, 0)}, 1: {"Body": (-35, 0, 0), "Tail": (35, 0, 0)}}'))
+        self.assertRegex("\n".join(stiff["fix"]), "rope .* into trunk")      # straight down, it goes into the trunk
+        s = self.make(code.replace("HANGS", 'HANG = {"Tail": (1.5, .3, 60, 0)}'), save=self.dir / "a.glb")
+        self.assertFalse([f for f in s["fix"] if "goes through" in f], s["fix"])
+        j, b = glb(self.dir / "a.glb")
+        tail = next(i for i, n in enumerate(j["nodes"]) if n["name"] == "Tail")
+        a = j["animations"][0]
+        k = next(a["samplers"][c["sampler"]] for c in a["channels"] if c["target"] == {"node": tail, "path": "rotation"})
+        t, q = [x[0] for x in read(j, b, k["input"])], read(j, b, k["output"])
+        fast = max(2 * math.degrees(math.acos(min(1, abs(sum(x * y for x, y in zip(*p)))))) / max((u - v) * 30, 1) for p, u, v in zip(zip(q, q[1:]), t[1:], t))
+        self.assertLess(fast, 8)
+
+    def test_a_closed_mouth_has_normals(self):
+        code = CONE + "def face(open=0):\n    b = Body(); v = [(-.02, .3, .5), (.02, .3, .5), (.02, .3, .5 + open), (-.02, .3, .5 + open)]\n    b.add(v, [[0, 1, 2], [0, 2, 3]], 'white', {'Head': 1}, True, 'mouth', turn=False)\n    return b\nLOOKS = {'shout': {'open': .03}}\n"
+        self.assertTrue(self.make(code, style="lowpoly", still=True, save=self.dir / "a.glb")["ok"])
+        j, b = glb(self.dir / "a.glb")
+        for m in j["meshes"]:
+            for n in read(j, b, m["primitives"][0]["attributes"]["NORMAL"]):
+                self.assertAlmostEqual(math.hypot(*n), 1, 3)
+
+    def test_trousers_are_not_a_fault(self):
+        code = '''from soft.shape import *
+PAINT = {"red": "#c04030", "blue": "#3050c0"}
+FLOOR = False
+BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "Body": ("Root", (0, 0, .9), (0, 0, 1.1)), "UpperLeg.L": ("Body", (.1, 0, .85), (.1, 0, .45)), "LowerLeg.L": ("UpperLeg.L", (.1, 0, .45), (.1, 0, .1))}
+CLIPS = {"step": {"seconds": .5, "keys": {0: {"UpperLeg.L": (0, 0, 0)}, .5: {"UpperLeg.L": (-45, 0, 0)}}}}
+def build():
+    b = Body()
+    skin(b, [level(z, 0, .17, -.12, .12, 12, 2.3) for z in (.75, .85, 1.0, 1.2)], "red", {"Body": 1}, "hips")
+    limb(b, BONES, ["UpperLeg.L", "LowerLeg.L"], [(0, .11), (1, .07)], "red", "leg", root="Body")
+    return b
+'''
+        self.assertFalse([f for f in self.make(code)["fix"] if "goes through" in f])
 
     def test_only_what_is_not_seen_is_left_out(self):
         inner = CONE.replace("    return b", "    skin(b, [level(z, 0, r, -r, r, 12, 2) for z, r in ((.3, .05), (.5, .05))], 'blue', {'Body': 1}, 'inside')\n    return b").replace("ends=(False, False)", "ends=(True, True)")

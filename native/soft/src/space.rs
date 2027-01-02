@@ -191,6 +191,11 @@ impl Tree {
     }
     /// Distance to the nearest triangle that is wanted, or reach
     pub fn near(&self, p: V3, reach: f32, want: impl Fn(u32) -> bool) -> f32 {
+        self.nearest(p, reach, want).map_or(reach, |q| len(sub(q, p)))
+    }
+    /// The place of the surface that is nearest, if it is within reach
+    pub fn nearest(&self, p: V3, reach: f32, want: impl Fn(u32) -> bool) -> Option<V3> {
+        let mut found = None;
         let (mut best, mut todo, mut n) = (reach * reach, [0u32; 64], usize::from(!self.nodes.is_empty()));
         while n > 0 {
             n -= 1;
@@ -208,12 +213,16 @@ impl Tree {
             }
             for (t, who) in &self.tris[b.first as usize..][..b.many as usize] {
                 if want(*who) {
-                    let v = sub(p, closest(p, t));
-                    best = best.min(dot(v, v));
+                    let q = closest(p, t);
+                    let v = sub(p, q);
+                    if dot(v, v) < best {
+                        best = dot(v, v);
+                        found = Some(q);
+                    }
                 }
             }
         }
-        best.sqrt()
+        found
     }
 }
 /// The place of a triangle that is nearest to p

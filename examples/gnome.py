@@ -77,7 +77,7 @@ def build():
     skin(b, across([(.250, .062, .300), (.240, .088, .284), (.236, .098, .262)], [.014, .016, .008], 7, 2), "glove", only("Wrist.L"), "thumb")
     # trousers and boot are one skin: two tubes, one inside of the other, cross when the knee bends. Three loops at the knee, three at the ankle
     knee, ankle = (lambda k: mix("UpperLeg.L", "LowerLeg.L", k)), (lambda k: mix("LowerLeg.L", "Foot.L", k))
-    L = [(.290, .078, .070, -.075, .080, mix("Body", "UpperLeg.L", .5)), (.218, .083, .065, -.064, .075, knee(.1)), (.180, .085, .060, -.058, .068, knee(.5)), (.172, .088, .060, -.066, .058, knee(.6)), (.168, .088, .068, -.080, .064, knee(.65)), (.138, .089, .066, -.080, .062, knee(.95)),
+    L = [(.290, .078, .070, -.075, .080, mix("Body", "UpperLeg.L", .5)), (.218, .083, .065, -.064, .075, knee(.1)), (.180, .085, .060, -.058, .068, knee(.5)), (.172, .088, .060, -.066, .058, knee(.6)), (.168, .088, .068, -.080, .064, knee(.65)), (.138, .089, .066, -.080, .055, knee(.95)),
          (.100, .090, .063, -.081, .065, ankle(.1)), (.070, .091, .061, -.082, .071, ankle(.5)), (.030, .092, .060, -.082, .078, ankle(1))]
     skin(b, [level(z, x, h, k, f, 12, 2.2) for z, x, h, k, f, _ in L], ["belt"] * 3 + ["boot"] * 5, [q[5] for q in L], "leg")
     skin(b, [[(.094 + a + (f - .03) * .10, f, mid + c) for a, c in section(10, hx, hz, 2.4)] for f, hx, mid, hz in ((.045, .058, .052, .040), (.075, .064, .050, .038), (.125, .060, .052, .038), (.155, .042, .058, .034), (.170, .016, .066, .020))], "boot", only("Foot.L"), "toe")

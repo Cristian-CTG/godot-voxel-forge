@@ -15,6 +15,7 @@ pub struct Bone {
     pub way: V3, // from its head to its tail
 }
 pub type Frame = Vec<(V3, Quat)>;
+#[derive(Clone)]
 pub struct Clip {
     pub name: String,
     pub round: bool, // it repeats
@@ -321,6 +322,38 @@ impl Rig {
         }
         for (i, f) in clip.iter_mut().enumerate() {
             f[b] = ([0.0; 3], turned(Place::NONE.turn, free[i].turn, arc(stiff(i), out[i])));
+        }
+    }
+    /// Takes out of the ground what is not a foot: a knee, a pack, a back. The whole body goes up and the feet stay where they were. points: those of each bone
+    pub fn lift(&self, clip: &mut [Frame], points: &[Vec<V3>], round: bool) {
+        let (Some(body), n) = (self.find("Body"), clip.len()) else { return };
+        let legs = self.legs();
+        let goals: Vec<Vec<V3>> = clip.iter().map(|f| { let m = self.pose(f); legs.iter().map(|l| m[l.2].at).collect() }).collect();
+        for _ in 0..4 {
+            let deep = share(n, |i| { let m = self.pose(&clip[i]); points.iter().enumerate().filter(|(b, _)| !legs.iter().any(|l| l.2 == *b)).flat_map(|(b, l)| l.iter().map(move |p| (b, p))).map(|(b, p)| -m[b].of(sub(*p, self.bones[b].at))[2]).fold(0.0, f32::max) });
+            if deep.iter().all(|d| *d < 0.003) {
+                break;
+            }
+            // it goes up before it touches, and without a jump
+            let at = |l: &[f32], i: usize, d: i32| { let k = i as i32 + d; l[if round { k.rem_euclid(n as i32 - 1) } else { k.clamp(0, n as i32 - 1) } as usize] };
+            let wide: Vec<f32> = (0..n).map(|i| (-4..=4).map(|d| at(&deep, i, d)).fold(0.0, f32::max)).collect();
+            for (i, f) in clip.iter_mut().enumerate() {
+                let up = (-4..=4).map(|d| at(&wide, i, d)).sum::<f32>() / 9.0;
+                if up < 1e-4 {
+                    continue;
+                }
+                let p = self.bones[body].parent.map_or(Place::NONE.turn, |p| self.pose(f)[p].turn);
+                f[body].0 = add(f[body].0, q_turn(q_back(p), [0.0, 0.0, up]));
+                let mut m = self.pose(f);
+                for (&(u, l, e), goal) in legs.iter().zip(&goals[i]) {
+                    let (tip, turn) = (self.tip(l, e), m[e].turn);
+                    reach(&mut m, u, l, tip, *goal, None);
+                    m[e] = Place { turn, at: m[l].of(tip) };
+                    for b in [u, l, e] {
+                        f[b] = self.own(&m, b);
+                    }
+                }
+            }
         }
     }
     /// Takes the feet out of the ground, bending the knee. A library was made for other legs: with shorter ones its steps sink. soles: the points of each bone

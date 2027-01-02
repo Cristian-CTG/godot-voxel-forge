@@ -68,11 +68,12 @@ HANG = {"Lantern": (1.5, .18, 40, 0)}      # swings in a second, damping, most d
 - In keys, y looks backwards: a hand ahead has y negative. `Body.loc` lowers the hips and the feet stay where they are. What can be moved: a bone (`"Chest"`, degrees), `"Body.loc"`, `"Foot.L.loc"`, `"Hand.L.to"` (a place) with `"Hand.L.of": "Chest"` if that place travels with a bone, and `"Knee.L"` (where it looks). `"ease"` in a key: smooth, linear, snap, out or hold.
 - `from` takes a clip from another `.glb`, given in `library`. It works with the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) of Quaternius (CC0), which is not included, and with any `.glb` made here.
 - Those libraries carry the head low and the back bent. `back` and `face` put the middle of both where you say, in degrees, and the movement stays. `open` takes the arms away from what hangs at the belt. The feet are planted for the length of these legs.
-- What hangs moves by itself in every clip.
+- What hangs (`HANG`) moves by itself in every clip, and leans on the body in place of going into it: of 61 slants in each frame it takes the way through the whole clip that crosses least and does not jump. Hands that hit a beard from both sides still cross it.
+- The feet of a library clip are planted, and if a knee, a pack or a back sinks the whole body goes up. `"plant": False` leaves it as it came.
 
 ## What it measures
 
-Height over the ground, triangles against `TRIS`, feet that sink, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good or if it resembles the sheet: that is `critique`, and your eyes.
+Height over the ground, triangles against `TRIS`, what sinks, and with which part, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good or if it resembles the sheet: that is `critique`, and your eyes.
 
 In every clip, every second frame, it also measures:
 
@@ -85,7 +86,7 @@ In every clip, every second frame, it also measures:
 | `touch when still and come apart` | One skin, or one goes further into the other |
 | `gets thin when it bends` | The usual skinning of every engine loses width past some 120 degrees. Bend less |
 
-It ignores what was already inside when modelled, what sinks up to 1 cm (for 1.3 m of height), cloth over its own joint and parts marked as soft. A fist through the beard between two measured frames can escape.
+Trousers that bend at the hips are not a fault, and fingers need two loops and not three. It ignores what was already inside when modelled, what sinks up to 1 cm (for 1.3 m of height), cloth over its own joint and parts marked as soft. A fist through the beard between two measured frames can escape.
 
 ## What is one skin, and what is apart
 

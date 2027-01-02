@@ -1,7 +1,7 @@
 //! What goes wrong when it moves: a part that goes through another, a joint without loops to bend, two parts that come apart.
 
 use crate::maths::*;
-use crate::motion::{Clip, Rig, FPS};
+use crate::motion::{Clip, Frame, Rig, FPS};
 use crate::piece::*;
 use crate::space::*;
 use crate::spare::placed;
@@ -33,12 +33,20 @@ pub struct Parts<'a> {
     rest: Moment,
     pub tall: f32,
     swings: Vec<usize>,
+    hung: Vec<bool>, // the whole part follows what swings
 }
 /// Where everything is at a moment
 struct Moment {
     v: Vec<Vec<V3>>,
     ends: Vec<[V3; 2]>,
     trees: Vec<OnceLock<Tree>>,
+}
+
+/// A direction, as long as its angle, as a turn
+fn of_vector(v: V3) -> Quat {
+    let a = len(v);
+    let k = if a < 1e-7 { 0.5 } else { (a * 0.5).sin() / a };
+    q_unit([v[0] * k, v[1] * k, v[2] * k, (a * 0.5).cos()])
 }
 
 impl<'a> Parts<'a> {
@@ -59,9 +67,14 @@ impl<'a> Parts<'a> {
                     tris: mine.iter().flat_map(|f| cut(&b.v, &f.q).into_iter().map(|t| t.map(|k| f.q[k]))).collect(), bones: points.iter().filter_map(|q| b.w[*q].first().map(|w| w.0)).collect(), points });
             }
         }
+        // what hangs from one bone is one thing, however many parts it has
+        let hung: Vec<bool> = all.iter().map(|p: &Part| p.bones.iter().all(|b| swings.contains(b))).collect();
+        for (p, _) in all.iter_mut().zip(&hung).filter(|p| *p.1 && p.0.bones.len() == 1) {
+            p.name = p.bones.iter().map(|b| rig.bones[*b].name.clone()).collect();
+        }
         let z = bodies.iter().flat_map(|b| &b.v).fold((f32::MAX, f32::MIN), |(a, c), p| (a.min(p[2]), c.max(p[2])));
         let rest = Self::moment(bodies, &all, bodies.iter().map(|b| b.v.clone()).collect());
-        Self { rig, bodies, all, rest, tall: z.1 - z.0, swings }
+        Self { rig, bodies, all, rest, tall: z.1 - z.0, swings, hung }
     }
     fn moment(_: &[Body], all: &[Part], v: Vec<Vec<V3>>) -> Moment {
         let ends = all.iter().map(|p| p.points.iter().map(|q| v[p.body][*q]).fold([[f32::MAX; 3], [f32::MIN; 3]], |[l, h], p| [std::array::from_fn(|i| l[i].min(p[i])), std::array::from_fn(|i| h[i].max(p[i]))])).collect();
@@ -106,7 +119,11 @@ impl<'a> Parts<'a> {
         let Some(top) = self.all[a].bones.iter().filter_map(|k| under(*k)).min() else { return false };
         let whole = self.all[a].bones.iter().all(|k| under(*k) == Some(top) || self.rig.bones[top].parent == Some(*k));
         let apart = self.all[b].bones.iter().any(|k| under(*k).is_none());
-        whole && apart && self.tree(&self.rest, b).holds(add(self.rig.bones[top].at, mul(self.rig.bones[top].way, 0.1)))
+        // trousers go around the hips, and cover nothing: what is covered is inside already at rest, where the thigh begins
+        let (at, way) = (self.rig.bones[top].at, self.rig.bones[top].way);
+        let v = &self.bodies[self.all[a].body].v;
+        let high: Vec<V3> = self.all[a].points.iter().map(|q| v[*q]).filter(|p| dot(sub(*p, at), way) < 0.3 * dot(way, way)).collect();
+        whole && apart && !high.is_empty() && high.iter().filter(|p| self.tree(&self.rest, b).holds(**p)).count() * 5 >= high.len() * 4 && self.tree(&self.rest, b).holds(add(self.rig.bones[top].at, mul(self.rig.bones[top].way, 0.1)))
     }
     fn out(&self, m: &Moment, pose: &[Place], a: usize, b: usize, q: usize) -> f32 {
         let (body, k) = (self.all[a].body, self.bodies[self.all[a].body].w[q].first().map_or(0, |w| w.0));
@@ -134,7 +151,8 @@ impl<'a> Parts<'a> {
         if t.holds(core) && !t.holds(p) { 0.0 } else { now }
     }
     /// What goes through what in each clip, the worst moment of each pair. Only what is deeper than how it was modelled
-    pub fn through(&self, clips: &[Clip]) -> Vec<Through> {
+    pub fn through(&self, clips: &[Clip], arms: bool) -> Vec<Through> {
+        let arm: Vec<bool> = self.all.iter().map(|p| p.bones.iter().any(|b| self.over(*b).any(|o| self.rig.bones[o].name.starts_with("UpperArm.")))).collect();
         let least = 0.010 * (self.tall / 1.3).max(0.4);
         let times: Vec<(usize, usize)> = clips.iter().enumerate().flat_map(|(i, c)| (0..c.frames.len() - usize::from(c.round)).step_by(2).map(move |f| (i, f))).collect();
         let cover: HashSet<(usize, usize)> = (0..self.all.len()).flat_map(|a| (0..self.all.len()).map(move |b| (a, b))).filter(|(a, b)| a != b && self.covered(*a, *b)).collect();
@@ -143,7 +161,7 @@ impl<'a> Parts<'a> {
             let (m, pose) = (self.when(&clips[clip], frame), self.rig.pose(&clips[clip].frames[frame]));
             let mut out: Vec<(usize, usize, f32, V3)> = vec![];
             for a in (0..self.all.len()).filter(|a| !self.all[*a].soft) {
-                for b in (0..self.all.len()).filter(|b| *b != a) {
+                for b in (0..self.all.len()).filter(|b| *b != a && (!arms || (arm[a] || arm[*b]) && !self.hung[a] && !self.hung[*b])) {
                     let (x, y) = (&m.ends[a], &m.ends[b]);
                     if (0..3).any(|k| x[1][k] < y[0][k] + least || x[0][k] > y[1][k] - least) || self.all[a].bones == self.all[b].bones && self.all[a].bones.len() == 1 {
                         continue;
@@ -188,7 +206,7 @@ impl<'a> Parts<'a> {
         for ((clip, frame), (a, b, deep, at)) in times.iter().zip(found).flat_map(|(t, l)| l.into_iter().map(move |f| (*t, f))) {
             let who = [self.all[a].name.clone(), self.all[b].name.clone()];
             let (out, deep) = (deep < 0.0, deep.abs());
-            let arm = [a, b].iter().any(|p| self.all[*p].bones.iter().any(|b| self.over(*b).any(|o| self.rig.bones[o].name.starts_with("UpperArm."))));
+            let arm = (arm[a] || arm[b]) && !self.hung[a] && !self.hung[b];
             match all.iter_mut().find(|o| o.clip == clip && (o.who == who || o.who[0] == who[1] && o.who[1] == who[0])) {
                 Some(o) if o.deep < deep => *o = Through { clip, frame, who, deep, out, at, arm },
                 Some(_) => {}
@@ -198,17 +216,108 @@ impl<'a> Parts<'a> {
         all.sort_by(|a, b| b.deep.total_cmp(&a.deep));
         all
     }
-    /// How far the arms have to open so that nothing goes through, if that is enough
-    fn opening(&self, c: &Clip, hang: &[[f32; 5]]) -> Option<f32> {
-        (1..=7).map(|k| k as f32 * 4.0).find(|o| {
-            let mut frames = c.frames.clone();
-            self.rig.turn(&mut frames, "UpperArm.L", [0.0, -o, 0.0]);
-            self.rig.turn(&mut frames, "UpperArm.R", [0.0, *o, 0.0]);
-            hang.iter().for_each(|h| self.rig.hang(&mut frames, *h, c.round));
-            !self.through(&[Clip { name: c.name.clone(), round: c.round, faced: c.faced, frames }]).iter().any(|t| t.arm)
-        })
+    /// What hangs leans on the body and does not go into it. In each frame many slants are tried, and then the way through the whole clip that crosses least and moves least is taken:
+    /// pushing frame by frame it would leave by one side and then by the other, or too late
+    pub fn clear(&self, c: &mut Clip) {
+        let n = c.frames.len() - usize::from(c.round);
+        let there: Vec<Moment> = share(n, |i| self.when(c, i));
+        for &b in &self.swings {
+            let bone = &self.rig.bones[b];
+            let free = |o: usize| !self.hung[o] && !self.all[o].soft;
+            // its points: some of them, far from each other
+            let mut left: Vec<(usize, usize)> = self.all.iter().enumerate().filter(|(_, p)| !p.soft).flat_map(|(i, p)| p.points.iter().filter(|q| self.bodies[p.body].w[**q].first().is_some_and(|w| w.0 == b)).map(move |q| (i, *q))).collect();
+            let still = |(i, q): (usize, usize)| self.bodies[self.all[i].body].v[q];
+            let wide = left.iter().map(|p| len(sub(still(*p), bone.at))).fold(0.0, f32::max);
+            left.retain(|p| len(sub(still(*p), bone.at)) > len(bone.way) * 0.3);
+            let mut mine: Vec<(usize, usize)> = vec![];
+            while mine.len() < 24 && !left.is_empty() {
+                let far = |p: &(usize, usize)| mine.iter().map(|m| len(sub(still(*m), still(*p)))).fold(len(sub(still(*p), bone.at)), f32::min);
+                let k = (0..left.len()).max_by(|x, y| far(&left[*x]).total_cmp(&far(&left[*y]))).unwrap_or(0);
+                mine.push(left.swap_remove(k));
+            }
+            if mine.is_empty() {
+                continue;
+            }
+            // how deep it was modelled in each part. None: they are joined there
+            let was: Vec<Vec<Option<f32>>> = share(mine.len(), |k| (0..self.all.len()).map(|o| (free(o) && o != mine[k].0 && !self.joined(mine[k].0, mine[k].1, o)).then(|| self.deep(&self.rest, o, still(mine[k])))).collect());
+            let whole: Vec<usize> = (0..self.all.len()).filter(|i| self.all[*i].bones.len() == 1 && self.all[*i].bones.contains(&b)).collect();
+            let other: Vec<(usize, usize)> = (0..self.all.len()).filter(|o| free(*o) && !whole.is_empty()).flat_map(|o| self.all[o].points.iter().map(move |q| (o, *q))).filter(|(o, q)| !self.joined(*o, *q, whole[0])).collect();
+            // slants, in two turns across the bone
+            let u = side(bone.way);
+            let v = unit(cross(bone.way, u));
+            let slants: Vec<V3> = std::iter::once([0.0; 3]).chain([7.0f32, 15.0, 25.0, 38.0, 55.0].into_iter().flat_map(|d| (0..12).map(move |k| (d.to_radians(), k as f32 * std::f32::consts::TAU / 12.0))).map(|(d, a)| add(mul(u, d * a.cos()), mul(v, d * a.sin())))).collect();
+            let deep = |i: usize, s: V3| {
+                let (m, f) = (&there[i], &c.frames[i]);
+                let pose = self.rig.pose(f);
+                let now = Place { turn: q_mul(pose[b].turn, of_vector(s)), at: pose[b].at };
+                let mut worst = 0.0f32;
+                for (p, was) in mine.iter().zip(&was) {
+                    let at = now.of(sub(still(*p), bone.at));
+                    for (o, was) in was.iter().enumerate() {
+                        let (Some(was), e) = (was, &m.ends[o]) else { continue };
+                        if (0..3).all(|k| at[k] > e[0][k] && at[k] < e[1][k]) {
+                            worst = worst.max(self.deep(m, o, at) - was);
+                        }
+                    }
+                }
+                let back = q_back(now.turn);
+                for &(o, q) in &other {
+                    let d = sub(m.v[self.all[o].body][q], now.at);
+                    if dot(d, d) > wide * wide {
+                        continue;
+                    }
+                    let own = add(q_turn(back, d), bone.at);
+                    for &i in &whole {
+                        let e = &self.rest.ends[i];
+                        if (0..3).all(|k| own[k] > e[0][k] && own[k] < e[1][k]) {
+                            worst = worst.max(self.deep(&self.rest, i, own) - self.deep(&self.rest, i, self.bodies[self.all[o].body].v[q]));
+                        }
+                    }
+                }
+                worst
+            };
+            let touch: Vec<bool> = share(n, |i| deep(i, [0.0; 3]) >= 0.004);
+            if !touch.contains(&true) {
+                continue;
+            }
+            // far in time from any touch it stays as it is, and there is nothing to try
+            let close: Vec<bool> = (0..n as i32).map(|i| (-10..=10).any(|d| touch[if c.round { (i + d).rem_euclid(n as i32) } else { (i + d).clamp(0, n as i32 - 1) } as usize])).collect();
+            let cost: Vec<Vec<f32>> = share(n, |i| slants.iter().map(|s| { let d = (if close[i] { deep(i, *s) } else { 0.0 } - 0.002).max(0.0) * 100.0; d * d + dot(*s, *s) }).collect());
+            let step: Vec<Vec<f32>> = slants.iter().map(|a| slants.iter().map(|b| { let d = sub(*a, *b); dot(d, d) * 30.0 }).collect()).collect();
+            // a clip that repeats is walked three times, and the middle one is kept
+            let long = if c.round { n * 3 } else { n };
+            let (mut sum, mut from) = (cost[0].clone(), vec![]);
+            for i in 1..long {
+                let best: Vec<(usize, f32)> = step.iter().map(|s| sum.iter().zip(s).map(|(a, b)| a + b).enumerate().fold((0, f32::MAX), |m, k| if k.1 < m.1 { k } else { m })).collect();
+                sum = best.iter().zip(&cost[i % n]).map(|(b, c)| b.1 + c).collect();
+                from.push(best.into_iter().map(|b| b.0).collect::<Vec<_>>());
+            }
+            let mut way = vec![(0..slants.len()).fold(0, |m, k| if sum[k] < sum[m] { k } else { m })];
+            for f in from.iter().rev() {
+                way.push(f[way[way.len() - 1]]);
+            }
+            way.reverse();
+            let n = n as i32;
+            let at = |q: i32| slants[way[if c.round { q.rem_euclid(n) + n } else { q.clamp(0, n - 1) } as usize]];
+            for (i, f) in c.frames.iter_mut().enumerate() {
+                let sum = (-2i32..=2).fold([0.0; 3], |s, d| add(s, mul(at(i as i32 + d), (3 - d.abs()) as f32)));
+                f[b].1 = q_unit(q_mul(f[b].1, of_vector(mul(sum, 1.0 / 9.0))));
+            }
+        }
     }
-    pub fn tell(&self, clips: &[Clip], found: &[Through], hang: &[[f32; 5]], opened: &[f32]) -> Vec<String> {
+    /// How far the arms have to open so that nothing goes through, if that is enough
+    fn opening(&self, c: &Clip, bad: &[usize]) -> Option<f32> {
+        // first its worst moments: if they never come out, the rest does not matter
+        let worst: Vec<Frame> = bad.iter().map(|f| c.frames[*f].clone()).collect();
+        let clean = |o: f32, frames: &[Frame], round: bool| {
+            let mut frames = frames.to_vec();
+            self.rig.turn(&mut frames, "UpperArm.L", [0.0, -o, 0.0]);
+            self.rig.turn(&mut frames, "UpperArm.R", [0.0, o, 0.0]);
+            self.through(&[Clip { name: c.name.clone(), round, faced: c.faced, frames }], true).is_empty()
+        };
+        (1..=7).map(|k| k as f32 * 4.0).find(|o| worst.iter().all(|f| clean(*o, std::slice::from_ref(f), false)) && clean(*o, &c.frames, c.round))
+    }
+    pub fn tell(&self, clips: &[Clip], found: &[Through], opened: &[f32]) -> Vec<String> {
         let mut out = vec![];
         for (i, c) in clips.iter().enumerate() {
             let mine: Vec<&Through> = found.iter().filter(|t| t.clip == i).collect();
@@ -216,7 +325,7 @@ impl<'a> Parts<'a> {
                 continue;
             }
             let l: Vec<String> = mine.iter().take(4).map(|t| format!("{} {:.1} cm {} {} at {:.2} s", t.who[0], t.deep * 100.0, if t.out { "out of" } else { "into" }, t.who[1], t.frame as f32 / FPS)).collect();
-            let way = if !mine.iter().any(|t| t.arm) { String::new() } else { self.opening(c, hang).map_or(". Opening the arms is not enough: change the pose, or make that part thinner".into(), |o| format!(". With \"open\": {:.0} the arms come out", opened[i] + o)) };
+            let way = if !mine.iter().any(|t| t.arm) { String::new() } else { self.opening(c, &mine.iter().filter(|t| t.arm).map(|t| t.frame).collect::<Vec<_>>()).map_or(". Opening the arms is not enough: change the pose, or make that part thinner".into(), |o| format!(". With \"open\": {:.0} the arms come out", opened[i] + o)) };
             out.push(format!("clip {}: goes through: {}{}{way}", c.name, l.join("; "), if mine.len() > 4 { format!("; and {} more", mine.len() - 4) } else { String::new() }));
         }
         out
@@ -260,7 +369,7 @@ impl<'a> Parts<'a> {
                 many.sort_unstable();
                 let loops = many.get(many.len() / 2).copied().unwrap_or(0);
                 let shared = p.points.iter().any(|q| w[*q].len() > 1 && along(*q).abs() < r * 1.5);
-                let need = if most > 50.0 { 3 } else { 2 };
+                let need = if most > 50.0 && r > self.tall * 0.01 { 3 } else { 2 }; // a finger folds well with two
                 if loops >= need && !shared {
                     out.push(format!("joint {name} bends {most:.0} degrees in {}, and no point of '{}' is shared by both bones: it breaks in a fold. Give the loop on the joint half to {} and half to {name}", clips[clip].name, p.name, self.rig.bones[up].name));
                     continue;
@@ -287,7 +396,7 @@ impl<'a> Parts<'a> {
                     // if one goes well into the other, turning opens nothing. If they only touch, the outer side opens
                     let into = |a: usize, c: usize| self.all[a].points.iter().map(|q| self.deep(&self.rest, c, self.bodies[self.all[a].body].v[*q])).fold(0.0, f32::max);
                     let touch: Vec<usize> = p.points.iter().copied().filter(|q| self.tree(&self.rest, k).near(self.bodies[p.body].v[*q], 0.01, |_| true) < 0.002).collect();
-                    if touch.is_empty() || into(i, k).max(into(k, i)) > 0.005 {
+                    if touch.is_empty() || touch.iter().any(|q| self.bodies[p.body].w[*q].len() > 1) || into(i, k).max(into(k, i)) > 0.005 {
                         continue;
                     }
                     let m = self.when(&clips[clip], frame);
