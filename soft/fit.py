@@ -98,7 +98,7 @@ class Fit:
             if ("trunk", "x") in step and ("leg", "x") in step:
                 a, b_, c = step["trunk", "x"], step["leg", "x"], (1 - s.crotch + .012) * s.n
                 for r in range(s.n + 1): k = max(0.0, min(1.0, (r - c + 5) / 10)); m = a[r][3] * (1 - k) + b_[r][3] * k; a[r][3] = b_[r][3] = m; b_[r][2] *= max(0.0, min(1.0, (r - c) / 8))
-            s.steps.append(step); s.miss = sum(abs(x[1][i] - x[0][i]) for x in both.values() for i in (0, 1)) / len(both) / 2
+            s.steps.append(step)
             for b in bodies: b.v = [s.move(step, p, w, h) for p, w, h in zip(b.v, b.w, s.locks(b))]
         return s
 
