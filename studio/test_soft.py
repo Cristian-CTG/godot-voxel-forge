@@ -4,6 +4,7 @@ import json, math, os, shutil, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+os.environ["SOFT_TWEAKS"] = tempfile.mkdtemp(prefix="tweaks")      # the parts as the code has them, whatever was moved by hand in this copy
 KIT = HERE.parent
 sys.path.insert(0, str(HERE))
 import soft
@@ -293,9 +294,116 @@ def build():
 '''
         self.assertEqual(self.make(code.replace("SPOIL", "pass"))["fix"], [])
         # the points around the shoulder half and half, and the joint too deep
-        code = code.replace("SPOIL", "m.w = [{k: .48 if k.startswith('Shoulder') else .52 for k in w} if {k[:-2] for k in w} == {'Shoulder', 'UpperArm'} else w for w in m.w]")
-        bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .9, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
+        code = code.replace("SPOIL", "m.w = [{k: .6 if k.startswith('Shoulder') else .4 for k in w} if {k[:-2] for k in w} == {'Shoulder', 'UpperArm'} else w for w in m.w]")
+        bad = self.make(code.replace("BONES, HALF = P.BONES, P.HALF", "P.sh = V((P.sh.x * .6, P.sh.y, P.sh.z)); HALF = P.HALF; BONES = {k: (p, tuple(P.sh) if k == 'UpperArm.L' else a, tuple(P.sh) if k == 'Shoulder.L' else b) for k, (p, a, b) in P.BONES.items()}"))["fix"]
         self.assertTrue(any("UpperArm" in f and "gets a neck" in f for f in bad), bad)
+
+    def test_the_outline_of_a_drawing(self):
+        code = '''from soft.person import *
+from soft.shape import *
+from soft.fit import Fit
+PAINT, STYLE, QUADS = {"skin": "#808080"}, "lowpoly", True
+P = Person(); BONES = P.BONES
+def rows(wide):      # the drawing: the same person, with the hips and the belly so many times wider
+    b = Body(); Person().mesh().into(b); f = Fit({"front": [[]] * 201, "side": [[]] * 201}, P); have = f.now([b]); out = {"front": [], "side": []}
+    for r in range(201):
+        k = 1 + (wide - 1) * max(0, 1 - abs(1 - r / 200 - .58) / .06); x = have.get(("trunk", "x"), {}).get(r); y = have.get(("body", "y"), {}).get(r)
+        out["front"].append([[-x[1] * k, x[1] * k]] if x else []); out["side"].append([[y[0] * k, y[1] * k]] if y else [])
+    return out
+def build():
+    b = Body(); P.mesh().into(b); was = list(b.v); head = [i for i, w in enumerate(b.w) if w.get("Head", 0) > .5]; want = rows(1.15); f = Fit(want, P).learn([b]); before = f.now([b]); f(b); after = f.now([b])
+    miss = lambda have: sum(abs(have["trunk", "x"][r][1] - want["front"][r][0][1]) for r in range(78, 92)) / 14
+    assert miss(after) < miss(before) * .4, f"{miss(before):.4f} {miss(after):.4f}"
+    assert all((b.v[i] - was[i]).length < 1e-9 for i in head), "a face is not pulled"
+    return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_a_trunk_step_by_step(self):
+        code = '''from soft.person import Person
+from soft.parts import TORSO, torso
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(TORSO) + 1):
+        m, rows = torso(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1 and all(p.x > -1e-9 for p in m.v), f"step {step}: two faces on the same side of an edge"
+        loops = sorted(len(h) for h in m.holes()); want = [7, 7] + [6] * (step >= 7) if step < 12 else [6, 7, 8]
+        assert loops == sorted(want) or step == 11 and loops == [6, 7, 8], f"step {step}: open loops of {loops}"
+        assert all(len(q) in (4, 5) for q in f), f"step {step}: a face that is not of four sides"
+    assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
+    back = lambda name: m.v[rows[name][-1]].y / P.T      # the S of the spine: out at the shoulder blades, in at the waist, out at the seat
+    assert back("armpit") < back("waist") - .015 and back("edge") < back("waist") - .025 and back("edge") < back("armpit"), "the back is straight"
+    assert all(0 < m.v[rows[n][6]].x < .0105 * P.T for n in ("edge", "hip", "waist", "armpit", "shoulder")), "the lines beside the middle of the back are close to it"
+    assert all(m.v[rows[n][7]].y > m.v[rows[n][6]].y + .001 * P.T for n in ("hip", "waist", "under", "armpit", "shoulder")) and m.v[rows["hip"][7]].y - m.v[rows["hip"][6]].y < m.v[rows["waist"][7]].y - m.v[rows["waist"][6]].y, "the middle line of the back goes in: the furrow of the spine"
+    assert len(rows["neck"]) == 8 and 0 < m.v[rows["neck"][6]].x < .02 * P.T and len(rows["throat"]) == 7, "the loop of the back ends before the base of the neck, or goes past it"
+    b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s); self.assertEqual(s["triangles"]["body"], 222)
+
+    def test_a_leg_step_by_step(self):
+        code = '''from soft.person import Person
+from soft.parts import LEG, leg
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(LEG) + 1):
+        m, rows = leg(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1, f"step {step}: two faces on the same side of an edge"
+        assert sorted(len(h) for h in m.holes()) == [8, 8], f"step {step}: it is open somewhere else than at its two ends"
+    y = lambda i: m.v[i].y; k = rows["knee"]; top = [m.v[i].z for i in rows["top"]]
+    assert len(rows["over"]) == len(rows["over_back"]) == 3 and all(len(q) == 4 for q in f), "three cuts in front and three behind, and after the tips are joined all the faces have four sides again"
+    assert y(k[2]) > max(y(rows["over"][1]), y(rows["under"][1])) and y(k[6]) > max(y(rows["over_back"][1]), y(rows["under_back"][1])), "the kneecap goes out, and the back of the knee goes in"
+    assert top[4] < top[2] < top[0] and min(top[5:]) > top[2], "the top goes down to the groin in front only"
+    b = Body(); m.into(b, "clay", {"Root": 1}, "legs"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_trunk_and_legs_joined(self):
+        code = '''from soft.person import Person
+from soft.parts import LOWER, lower
+from soft.shape import *
+import collections
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    for step in range(1, len(LOWER) + 1):
+        m, rows = lower(P, step); v, f = m.whole(); e = collections.Counter((a, b) for q in f for a, b in zip(q, q[1:] + q[:1]))
+        assert max(e.values()) == 1, f"step {step}: two faces on the same side of an edge"
+        assert not any(len(q) == 3 for q in f), f"step {step}: a triangle. He joins with bridges and cuts, which give faces of four sides"
+    sides = collections.Counter(len(q) for q in f); assert set(sides) == {4, 5} and sides[5] == 2, sides
+    assert sorted(len(h) for h in m.holes()) == [6, 7, 8], "only the arm, the neck and the ankle are open"
+    y = lambda name, k: m.v[rows[name][k]].y / P.T; x = lambda name, k: m.v[rows[name][k]].x / P.T
+    assert y("groin", 5) < y("edge", 5) < y("pelvis", 5) < y("hip", 5) < y("waist", 5), "the back goes out row by row, and the cut is what goes out most"
+    assert 0 < y("leg_top", 5) - y("groin", 5) < .02, "the crease: the thigh is in from the seat, and only a little"
+    assert x("groin", 6) < .008 and x("leg_top", 6) < .008, "both cheeks meet in the middle"
+    assert abs(y("leg_top", 1) - y("edge", 1)) < .006, "in front the thigh goes up flush to the pelvis"
+    b = Body(); m.into(b, "clay", {"Root": 1}, "body"); return b
+'''
+        s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_points_moved_by_hand(self):
+        code = '''from soft.person import Person
+from soft import parts
+from soft.shape import *
+import json, os, sys
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    T = P.T; was, rows = parts.torso(P); file = parts.tweaks("torso"); file.write_text(json.dumps({"moves": {"waist:3": [.01, 0, .02], "waist:0": [.02, .01, 0], "nothing:9": [1, 1, 1]}}))
+    try:
+        m, rows = parts.torso(P); a, b = was.v[rows["waist"][3]], m.v[rows["waist"][3]]; c, d = was.v[rows["waist"][0]], m.v[rows["waist"][0]]
+        assert abs(b.x - a.x - .01 * T) < 1e-9 and abs(b.z - a.z - .02 * T) < 1e-9, "the point was not moved"
+        assert d.x == 0 and abs(d.y - c.y - .01 * T) < 1e-9, "a point of the middle stays in the middle"
+        early, _ = parts.torso(P, 3); plain, _ = parts.torso(P, 3); assert all((x - y).length < 1e-12 for x, y in zip(early.v, plain.v))
+        whole, rows = parts.lower(P); assert abs(whole.v[rows["waist"][3]].x - b.x) < 1e-9, "the trunk inside another part has the move too"
+        sys.path.insert(0, os.environ["KIT_STUDIO"]); import edit
+        assert edit.data("torso")["moved"] == 3 and edit.save({"part": "torso", "points": {str(rows["waist"][4]): [.05, 0, .6]}})["moves"] == 4
+        assert edit.save({"part": "torso", "clear": True})["moves"] == 0
+    finally: file.unlink()
+    b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
+'''
+        os.environ["KIT_STUDIO"] = str(HERE); s = self.make(code, still=True); self.assertTrue(s["ok"], s)
 
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")

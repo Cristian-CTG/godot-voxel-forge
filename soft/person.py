@@ -18,7 +18,7 @@ mix = lambda a, b, k: {a: 1 - k, b: k}
 
 class Person:
     """Measures of a body. Widths are half widths; all of them are shares of the height, except tall (metres) and heads (how many heads tall it is)"""
-    USUAL = dict(tall=1.7, heads=6.6, legs=.53, shoulders=.078, chest=.056, waist=.048, hips=.078, deep=.055, bust=0.0, belly=0.0, neck=.0165, arm=.0150, thigh=.034, calf=.025, hand=.85, foot=.85, head=.67, jaw=.55, fingers=4, spread=8, cuts=None)
+    USUAL = dict(tall=1.7, heads=6.6, legs=.53, shoulders=.078, chest=.056, waist=.048, hips=.078, deep=.055, bust=0.0, belly=0.0, neck=.0165, arm=.0150, thigh=.034, calf=.025, hand=.85, foot=.85, head=.67, jaw=.55, fingers=4, spread=8, cuts=None, sheet=None, ahead=0.0)
 
     def __init__(s, **own):
         odd = set(own) - set(s.USUAL)
@@ -27,6 +27,7 @@ class Person:
         if not 2 <= s.heads <= 9 or s.tall <= 0 or s.fingers not in (3, 4): raise ValueError("Person: heads goes from 2 to 9, tall is more than 0 and fingers are 3 or 4")
         s.cuts = s.cuts or {}
         if set(s.cuts) - {"arm", "leg"} or any(not .02 <= t <= .98 for l in s.cuts.values() for t in l): raise ValueError("Person: cuts is {'arm': [.3], 'leg': [.2]}, with shares of the way from .02 to .98")
+        if s.sheet is not None and set(s.sheet) != {"trunk", "leg", "arm", "joints"}: raise ValueError("Person: sheet is {'trunk': [(height, half width, back, front)], 'leg': [(height, inner, outer, back, front)], 'arm': [(share from shoulder to wrist, half width, half depth)], 'joints': {shoulder, elbow, wrist, knee, ankle: (x, f, height)}}, all in shares of the height")
         T = s.T = s.tall
         s.h = T / s.heads; s.chin = T - s.h; s.crotch = T * s.legs * min(1, s.chin / (T * .80))      # a big head takes its room from the legs too
         s.trunk = s.chin - T * .028 * min(1.3, s.chin / (T * .84)) - s.crotch; z = s.at_trunk
@@ -35,6 +36,8 @@ class Person:
         el = sh + way * (long * .54) + V((0, -.004 * T, 0)); wr = el + way * (long * .48) + V((0, .016 * T, 0)); s.palm = .050 * T * s.hand; tip = wr + way * s.palm
         s.top = sh; sh = V((s.shoulders * T * .97, -.006 * T, z(.915)))      # where the arm is drawn from, and where it turns: high and outside, or the shoulder gets a neck when the arm goes up
         knee, ankle = V((max(s.hips * .44, s.thigh * .95) * T, -.010 * T, s.crotch * .57)), V((max(s.hips * .40, s.calf * 1.15) * T, -.024 * T, .045 * T))
+        if s.sheet:      # the joints are where the drawing has them
+            J = {k: V(p) * T for k, p in s.sheet["joints"].items()}; s.top, el, wr, knee, ankle = (J[k] for k in ("shoulder", "elbow", "wrist", "knee", "ankle")); way = (wr - el).normalized(); way = (way + V((0, 0, -.9))).normalized(); tip = wr + way * s.palm; sh = V((s.top.x, s.top.y, s.top.z)); hip = V((s.at_sheet("leg", s.crotch / T - .02)[1] * T * .52, .008 * T, s.crotch + .035 * T))
         nk = V((0, 0, z(1.0))); s.sh, s.el, s.wr, s.hip, s.knee, s.ankle, s.way = sh, el, wr, hip, knee, ankle, way
         B = {"Root": ("", (0, 0, 0), (0, .1 * T, 0)), "Body": ("Root", (0, 0, s.crotch + .05 * T), (0, 0, z(.38))), "Chest": ("Body", (0, 0, z(.38)), (0, 0, z(.9))), "Neck": ("Chest", nk, (0, 0, s.chin + .02 * T)), "Head": ("Neck", (0, 0, s.chin + .02 * T), (0, 0, T)),
              "Shoulder.L": ("Chest", (.02 * T, 0, sh.z), sh), "UpperArm.L": ("Shoulder.L", sh, el), "LowerArm.L": ("UpperArm.L", el, wr), "Wrist.L": ("LowerArm.L", wr, tip),
@@ -46,6 +49,10 @@ class Person:
             s.finger.append((n, root, l)); B[n + "2.L"] = ("Wrist.L", root, root + way * l * .5); B[n + "3.L"] = (n + "2.L", root + way * l * .5, root + way * l)
         s.BONES = {k: (p, tuple(a), tuple(b)) for k, (p, a, b) in B.items()}; s.HALF = {"LowerLeg.L", "LowerArm.L", "UpperArm.L"}
         s.HEAD = (0, 0, s.chin + s.h * .5, s.h * 1.5)
+
+    def at_sheet(s, part, z):
+        """What the drawing says at a height (or a share, for the arm): the numbers of its row, between the two nearest"""
+        L = sorted(s.sheet[part]); z = max(L[0][0], min(L[-1][0], z)); i = next((i for i in range(len(L) - 2) if z <= L[i + 1][0]), len(L) - 2); k = (z - L[i][0]) / (L[i + 1][0] - L[i][0]); return [x + (y - x) * k for x, y in zip(L[i][1:], L[i + 1][1:])]
 
     def at_trunk(s, k): return s.crotch + s.trunk * k
 
@@ -60,7 +67,7 @@ class Person:
     def on_head(s, angle, at, out=0.0):
         """A place on the head: degrees from the front towards its left, height from the chin (0) to the top (1), and how far out, in shares of the head. For hair, hats, glasses and horns"""
         h, hw = s.h, s.head * s.h / 2; R = ((-.30, .60, -.20, .20), (.0, .66, -.20, .33), (.28, .66 + s.jaw * .48, -.25, .415), (.44, 1.0, -.345, .425), (.645, 1.0, -.355, .425), (.825, .90, -.315, .375), (.955, .52, -.13, .24), (1.0, .02, .04, .08)); at_ = max(R[0][0], min(1.0, at))
-        i = next(i for i in range(len(R) - 1) if at_ <= R[i + 1][0]); k = (at_ - R[i][0]) / (R[i + 1][0] - R[i][0]); w, b_, f = (x + (y - x) * k for x, y in zip(R[i][1:], R[i + 1][1:])); a = math.radians(angle); x, y = math.sin(a), math.cos(a); up = max(0, (at_ - .66) / .34)
+        i = next(i for i in range(len(R) - 1) if at_ <= R[i + 1][0]); k = (at_ - R[i][0]) / (R[i + 1][0] - R[i][0]); w, b_, f = (x + (y - x) * k for x, y in zip(R[i][1:], R[i + 1][1:])); b_, f = b_ + s.ahead * .5, f + s.ahead; a = math.radians(angle); x, y = math.sin(a), math.cos(a); up = max(0, (at_ - .66) / .34)
         return V((x * (w * hw + out * h * (1 - up * .6)), (b_ + f) / 2 * h + y * ((f - b_) / 2 * h + out * h * (1 - up * .6)), s.chin + (at + out * up) * h))
 
     def mesh(s, skin_="skin"): return Mesh(s, skin_)
@@ -101,19 +108,30 @@ class Mesh:
         ar = P.arm * T; S = P.ring(z(.87), sh, -D * .72, D * .80, 2.3)
         S[2], S[3], S[4] = V((sh - ar * .45, ar * .9 + D * .22, S[2].z - .012 * T)), V((sh + ar * .40, -.006 * T, S[3].z - .020 * T)), V((sh - ar * .30, -ar * 1.60, S[4].z - .014 * T))
         U = P.ring(z(.935), sh * .86, -D * .62, D * .44, 2.3); U[2], U[3], U[4] = V((sh * .78, ar * .85 + D * .08, U[2].z + .001 * T)), V((sh * .98, -.006 * T, U[3].z - .006 * T)), V((sh * .78, -ar * 1.25, U[4].z + .001 * T)); U[0] = U[0] + V((0, .002 * T, -.008 * T)); U[1] = U[1] + V((-sh * .04, .002 * T, -.004 * T))
+        if P.sheet:
+            def cut(k, p=2.3, tilt=(0,) * 7):      # a ring as wide and as deep as the drawing at its height; each point takes the numbers of its own height, because rings lean
+                m = [P.at_sheet("trunk", z(k) / T + t) for t in tilt]; return [V((P.ring(0, m[q][0] * T, m[q][1] * T, m[q][2] * T, p)[q].x, P.ring(0, m[q][0] * T, m[q][1] * T, m[q][2] * T, p)[q].y, z(k) + t * T)) for q, t in enumerate(tilt)]
+            R[0] = (cut(0, 2.3, (.000, .010, .026, .030, .014, -.006, -.002)), body); R[1] = (cut(.13, 2.3, (.012, .010, .006, .002, -.002, -.004, -.004)), body); R[2] = (cut(.30, 2.3, (-.006, -.003, 0, .004, .006, .008, .008)), body); R[3] = (cut(.465, 2.2), waist); R[4] = (cut(.64, 2.3), chest); A = cut(.765, 2.35)
+            for r in (0, 1, 2):      # the drawing from the side shows the cheek and not the valley: the points beside the middle are the ones that reach it
+                q, lim = R[r][0][5], P.at_sheet("trunk", R[r][0][5].z / T)[1] * T; R[r][0][5] = V((q.x, lim, q.z)); q = R[r][0][4]; R[r][0][4] = V((q.x, q.y + (lim - q.y) * .35, q.z))
+            for r, k in ((0, .78), (1, .82)): q = R[r][0][6]; R[r][0][6] = V((0, q.y * k, q.z))      # the valley between both sides of the seat
+            ch = A[3].x; st, sm = P.at_sheet("trunk", z(.87) / T), P.top; S = P.ring(z(.87), sh, st[1] * T, st[2] * T, 2.3); st = P.at_sheet("trunk", z(.945) / T); U = P.ring(z(.945), sh * .8, st[1] * T, st[2] * T, 2.3); aw, ad = P.at_sheet("arm", .12); aw *= T; ad *= T
+            S[2], S[3], S[4] = V((sm.x - aw * .55, sm.y + ad * .95, S[2].z - .008 * T)), V((sm.x + aw * 1.12, sm.y, S[3].z - .016 * T)), V((sm.x - aw * .45, sm.y - ad * 1.0, S[4].z - .010 * T))
+            U[2], U[3], U[4] = V((sm.x - aw * .60, sm.y + ad * .66, U[2].z + .001 * T)), V((sm.x + aw * .58, sm.y, U[3].z - .003 * T)), V((sm.x - aw * .60, sm.y - ad * .78, U[4].z + .001 * T))
         if bust > 0:      # the loop under the chest goes up in front, and arches: what is below hangs from it
-            for k, t in ((0, .700), (1, .690), (2, .675), (3, .65)): q = R[4][0][k]; R[4][0][k] = V((q.x, q.y, z(t)))
-            A[0] = V((0, A[0].y, z(.815)))
+            for k, t in (((0, .625), (1, .600), (2, .610), (3, .640)) if P.sheet else ((0, .700), (1, .690), (2, .675), (3, .65))): q = R[4][0][k]; R[4][0][k] = V((q.x, q.y, z(t)))
+            A[0] = V((0, A[0].y, z(.715 if P.sheet else .815)))      # at the height of the peaks: there a cloth is pulled straight from one to the other
         N = P.ring(z(1.0), nk * 1.08, -nk * 1.45, nk * 1.15, 2.0, .004 * T)
+        if P.sheet: st = P.at_sheet("trunk", z(1.0) / T); N = P.ring(z(1.0), st[0] * T, st[1] * T, st[2] * T, 2.0, .004 * T)
         R += [(A, chest), (S, chest), (U, chest), (N, neck)]
         own = {5: {"Chest": .3, "Shoulder.L": .35, "UpperArm.L": .35}, 6: {"Shoulder.L": .15, "UpperArm.L": .85}, 7: {"Chest": .3, "Shoulder.L": .35, "UpperArm.L": .35}}; rows = []
         for r, (pts, w) in enumerate(R):
             rows.append([s.put(p, own[r] if r in own and k in (2, 3, 4) else {"Body": .7, "UpperLeg.L": .3} if r == 0 and k in (2, 3, 4) else w) for k, p in enumerate(pts)])
         h, top = P.h, P.T; hw = P.head * h / 2; c, j = P.chin, P.jaw
         # the head, measured on his: as an egg seen from the front, flat in the face, and its back goes up from the nape. Each ring: width, back, front, and heights from the front to the back, in shares of the head
-        def round_(w, b_, f, lo, hi, p=2.3): return [V((q.x, q.y, c + h * (lo + (hi - lo) * (k / 6) ** 1.5))) for k, q in enumerate(P.ring(0, hw * w, b_ * h, f * h, p))]
-        under = [V((q.x, q.y, c + h * (.05 + .09 * k / 6))) for k, q in enumerate(P.ring(0, nk * 1.0, -.03 * h - nk, .03 * h + nk, 2.0))]
-        jaw = [V((hw * x * (1 if k < 2 else .72 + j * .5), f * h, c + z_ * h)) for k, (x, f, z_) in enumerate(((0, .345, 0), (.28 + .28 * j, .325, .035), (.74, .215, .125), (.80, .06, .165), (.62, -.05, .19), (.34, -.105, .19), (0, -.125, .18)))]
+        def round_(w, b_, f, lo, hi, p=2.3): return [V((q.x, q.y, c + h * (lo + (hi - lo) * (k / 6) ** 1.5))) for k, q in enumerate(P.ring(0, hw * w, (b_ + P.ahead * .5) * h, (f + P.ahead) * h, p))]
+        under = [V((q.x, q.y + P.ahead * h * .9, c + h * (.05 + .09 * k / 6))) for k, q in enumerate(P.ring(0, nk * 1.0, -.03 * h - nk, .03 * h + nk, 2.0))]
+        jaw = [V((hw * x * (1 if k < 2 else .72 + j * .5), (f + P.ahead * (1.5 if k < 3 else .5)) * h, c + z_ * h)) for k, (x, f, z_) in enumerate(((0, .345, 0), (.28 + .28 * j, .325, .035), (.74, .215, .125), (.80, .06, .165), (.62, -.05, .19), (.34, -.105, .19), (0, -.125, .18)))]
         for pts, w in ((under, mix("Neck", "Head", .6)), (jaw, head), (round_(.66 + j * .48, -.25, .415, .21, .37), head), (round_(1.0, -.345, .425, .40, .49), head), (round_(1.0, -.355, .425, .63, .66), head), (round_(.90, -.315, .375, .82, .83, 2.2), head), (round_(.52, -.13, .24, .96, .95, 2.0), head)):
             rows.append([s.put(p, w) for p in pts])
         C = s.put((0, -.004 * T, P.crotch), body); wide = min(.011 * T, hip * .16); seam = mix("Body", "UpperLeg.L", .25); front, rear = s.v[rows[0][0]], s.v[rows[0][6]]
@@ -132,9 +150,10 @@ class Mesh:
         if bust > 0:
             # as he does it: the shape is cut out of the chest and a round one is joined to its edge. The edge stays on the chest, so there is a valley in the middle; long and sloping above, short below
             lo, mi, hi = rows[4], rows[5], rows[6]; edge = [lo[0], lo[1], lo[2], mi[2], hi[2], hi[1], hi[0], mi[0]]; e = [s.v[i] for i in edge]
-            z0, z1 = s.v[lo[1]].z, s.v[hi[1]].z; high = z1 - z0; y0 = sum(p.y for p in e) / 8; x0, zp = ch * .53, z0 + high * .46; peak = V((x0, y0 + bust, zp)); inner = []
-            for x, z_, f in ((-.72, -.75, .52), (0, -1, .66), (.72, -.75, .50), (1, 0, .58), (.74, .85, .36), (0, 1.15, .50), (-.74, .95, .40), (-1, .35, .60)):
-                inner.append(s.put((x0 + x * ch * .33, y0 + bust * f, zp + z_ * high * .27), chest))
+            z0, z1 = s.v[lo[1]].z, s.v[hi[1]].z; high = z1 - z0; y0 = sum(p.y for p in e) / 8; x0, zp = ch * .54, z0 + high * .40; peak = V((x0, y0 + bust, zp)); inner = []
+            # round below, and above a long slope that ends in a point towards the collar bone
+            for x, z_, f in ((-.80, -.74, .60), (.02, -1.06, .70), (.80, -.72, .58), (1.06, .10, .64), (.70, 1.05, .46), (.02, 1.62, .32), (-.78, 1.0, .46), (-.92, .08, .66)):
+                inner.append(s.put((x0 + x * ch * .41, y0 + bust * f, zp + z_ * high * .27), chest))
             m_ = s.put(peak, chest)
             for q in range(8): r = 4 if q in (0, 1, 2, 7) else 5; s.face([edge[q], edge[(q + 1) % 8], inner[(q + 1) % 8], inner[q]], "torso", "L", r, .7 if 3 <= q <= 6 else (r - 2) / 5, 0 if q in (0, 5, 6, 7) else 1)
             for q in (1, 3, 5, 7): r = 4 if q in (1, 7) else 5; s.face([inner[q], m_, inner[(q - 2) % 8], inner[q - 1]][::-1], "torso", "L", r, (r - 2) / 5, 0 if q in (5, 7) else 1)
@@ -165,13 +184,17 @@ class Mesh:
     def _arm(s):
         P, T = s.P, s.P.T; r = P.arm * T; sh, el, wr = P.top, P.el, P.wr; up, low = {"UpperArm.L": 1}, {"LowerArm.L": 1}
         # (place, half width outwards, half depth, how far its middle goes out): the muscles lean, they are not a pipe
-        L = [(sh.lerp(el, .38), r * 1.02, r * 1.38, .06, up, .16), (sh.lerp(el, .68), r * .92, r * 1.34, 0, up, .34), (el + (sh - el) * .13, r * .84, r * 1.16, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * 1.14, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
+        L = [(sh.lerp(el, .38), r * 1.02, r * 1.38, .06, up, .16), (el + (sh - el) * .13, r * .84, r * 1.16, 0, mix("UpperArm.L", "LowerArm.L", .1), .46), (el, r * .82, r * 1.14, 0, mix("UpperArm.L", "LowerArm.L", .5), .52),
              (el + (wr - el) * .14, r * .88, r * 1.20, 0, mix("UpperArm.L", "LowerArm.L", .9), .58), (el.lerp(wr, .36), r * .92, r * 1.26, .04, low, .68), (wr, r * .58, r * .84, 0, mix("LowerArm.L", "Wrist.L", .5), 1.0)]
+        if P.sheet:
+            whole = (el - sh).length + (wr - el).length
+            def fit(l): k = (l[0] - sh).length / whole if l[0].z > el.z + 1e-6 else ((el - sh).length + (l[0] - el).length) / whole; o, d = P.at_sheet("arm", k); return (l[0], o * T, d * T, 0, *l[4:])
+            L = [fit(l) for l in L]
         rings = []
         for at, o, d, off, _, _ in L:
             t = (wr - el if at.z < el.z - 1e-6 else el - sh).normalized(); out = V((-t.z, 0, t.x)).normalized(); fw = out.cross(t); fw = fw if fw.y > 0 else -fw; m = at + out * r * off
             rings.append([m + out * math.cos(math.pi * q / 3) * o + fw * math.sin(math.pi * q / 3) * d for q in range(6)])
-        rings, ws = pinch(rings, [l[4] for l in L], 3, cap=-1)
+        rings, ws = pinch(rings, [l[4] for l in L], 2, cap=-1)
         # after the join he cuts one loop more under the shoulder, high outside and low inside: with it the arm goes up and the armpit does not tear
         hole = [s.v[i] for i in s.arm_hole]; loop = [a.lerp(b, k) for a, b, k in zip(hole, rings[0], (.25, .25, .37, .49, .37, .25))]
         rings, ws = [loop] + rings, [{"Shoulder.L": .08, "UpperArm.L": .92}] + list(ws)
@@ -213,26 +236,28 @@ class Mesh:
         ky, ay = kn.y, an.y; my = ky * .4
         L = [(top, max(th * 1.02 + .003 * T, hip.x), th, -th * 1.52, th * 1.12, mix("Body", "UpperLeg.L", .8), .10), (P.crotch - long * .48, (hip.x + kn.x) / 2 * 1.03, th * .88, my - th * 1.16, my + th * 1.24, up, .28), (kn.z + kr * .80, kn.x, kr * 1.0, ky - kr * 1.05, ky + kr * 1.30, mix("UpperLeg.L", "LowerLeg.L", .1), .47), (kn.z, kn.x, kr * .94, ky - kr * 1.02, ky + kr * 1.28, mix("UpperLeg.L", "LowerLeg.L", .5), .53),
              (kn.z - kr * .80, kn.x, kr * .92, ky - kr * 1.18, ky + kr * 1.10, mix("UpperLeg.L", "LowerLeg.L", .9), .59), (kn.z - shin * .32, kn.x * 1.02, ca, (ky + ay) / 2 - ca * 1.50, (ky + ay) / 2 + ca * .86, low, .70), (an.z + .026 * T, an.x, ca * .55, ay - ca * .86, ay + ca * .56, mix("LowerLeg.L", "Foot.L", .12), .97), (an.z + .004 * T, an.x, ca * .58, ay - ca * .88, ay + ca * .66, mix("LowerLeg.L", "Foot.L", .5), .99)]
+        if P.sheet:
+            def fit(l, up_=0): i, o, b, f = (q * T for q in P.at_sheet("leg", l[0] / T)); return (l[0], (i + o) / 2, (o - i) / 2, b, f, *l[5:])
+            deep = kn.z - an.z; L[1] = (P.crotch - long * .55, *L[1][1:]); L[2], L[4], L[5] = (kn.z + .026 * T, *L[2][1:]), (kn.z - .030 * T, *L[4][1:]), (kn.z - deep * .32, *L[5][1:]); L = [fit(l) for l in L]
         # the loops lean, as the muscles do; under the seat the first one goes down, and there is its crease
         lean = lambda i, a: T * (.010 * math.cos(a) - .012 * max(0, -math.sin(a)) if i == 0 else .012 * math.cos(a) if i == 1 else -.010 * math.sin(a) if i == 5 else 0)
         rings = [[V((x + math.cos(a) * h, (b + f) / 2 + math.sin(a) * (f - b) / 2, z + lean(i, a))) for a in (math.pi * q / 4 for q in range(8))] for i, (z, x, h, b, f, _, _) in enumerate(L)]
         rings, ws = pinch(rings, [l[5] for l in L], 3, cap=1); shares = [l[6] for l in L]
         # the strip of the crease: behind, the seat hangs over it; in front nothing is seen
         hole = [s.v[i] for i in s.leg_hole]; fold = []
-        for q, (a, b) in enumerate(zip(hole, rings[0])): back = max(0.0, -math.sin(math.pi * q / 4)); p = a.lerp(b, .45); fold.append(V((p.x, p.y + back * .0025 * T, p.z)))
+        for q, (a, b) in enumerate(zip(hole, rings[0])): back = max(0.0, -math.sin(math.pi * q / 4)); p = a.lerp(b, .45); fold.append(V((p.x, p.y + back * .0025 * T, p.z)) if back > .5 else a)
         rings, ws, shares = [fold] + rings, [mix("Body", "UpperLeg.L", .55)] + list(ws), [.05] + shares
         A = s._tube(s.leg_hole, rings, ws, None, "leg", shares); s._foot(A)
 
     def _foot(s, A):
-        """The four faces in front of the ankle go forward, as they are pulled by hand"""
+        """A wedge: the ankle goes on into the heel, and the faces in front of it are pulled forward in one straight slope, with a loop on the instep"""
         P, T = s.P, s.P.T; k = P.foot * T; w = {"Foot.L": 1}; x, y = P.ankle.x, P.ankle.y; I = []
-        for q in range(8):
-            a = math.pi * q / 4; I.append(s.put((x + math.cos(a) * .021 * k, y - .002 * k + math.sin(a) * .026 * k, .030 * k), w))
+        for q, (c, f, z) in enumerate(((1, .006, .026), (.70, .034, .035), (0, .042, .039), (-.70, .034, .035), (-1, .006, .026), (-.72, -.021, .024), (0, -.029, .024), (.72, -.021, .024))): I.append(s.put((x + c * .0195 * k, y + f * k, z * k), w))
         for q in range(8): s.face([A[q], A[(q + 1) % 8], I[(q + 1) % 8], I[q]], "foot", "L", 0, 0, q)
-        heel = [s.put((x + c * .025 * k, y + f * k, 0), w) for c, f in ((1, .004), (-1, .004), (-.72, -.029), (0, -.036), (.72, -.029))]      # q 0, 4, 5, 6, 7
-        row = lambda f, lo, hi, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, z * k), w) for c, z in ((1, hi * .72), (.52, hi), (0, hi * 1.06), (-.52, hi), (-1, hi * .72))]
-        flat = lambda f, lo, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo * .5) * k, 0), w) for c in (1, .52, 0, -.52, -1)]
-        M, N = row(.050, .012, .030, .030, .002), row(.088, .032, .017, .024, .000); m, n = flat(.050, .012, .032, .002), flat(.092, .034, .025, .000)
+        heel = [s.put((x + c * .0205 * k, y + f * k, 0), w) for c, f in ((1, .004), (-1, .004), (-.74, -.026), (0, -.034), (.74, -.026))]      # q 0, 4, 5, 6, 7
+        row = lambda f, lo, hi, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo) * k, z * k), w) for c, z in ((1, hi * .62), (.55, hi * .95), (0, hi), (-.55, hi * .95), (-1, hi * .62))]
+        flat = lambda f, lo, wide, off: [s.put((x + (off + c * wide) * k, y + (f - abs(c) * lo) * k, 0), w) for c in (1, .55, 0, -.55, -1)]
+        M, N = row(.072, .010, .0235, .0255, .002), row(.104, .018, .0125, .0185, -.002); m, n = flat(.072, .010, .0265, .002), flat(.107, .019, .0195, -.002)
         five = [I[0], I[1], I[2], I[3], I[4]]
         for a, b_, r in ((five, M, 1), (M, N, 2), (N, n, 3)):
             for q in range(4): s.face([a[q], a[q + 1], b_[q + 1], b_[q]], "foot", "L", r, .5, q)
@@ -270,17 +295,18 @@ class Mesh:
         """Another colour for some faces of the skin, such as a cheek or the sole"""
         for i in faces: s.bare[i] = colour; s.paint[i] = colour
 
-    def wear(s, name, faces, colour, out=.01, edge=None, under=(), taut=0.0):
+    def wear(s, name, faces, colour, out=.01, edge=None, under=(), taut=0.0, scoop=False):
         """Clothes: those faces of the body, pushed out (metres, or a function of the place), with the rim closed inwards. The skin below is taken away: it cannot come out, and it costs nothing.
         edge: another colour for the rim. under: names of clothes that stay below, for what is open or wide.
-        taut: from 0 to 1, how much the cloth goes straight from one side of the trunk to the other, over the valley of the chest and that of the seat, and does not go into them"""
+        taut: from 0 to 1, how much the cloth goes straight from one side of the trunk to the other, over the valley of the chest and that of the seat, and does not go into them.
+        scoop: the upper edge keeps its curve; without it, a taut cloth has it straight"""
         faces = {i for i in faces}
         if not faces: raise ValueError(f"wear {name}: no face of the body is in there")
         far = out if callable(out) else lambda p: out
         for l in s.layers:
             if l["name"] not in under: l["faces"] -= faces
         for i in faces: s.paint.pop(i, None)
-        s.layers.append({"name": name, "faces": set(faces), "all": frozenset(faces), "out": far, "colour": colour, "edge": edge, "taut": taut})
+        s.layers.append({"name": name, "faces": set(faces), "all": frozenset(faces), "out": far, "colour": colour, "edge": edge, "taut": taut, "scoop": scoop})
 
     def rim(s, faces):
         """Edges with only one face of the set, as that face has them"""
@@ -311,7 +337,7 @@ class Mesh:
                     t = max(0.0, min(1.0, (p.z - a_.z) / (c_.z - a_.z))) if abs(c_.z - a_.z) > 1e-6 else .5; best = max(best, a_.lerp(c_, t).y * side)
             to[k] = V((p.x, p.y + (best * side - p.y) * l["taut"], p.z))
         # the upper edge in front too: straight between its high places, as the row of faces that he adds there
-        top = [(a, c) for a, c in s.rim(l["all"]) if a in to and c in to]; low = {}
+        top = [(a, c) for a, c in s.rim(l["all"]) if a in to and c in to and not l["scoop"]]; low = {}
         for i in l["all"]:
             for k in s.f[i]: low.setdefault(k, []).append(s.middle(i).z)
         edge = {k for e in top for k in e if s.normal[k].y > .15 and s.v[k].z > sum(low[k]) / len(low[k]) + 1e-6}; line = sorted((to[k].x, to[k].z, k) for k in edge); hull = []
@@ -375,14 +401,14 @@ class Mesh:
 
     # --- what goes on the head ---------------------------------------------------------------------------------------------------------
     def nose(s, b, colour, size=1.0):
-        P = s.P; h = P.h; z = P.chin + h * .32; f = h * .412; k = h * size; w = {"Head": 1}
+        P = s.P; h = P.h; z = P.chin + h * .32; f = h * (.412 + P.ahead * 1.15); k = h * size; w = {"Head": 1}
         b.add([(0, f - .01 * k, z + .11 * k), (.040 * k, f - .02 * k, z), (-.040 * k, f - .02 * k, z), (0, f + .070 * k, z + .005 * k), (0, f - .01 * k, z - .035 * k)], [[0, 3, 1], [0, 2, 3], [3, 2, 4], [1, 3, 4], [0, 1, 4, 2]], colour, w, name="nose")
 
     def ears(s, b, colour, size=1.0, point=0.0):
         """point: metres that the tip goes out and up, for an elf or an orc"""
         P = s.P; h = P.h; x = P.head * h / 2; k = h * size
         for g in (1, -1):
-            at = lambda dx, f, z: (g * (x + dx * k), f * k + .05 * h, P.chin + h * .38 + z * k); tip = V(at(.075, -.085, .12)) + V((g * point, -point * .55, point * .45))
+            at = lambda dx, f, z: (g * (x + dx * k), f * k + (.05 + P.ahead * .7) * h, P.chin + h * .38 + z * k); tip = V(at(.075, -.085, .12)) + V((g * point, -point * .55, point * .45))
             b.add([at(-.05, .05, .10), at(-.05, -.07, .11), at(-.05, -.05, -.09), at(-.05, .045, -.07), at(.045, .035, .085), tip, at(.045, -.045, -.06), at(.02, .04, -.05)], [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7], [0, 3, 2, 1]], colour, {"Head": 1}, name="ear")
 
     def cap(s, colour, faces=None, out=.03, name="hair"):

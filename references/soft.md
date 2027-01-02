@@ -69,6 +69,32 @@ Clothes that the game puts on and takes off: `return {"body": b, **m.into(b, apa
 
 `bust` cuts a panel out of the chest and joins a round shape of 12 faces to its edge, so there is a valley between the two. `wear(..., taut=.8)` makes the cloth go straight over that valley and over that of the seat: cloth is stretched, it is not a copy of the body. The loops of `cuts` are straight, for hems. `strands(b, rows, tips, ...)` is hair that goes down together and then ends in one point for each column.
 
+### Parts, step by step
+
+A part is learnt alone before it is joined to another. `soft.model.Model` has the operations of a modeller: `tube` (rings), `extrude`, `delete`, `cut` (a loop between two rows), `column` (a loop along several), and `whole` for the mirror; `holes()` gives the open loops, which is where the next part goes. `soft.parts.torso(P, step)` is the trunk in the 12 steps of the channel, and stops at the one that is asked: `STEP=7 python3 studio/soft.py examples/parts/torso.py`. `soft.parts.leg(P, step)` is the leg in 8 (`examples/parts/leg.py`), and `soft.parts.lower(P, step)` joins both and makes the seat in 7 (`examples/parts/lower.py`).
+
+New points come from cuts, not from the hand: `cut` and `column` for whole loops, `ladder` for a cut across some faces, `strip(a, b, closed=True)` for a bridge between two loops, and `merge` and `dissolve` to tidy up. A body made this way has faces of four sides: a test fails if one of three appears. The join is a bridge of 8 faces between the hole of the trunk and the top of the leg, and a cut in its middle, which goes all around the leg: behind, that loop is the lowest of the cheek and what goes out most, and from it to the leg there is the crease; in front it is the line of the groin.
+
+What those steps teach: the trunk is a bottle, with a tall upper row and a very low slope to the neck; the shoulder is **two faces of the side pulled out**, a short wing whose two faces below are deleted, and that is why the hole of the arm has 6 points and the arm is a cylinder of 6; the hips are a cone of two rows whose edge goes up to the sides; the leg is a cylinder of 8 whose inner line stays upright, so all the change of width is outside; its top goes down to the groin in front only, and behind it stays level under the seat; a loop at the middle of the thigh leans, lower inside; the knee is three cuts whose outer two are joined to the middle one at both sides, and then the two lines beside each tip are dissolved, so all its faces have four sides and in front and behind there is the same lens: in front it goes out, the kneecap, and behind it goes in; a loop runs along the whole back of the trunk close beside the middle (6 to 10 thousandths of the height), and the middle line goes in softly between both, the furrow of the spine, from the seat to a little under the neck; that loop goes from the edge of the hips to the base of the neck; and the bridge between the legs joins the middle edge of the front to that narrow strip with two cuts, which leaves 8 points for each leg.
+
+### Moving points by hand
+
+`python3 studio/edit.py` serves a page at `http://127.0.0.1:8765` (only on this computer) where a person moves the points of a part: drag a point and its mirror follows, select a whole row by its name, widen or narrow it, and put a picture behind to compare. `--html FILE` writes the page too, to open it as a file while the server runs.
+
+Saving writes `soft/tweaks/PART.json`, `{"moves": {"waist:3": [x, y, z]}}`: how far each point is from where the code puts it, in shares of the height, with the point called by its row and place, so a move lasts when the part gets more points elsewhere. `soft.parts` adds the moves at the last step of the part, and a part inside another has them too. Delete the file to go back. After a save, read the file, look at the part, and when the moves are right write them into the code of the part and delete the file: a tweak says where, and not why.
+
+### From a drawing
+
+Ask for a sheet as the channel does: front, left side and back, strictly orthographic, the same scale and ground, white background, arms 20 degrees from the body, tight clothes, no text. Then, in this order:
+
+1. `Person(sheet={"trunk": [(height, half width, back, front)], "leg": [(height, inner, outer, back, front)], "arm": [(share, half width, half depth)], "joints": {...}})`, in shares of the height. Each ring of the body takes its numbers from there. Draw the mesh over the picture and look at it before dressing it. `ahead` moves the face forward from the neck.
+2. Clothes and hair.
+3. `Fit(outline, P, hair=(names of its parts))` of `soft.fit`: it compares the outline of the dressed person with that of the drawing at 200 heights, and pulls what is left. It is the last step and moves little: 2 % of the height each time.
+
+The outline fixes the edge and says nothing of the inside. Before the drawing is used: a boot hides the ankle (taper the leg from the calf to the ankle by hand), and legs that stand apart look bent when the body is seen as low poly (bring their middle line to a straight one, in the sheet and in the outline alike). If skin gets dents under the edge of a garment, leave that zone out with `Fit(skip=("leg",))`.
+
+Measure how much both outlines coincide, and look at the surface too: a fit can give a better number and a worse model. The front and the back of a generated sheet are not the same outline (93 % in the one we used), and a symmetrical person cannot do better than that.
+
 When an arm goes over the shoulder, turn `Shoulder.L` some 25 degrees too: if only the arm turns, the shoulder is strangled.
 
 ## What the file says
