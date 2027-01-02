@@ -1,0 +1,79 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash # on Windows too: any failing command fails the step
+    steps:
+      - name: Keep the line endings of the repository
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      # Cargo comes with the runner image. Every native/*/ is a workspace of its own.
+      - name: Build and test the Rust crates
+        run: |
+          for manifest in native/*/Cargo.toml; do
+            echo "::group::$manifest"
+            cargo build --release --manifest-path "$manifest"
+            cargo test --manifest-path "$manifest"
+            echo "::endgroup::"
+          done
+
+      - name: Node tests
+        run: node --test
+
+      # Ubuntu forbids the sandbox of the Chromium that some studio tests open. The machine is thrown away.
+      - name: Let the headless browser start
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Characters with skin
+        run: python studio/test_soft.py -v
+        env:
+          GODOT: no-godot-here
+
+      - name: Pictures and .glb without Godot
+        run: |
+          python studio/test_sight.py -v
+          python studio/test_glance.py -v
+        env:
+          GODOT: no-godot-here
+
+      - name: Studio (the tests that need Godot are skipped)
+        run: python studio/test_studio.py -v
+        env:
+          GODOT: no-godot-here

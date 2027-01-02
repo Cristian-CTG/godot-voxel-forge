@@ -663,7 +663,7 @@ class Server:
                 got = s.ask({**ask, "op": "cells", "into": str(d / "cells.json")})
                 if not got["ok"]:
                     return got["text"], None, False
-                (d / "ask.json").write_text(json.dumps({"parts": json.loads((d / "cells.json").read_text()), **{k: a[k] for k in ("boxes", "keep", "strict") if a.get(k)}, "picture": str(d / "drawing.png"), "save": str(d / "boxes.json")}))
+                (d / "ask.json").write_text(json.dumps({"parts": json.loads((d / "cells.json").read_text(encoding="utf-8")), **{k: a[k] for k in ("boxes", "keep", "strict") if a.get(k)}, "picture": str(d / "drawing.png"), "save": str(d / "boxes.json")}))
                 r = subprocess.run((native("simplify") or eye_command("simplify.py", False)) + [str(d / "ask.json")], capture_output=True, text=True, timeout=280, env=plain_env())
                 if r.returncode:
                     raise Trouble("simplify stopped: " + r.stderr[-600:])
@@ -833,7 +833,7 @@ class Server:
             if not got["ok"]:
                 return got["text"], None, False
             began = time.time()
-            r = subprocess.run(exe + [str(d / "mesh.bin"), str(d / "cubes.json")], capture_output=True, text=True, timeout=280)
+            r = subprocess.run(exe + [str(d / "mesh.bin"), str(d / "cubes.json")], capture_output=True, text=True, encoding="utf-8", timeout=280)
             if r.returncode:
                 raise Trouble(r.stderr.strip()[-600:])
             n, count = json.loads(r.stdout), time.time() - began

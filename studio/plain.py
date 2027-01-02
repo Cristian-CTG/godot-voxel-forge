@@ -23,8 +23,8 @@ class Plain:
     def start(self):
         self.stop()
         self.seen = self.piece.stat().st_mtime_ns
-        self.noise = open(self.dir / f"{self.program}.log", "w+")
-        self.proc = subprocess.Popen([forge.tool(self.program), "serve", str(self.piece)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.noise, text=True)
+        self.noise = open(self.dir / f"{self.program}.log", "w+", encoding="utf-8", errors="replace")
+        self.proc = subprocess.Popen([forge.tool(self.program), "serve", str(self.piece)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.noise, text=True, encoding="utf-8")
 
     def ask(self, what):
         """The same answers as the studio in Godot: ok, text, and the facts"""

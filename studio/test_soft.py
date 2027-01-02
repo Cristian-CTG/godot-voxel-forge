@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 KIT = HERE.parent
 sys.path.insert(0, str(HERE))
 import soft
-from studio import Server, Trouble
+from studio import Server, Trouble, godot
 
 CONE = """from soft.shape import *
 PAINT = {"red": "#c04030", "blue": "#3050c0", "white": "#ffffff"}
@@ -350,7 +350,11 @@ def build():
         s = self.make(code, library=str(self.dir / "lowpoly.glb"), style="lowpoly")
         self.assertEqual((s["fix"], sorted(s["clips"])), ([], ["lost", "walk"]))
         self.assertEqual(self.make(code, style="lowpoly")["lack"], ["lost"])
-        if shutil.which("godot") or shutil.which("godot4"):
+        try:
+            there = godot()
+        except Trouble:      # the rest of this test does not need it
+            there = None
+        if there:
             (self.dir / "project.godot").write_text("config_version=5\n", encoding="utf-8")
             self.addCleanup(server.end)
             for style in soft.STYLES:
