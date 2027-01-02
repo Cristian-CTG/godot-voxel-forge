@@ -75,6 +75,33 @@ Otros estilos no necesitan el kit:
 
 ![Dos pinos, una roca y una cabaña en low poly](docs/lowpoly.jpg)
 
+## Desde la línea de comandos
+
+Algunas herramientas necesitan un programa en Rust, que se compila una vez con `cargo build --release` en `native/NOMBRE`. Desde la carpeta del kit (GAME: la carpeta de tu proyecto de Godot):
+
+| Herramienta | Programa de `native/` | Línea de comandos |
+|---|---|---|
+| `show` de una pieza de Godot | ninguno | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
+| `show` de una pieza en JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
+| `view` | `forge` (no para un `.glb`) | `python3 studio/studio.py view examples/robot.json` |
+| `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
+| `export --levels` | `forge` y `simplify` | `python3 studio/studio.py export examples/robot.json --levels 40 14` |
+| `simplify` | `simplify`, o `uv` sin él | `python3 studio/studio.py simplify kit/pieces.gd lamp on --boxes 40 --project GAME` |
+| `voxelize` | `voxelize` | `python3 studio/studio.py voxelize models/bag.glb --cubes 24 --project GAME` |
+| `blueprint` | ninguno (`uv`) | `python3 studio/studio.py blueprint --reference sheet.png --views front=10,10,110,110 left=130,10,230,110 --project GAME` |
+| `trace` | ninguno | `python3 studio/studio.py trace sheet.png --project GAME` |
+| `look` | ninguno | `python3 studio/studio.py look sheet.png --project GAME` |
+| `measure` | ninguno | `python3 studio/studio.py measure marks.json --project GAME` |
+| `camera` | ninguno | `python3 studio/studio.py camera marks.json --project GAME` |
+| `compare` | ninguno | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
+| `critique` | ninguno (`uv`); `forge` para JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `soft` | ninguno (Blender) | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
+| `weigh` | ninguno | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
+| `guide` | ninguno | `python3 studio/studio.py guide export` |
+
+`export`, `simplify`, `voxelize` y `blueprint` (con `--save`) dejan `NOMBRE.made` junto a lo que escriben: con él pueden volver a escribir ese archivo, y sin él no tocan uno que ya existe. `view` no deja marca: solo escribe encima de una página que hizo él.
+
 ## Qué trae
 
 `studio/` es el estudio: `studio.py`, el servidor MCP y comando, y `studio.gd`, lo que se ejecuta dentro de Godot.
