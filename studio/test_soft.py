@@ -97,7 +97,7 @@ def build():
         hits = [f for f in one["fix"] if "goes through" in f]
         self.assertEqual(len(hits), 1, one["fix"])      # towards the body it goes in, and away from it it does not
         self.assertRegex(hits[0], r"clip hit2?: goes through: arm.* into trunk")
-        self.assertFalse([f for f in one["fix"] if "joint" in f], one["fix"])      # limb() gives the loops
+        self.assertFalse([f for f in one["fix"] if "joint" in f and "in the air" not in f], one["fix"])      # limb() gives the loops. Here the arm is apart on purpose
         straw = self.make(arm.replace("ARM", 'skin(b, across([(.3, 0, .9), (.3, 0, .3)], [.05, .04], 10), "blue", [{"UpperArm.L": 1}, {"LowerArm.L": 1}], "arm")'))
         self.assertRegex("\n".join(straw["fix"]), "joint LowerArm.L bends 80 degrees in bend, and 'arm.*' has 0 loops there. It needs 3")
         two = self.make(arm.replace("ARM", 'skin(b, across([(.3, 0, .9), (.3, 0, .6)], [.05, .05], 10), "blue", {"UpperArm.L": 1}, "upper"); skin(b, across([(.3, 0, .6), (.3, 0, .3)], [.05, .04], 10), "blue", {"LowerArm.L": 1}, "lower")'))
@@ -160,6 +160,20 @@ def build():
         self.assertAlmostEqual(max(map(ang, turn("LowerArm.L"))), 150, delta=1)
         self.assertAlmostEqual(max(map(ang, turn("HalfLowerArm.L"))), 75, delta=1)      # it is written in the clip: any engine plays it
         self.assertIn("HALF names the bone 'Tail'", self.make(arm.replace("PINCHED", "True") + 'HALF = {"Tail"}\n')["text"])
+
+    def test_an_arm_that_begins_in_the_air(self):
+        code = '''from soft.shape import *
+PAINT = {"blue": "#3050c0"}
+FLOOR = False
+BONES = {"Root": ("", (0, 0, 0), (0, .1, 0)), "Chest": ("Root", (0, 0, .5), (0, 0, 1)), "UpperArm.L": ("Chest", (.25, 0, .9), (.32, -.01, .6)), "LowerArm.L": ("UpperArm.L", (.32, -.01, .6), (.34, 0, .3))}
+CLIPS = {"lift": {"seconds": .5, "keys": {0: {"UpperArm.L": (0, 0, 0)}, .5: {"UpperArm.L": (0, -60, 0)}}}}
+def build():
+    b = Body(); skin(b, [level(z, 0, .2, -.12, .12, 10, 2.5) for z in (.5, .8, 1)], "blue", {"Chest": 1}, "trunk")
+    limb(b, BONES, ["UpperArm.L", "LowerArm.L"], [(0, .05), (1, .04)], "blue", "arm", n=8, into=INTO); return b
+'''
+        air = lambda s: [f for f in s["fix"] if "begins in the air" in f or "comes out of the body" in f]
+        self.assertRegex(" ".join(air(self.make(code.replace("INTO", "None")))), "joint UpperArm.L: 'arm.*' begins in the air: 0 %")
+        self.assertFalse(air(self.make(code.replace("INTO", "(.1, 0, .9)"))))
 
     def test_moves_without_a_library(self):
         every = set("idle walk run sprint crouch sneak punch hurt interact repair swing jump_start jump_air jump_land death wave".split())

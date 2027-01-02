@@ -324,6 +324,7 @@ fn run() -> Result<String, String> {
         }
         let l = p.through(&clips, false);
         let mut t = p.tell(&clips, &l, &opened);
+        t.extend(p.loose(&clips));
         t.extend(p.bends(&clips));
         (t, l)
     };

@@ -99,6 +99,7 @@ In every clip, every second frame, it also measures:
 | `goes through: hand 7 cm into beard at 0.27 s` | If it gives `"open"`, put it in the clip: it was tried, and the arms come out. If not, change the pose. If it is a leg and a boot, they are one skin: see below |
 | `leg 3 cm out of coat` | What covers it does not follow: share the hem with the thigh |
 | `has 1 loop there. It needs 3` | Rings at the joint and at each side, or `limb()` |
+| `begins in the air`, `comes out of the body` | The arm is a tube stuck beside the chest: give `limb(..., into=(a place inside))`, and it has a shoulder. Look at it without its pad |
 | `no point is shared by both bones` | The ring on the joint, half and half |
 | `touch when still and come apart` | One skin, or one goes further into the other |
 | `gets thin when it bends` | Put that bone in `HALF`, and see it with `look: "joints"` |

@@ -347,6 +347,45 @@ impl<'a> Parts<'a> {
         out
     }
 
+    /// An arm or a leg that begins in the air, beside the body and not inside of it
+    pub fn loose(&self, clips: &[Clip]) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for (b, bone) in self.rig.bones.iter().enumerate().filter(|(_, b)| ["UpperArm.", "UpperLeg.", "FrontUpperLeg.", "BackUpperLeg."].iter().any(|n| b.name.starts_with(n))) {
+            let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+            let limb = |k: usize| self.over(real(k)).any(|o| o == b);
+            let side = |k: usize| limb(k) || self.rig.bones[real(k)].name.starts_with("Shoulder.");
+            // the body that holds it: what follows neither this limb nor its shoulder
+            let trunk: Vec<usize> = (0..self.all.len()).filter(|i| !self.all[*i].soft && !self.hung[*i] && self.over(b).skip(1).any(|o| self.all[*i].bones.contains(&o) && !side(o))).collect();
+            for (i, p) in self.all.iter().enumerate().filter(|(i, p)| !p.soft && !self.hung[*i] && p.bones.contains(&b)) {
+                // the skin of the limb goes from this bone to the next one. A plate on it does not
+                if !p.bones.iter().any(|k| limb(*k) && real(*k) != b) || trunk.contains(&i) && p.points.iter().filter(|q| self.bodies[p.body].w[**q].first().is_some_and(|w| !side(w.0))).count() * 3 > p.points.len() {
+                    continue;
+                }
+                let v = &self.rest.v[p.body];
+                let along = |q: usize| dot(sub(v[q], bone.at), unit(bone.way));
+                let first = p.points.iter().map(|q| along(*q)).fold(f32::MAX, f32::min);
+                let inner = p.points.iter().copied().filter(|q| !limb(self.bodies[p.body].w[*q].first().map_or(b, |w| w.0)));
+                let mut end: Vec<usize> = inner.collect();
+                if end.is_empty() {
+                    end = p.points.iter().copied().filter(|q| along(*q) < first + len(bone.way) * 0.06).collect();
+                }
+                let held = |m: &Moment| end.iter().filter(|q| trunk.iter().any(|t| *t != i && self.tree(m, *t).holds(m.v[p.body][**q]))).count() as f32 / end.len() as f32;
+                let still = held(&self.rest);
+                if still < 0.4 {
+                    out.push(format!("joint {}: '{}' begins in the air: {:.0} % of its end is inside of the body. Take it further in: limb(..., into=(a place inside))", bone.name, p.name, still * 100.0));
+                    continue;
+                }
+                let times: Vec<(usize, usize)> = clips.iter().enumerate().flat_map(|(c, k)| (0..k.frames.len()).step_by(4).map(move |f| (c, f))).collect();
+                if let Some((h, (c, f))) = share(times.len(), |t| (held(&self.when(&clips[times[t].0], times[t].1)), times[t])).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).filter(|w| w.0 < 0.2) {
+                    out.push(format!("joint {}: '{}' comes out of the body in {} at {:.2} s: {:.0} % of its end is left inside. Take it further in with into", bone.name, p.name, clips[c].name, f as f32 / FPS, h * 100.0));
+                }
+            }
+        }
+        // the same on both sides is said once
+        let left: HashSet<String> = out.iter().filter(|s| s.contains(".L:")).map(|s| s.split(':').next().unwrap_or("").replace(".L", ".R")).collect();
+        out.retain(|s| !left.contains(s.split(':').next().unwrap_or("")));
+        out
+    }
     /// Loops where the skin bends, and parts that come apart
     pub fn bends(&self, clips: &[Clip]) -> Vec<String> {
         let (mut out, mut thin) = (vec![], vec![]);
