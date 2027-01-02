@@ -13,16 +13,18 @@ VIEWS = {"sheet": [[0, 0], [90, 0], [180, 0], [35, 20]], "front": [[0, 0]], "bac
 
 
 class Plain:
+    program, mark = "forge", "forge"      # who answers, and how critique signs its numbers
+
     def __init__(self, piece):
         self.piece, self.proc, self.used = Path(piece), None, time.time()
-        self.dir = Path(tempfile.mkdtemp(prefix="forge-"))
+        self.dir = Path(tempfile.mkdtemp(prefix=f"{self.program}-"))
         self.seen = None
 
     def start(self):
         self.stop()
         self.seen = self.piece.stat().st_mtime_ns
-        self.noise = open(self.dir / "forge.log", "w+")
-        self.proc = subprocess.Popen([forge.tool("forge"), "serve", str(self.piece)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.noise, text=True)
+        self.noise = open(self.dir / f"{self.program}.log", "w+")
+        self.proc = subprocess.Popen([forge.tool(self.program), "serve", str(self.piece)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.noise, text=True)
 
     def ask(self, what):
         """The same answers as the studio in Godot: ok, text, and the facts"""
@@ -42,7 +44,7 @@ class Plain:
         if not line:
             self.proc.wait()
             self.noise.seek(0)
-            return {"ok": False, "text": self.noise.read().strip()[-900:] or "forge stopped: it took more than two minutes"}
+            return {"ok": False, "text": self.noise.read().strip()[-900:] or f"{self.program} stopped: it took more than two minutes"}
         return json.loads(line)
 
     def stop(self, whole=False):

@@ -113,9 +113,17 @@
      "type": "number",
      "description": "Only for view lighter: how far, in cubes, the drawing of two neighbours may be from continuing exactly. Rods need .08"
     },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"
+    },
     "project": {
      "type": "string",
-     "description": "Folder of the Godot project, if it was not given when starting"
+     "description": "Folder of the Godot project, if it was not given when starting. A .glb or a .json need none"
     }
    }
   }
@@ -570,6 +578,14 @@
       "string",
       "array"
      ]
+    },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"
     },
     "project": {
      "type": "string"

@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cameras
+import glance
 import measure
 KIT = HERE.parent
 HOME = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "godot-voxel-forge"
@@ -192,6 +193,7 @@ REF = {"reference": {"type": "string", "description": "Path of the picture"},
        "figure": {"type": "integer", "description": "Which one, from the left, if the picture has several"},
        "crop": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "Part of the picture to use: left, top, right, bottom, from 0 to 1"},
        "limit": {"type": "number", "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"}}
+ENGINE = {"type": "string", "enum": ["glance", "godot"], "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"}
 TOOLS = [
     {"name": "show", "description": SHOW, "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "res:// path, path inside the project, or absolute path"},
@@ -209,7 +211,7 @@ TOOLS = [
         "top": {"type": "boolean", "description": "Add the top view to the sheet"},
         "smooth": {"type": "number", "description": "Only for view lighter: degrees that the faces of two neighbours may lean apart and still be joined. 0 changes nothing visible; round shapes need up to 50, and the light then turns from corner to corner"},
         "uv": {"type": "number", "description": "Only for view lighter: how far, in cubes, the drawing of two neighbours may be from continuing exactly. Rods need .08"},
-        "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting"}}}},
+        "engine": ENGINE, "project": {"type": "string", "description": "Folder of the Godot project, if it was not given when starting. A .glb or a .json need none"}}}},
     {"name": "trace", "description": "Read a reference picture as numbers before modelling from it: real proportions of the outline at each height, symmetry and main colours with their place, plus the picture with a measured grid on top. Needs a plain background. Do not guess proportions by eye: use this.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {**REF, "project": {"type": "string"}}}},
     {"name": "look", "description": "See one or up to four reference pictures large, with a grid in their own pixels. Use it with zone to look closely at one area at a time and to read the pixel of a corner before giving it to camera. Look at small zones: details are missed in the whole picture.", "inputSchema": {"type": "object", "required": ["pictures"], "properties": {
         "pictures": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}, "zone": ZONE, "project": {"type": "string"}}}},
@@ -243,7 +245,7 @@ TOOLS = [
         "from": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The first time: from where the picture is seen, roughly, in degrees. [turn, height]. Turn: 0 you see its front; 90, its left side (its head points to the left of the picture); -90, its right side (it points to the right); 180, its back. Height: 0 level, 90 from above. A wrong side cannot be repaired: look at where the head points"},
         "light": {"type": "string", "enum": ["picture", "again", "studio"], "description": "picture (default): finds the light of the picture once, remembers it and puts it on yours. again: finds it again, after repainting a lot. studio: neutral light. A piece with its own WorldEnvironment always keeps its own"},
         "flat": {"type": "boolean", "description": "The first time: the picture is an exact flat view (front, side, top) and from is its exact angle. Only size and place are looked for"},
-        "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "project": {"type": "string"}}}},
+        "focus": {"description": "The first time, if the picture shows only one part: its name (as in show), or [x, y, z, size] in metres", "type": ["string", "array"]}, "engine": ENGINE, "project": {"type": "string"}}}},
     {"name": "voxelize", "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "The mesh: .glb, .gltf, .obj, .tscn, .scn, or a library .gd"}, "piece": {"type": "string"}, "state": {"type": "string"}, "only": {"type": "array", "items": {"type": "string"}, "description": "Only these parts, by the start of their name"},
         "cubes": {"type": "number", "description": "How many cubes tall (64). Measure it in your picture or use the size of the cubes of your scene", "minimum": 2, "maximum": 190}, "colours": {"type": "integer", "description": "How many colours at most (12). Few: large clean faces", "minimum": 1, "maximum": 62},
@@ -603,7 +605,8 @@ class Server:
                     if s.proc and time.time() - s.used > IDLE:
                         s.stop()
 
-    def project(self, args, anywhere=False):
+    def project(self, args, anywhere=False, loose=False):
+        """anywhere: a picture needs no project. loose: a .glb may be in no project"""
         given = args.pop("project", None) or self.default
         if anywhere:      # pictures need no project of Godot; in one, res:// and its paths still mean the same
             try:
@@ -613,16 +616,29 @@ class Server:
         target = args.get("target", "")
         if target.endswith((".json", ".py")):      # it needs no project of Godot
             return Path(given or os.getcwd()).expanduser().resolve()
-        if not given and os.path.isabs(target):
-            return project_of(target)
-        return project_of(given or os.getcwd())
+        try:
+            return project_of(given or (target if os.path.isabs(target) else os.getcwd()))
+        except Trouble:
+            if not loose or not glance.is_it(target):
+                raise
+        for k in ("target", "reference"):
+            at = Path(given or os.getcwd(), Path(args.get(k) or "").expanduser()).resolve()
+            if at.is_file() or k == "target" and not target.startswith("res://"):
+                args[k] = str(at)
+        return glance.bare(HOME)
 
-    def engine(self, project, full):
-        """Who takes the photos: Godot, or forge for what is written in JSON"""
+    def engine(self, project, full, want=None, lack=None):
+        """Who takes the photos: Godot, forge for what is written in JSON, or glance for a .glb. want: who was asked for. lack: what glance cannot do"""
         import plain
-        key = full if full.suffix == ".json" else project
+        try:
+            kind = plain.Plain if full.suffix == ".json" else glance.Glance if glance.is_it(full) and glance.chosen(want, lack, native("glance"), godot) else None
+        except glance.forge.Trouble as e:
+            raise Trouble(str(e))
+        if kind and not full.is_file():
+            raise Trouble(f"No such file: {full}")
+        key = full if kind else project
         if key not in self.studios:
-            self.studios[key] = plain.Plain(full) if full.suffix == ".json" else Studio(project)
+            self.studios[key] = kind(full) if kind else Studio(project)
         return self.studios[key]
 
     def simplify(self, a, project):
@@ -905,7 +921,7 @@ class Server:
         ask["target"] = "res://" + full.relative_to(project).as_posix() if full.is_relative_to(project) else str(full)
         ask = {k: v for k, v in ask.items() if v is not None}
         with self.lock:
-            s = self.engine(project, full)
+            s = self.engine(project, full, a.get("engine"))
             t = time.time()
             got = s.ask({**ask, "cams": [], "size": [8, 8], "into": ""})
             if not got["ok"]:
@@ -932,7 +948,7 @@ class Server:
             say["relight"] = not got.get("own") and a.get("light") != "studio"
             if a.get("light") != "again" and not a.get("from"):
                 say["light"] = past.get("light")
-            tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10] + ("" if isinstance(s, Studio) else " forge")      # a number of another version of the tool does not compare, nor of another engine
+            tool = hashlib.sha1((HERE / "eye.py").read_bytes()).hexdigest()[:10] + ("" if isinstance(s, Studio) else " " + s.mark)      # a number of another version of the tool does not compare, nor of another engine
             # the same picture in another light, or another state, is not a change of the piece
             alike = not a.get("from") and past.get("tool") == tool and past.get("state") == a.get("state") and bool(past.get("relight")) == bool(say["relight"]) and a.get("light") != "again"
             same = alike and past.get("parts")
@@ -1029,7 +1045,7 @@ class Server:
         if name in ("export", "view", "soft"):
             return getattr(self, name)(args)
         seer = sighted(name)
-        project = self.project(args, bool(seer))
+        project = self.project(args, bool(seer), name in ("show", "critique"))
         if name == "weigh":
             if not args["scene"].startswith("uid://"):
                 at = Path(args["scene"].replace("res://", "", 1)).expanduser()
@@ -1054,7 +1070,8 @@ class Server:
             return self.voxelize(args, project)
         if name == "critique":
             return self.critique(args, project)
-        if name == "show" and args["target"].endswith(".json"):
+        want = args.pop("engine", None)
+        if name == "show" and (args["target"].endswith(".json") or glance.is_it(args["target"])):
             import forge
             full = Path(args["target"]).expanduser()
             full = (full if full.is_absolute() else project / full).resolve()
@@ -1062,7 +1079,9 @@ class Server:
                 raise Trouble(f"No such file: {full}")
             try:
                 with self.lock:
-                    return self.engine(project, full).show(args)
+                    s = self.engine(project, full, want, glance.lacks(args))
+                    if not isinstance(s, Studio):
+                        return s.show(args)
             except forge.Trouble as e:
                 raise Trouble(str(e))
         if name == "look":
@@ -1235,6 +1254,7 @@ def main():
     p.add_argument("--look", help="soft: sheet, head, looks or clips")
     p.add_argument("--library", help="soft: a .glb with clips of a humanoid")
     p.add_argument("--still", action="store_true", help="soft: without clips")
+    p.add_argument("--engine", choices=("glance", "godot"), help="show and critique of a .glb: who takes the photos. Also VOXEL_FORGE_ENGINE")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
     p.add_argument("--top", action="store_true", help="add the top view")
     p.add_argument("--smooth", type=float, help="for --view lighter: degrees that neighbouring faces may lean apart")
@@ -1262,7 +1282,7 @@ def main():
     names = dict(zip(("target", "piece", "state") if a.what[0] == "show" else ("scene",), a.what[1:]))
     if a.what[0] == "show":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
-        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("smooth", a.smooth), ("uv", a.uv), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+        names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("smooth", a.smooth), ("uv", a.uv), ("light", a.light), ("clip", a.clip), ("only", a.only), ("engine", a.engine), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
     elif a.what[0] == "weigh":
         names.update({k: v for k, v in (("all", a.all), ("cost", a.cost), ("eye", a.eye), ("size", a.size)) if v})
     elif a.what[0] == "look":
@@ -1293,7 +1313,7 @@ def main():
     elif a.what[0] == "critique":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names = dict(zip(("target", "piece", "state"), a.what[1:]))
-        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("light", a.light), ("flat", a.flat), ("only", a.only), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
+        names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("zone", a.zone), ("from", a.seen), ("light", a.light), ("flat", a.flat), ("only", a.only), ("engine", a.engine), ("focus", focus[0] if focus and len(focus) == 1 else focus)) if v})
     elif a.what[0] in ("trace", "compare"):
         names = dict(zip(("reference",) if a.what[0] == "trace" else ("target", "piece", "state"), a.what[1:]))
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference and a.what[0] == "compare" else None), ("references", a.reference if a.reference and len(a.reference) > 1 else None), ("zone", a.zone), ("view", a.view if a.what[0] == "compare" else None), ("tall", a.tall), ("wide", a.wide), ("figure", a.figure), ("crop", a.crop), ("limit", a.limit)) if v})

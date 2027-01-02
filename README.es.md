@@ -83,6 +83,7 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 |---|---|---|
 | `show` de una pieza de Godot | ninguno | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
 | `show` de una pieza en JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show` de un `.glb`, desde cualquier carpeta | `glance`. Sin él, o con `--engine godot` (o `VOXEL_FORGE_ENGINE=godot`), Godot | `python3 studio/studio.py show model.glb --clip walk` |
 | `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
 | `view` | `forge` (no para un `.glb`) | `python3 studio/studio.py view examples/robot.json` |
 | `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
@@ -95,7 +96,7 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `measure` | `sight`, o Godot sin él | `python3 studio/studio.py measure marks.json` |
 | `camera` | `sight`, o Godot sin él | `python3 studio/studio.py camera marks.json` |
 | `compare` | ninguno | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
-| `critique` | ninguno (`uv`); `forge` para JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `critique` | ninguno (`uv`); `forge` para JSON, `glance` para un `.glb` (o `--engine godot`) | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
 | `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
 | `weigh` | ninguno | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
 | `guide` | ninguno | `python3 studio/studio.py guide export` |

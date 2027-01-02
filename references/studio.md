@@ -47,6 +47,7 @@ Some tools need a program in Rust, built once with `cargo build --release` in `n
 |---|---|---|
 | `show` of a Godot piece | none | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
 | `show` of a piece in JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show` of a `.glb`, from any folder | `glance`. Without it, or with `--engine godot` (or `VOXEL_FORGE_ENGINE=godot`), Godot. What only Godot has (`parts`, `weight`, `joints`, `read`, `reference`...) goes to Godot by itself | `python3 studio/studio.py show model.glb --clip walk` |
 | `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
 | `view` | `forge` (not for a `.glb`) | `python3 studio/studio.py view examples/robot.json` |
 | `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
@@ -59,7 +60,7 @@ Some tools need a program in Rust, built once with `cargo build --release` in `n
 | `measure` | `sight`, or Godot without it | `python3 studio/studio.py measure marks.json` |
 | `camera` | `sight`, or Godot without it | `python3 studio/studio.py camera marks.json` |
 | `compare` | none | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
-| `critique` | none (`uv`); `forge` for JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `critique` | none (`uv`); `forge` for JSON, `glance` for a `.glb` (or `--engine godot`). Numbers of two engines are not compared | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
 | `soft` | none (Blender) | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
 | `weigh` | none | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
 | `guide` | none | `python3 studio/studio.py guide export` |
