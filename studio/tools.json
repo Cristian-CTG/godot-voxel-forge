@@ -773,6 +773,10 @@
      "type": "string",
      "description": "Only this clip"
     },
+    "near": {
+     "type": "string",
+     "description": "With clip: a bone, such as UpperArm.L, seen from near in each moment and from three sides"
+    },
     "save": {
      "type": "string",
      "description": "Where, ending in .glb. Without it, it only looks, with a smaller drawing"

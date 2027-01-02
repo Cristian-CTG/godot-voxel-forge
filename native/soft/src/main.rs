@@ -28,7 +28,7 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips|joints|faults] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
+const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips|joints|faults] [--clip NAME [--near BONE]] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
 const WARM: V3 = [0.50, 0.50, 0.60]; // drawing: what is left of the colour in the shade
 const TONES: [f32; 4] = [1.0, 0.955, 1.04, 0.91]; // low poly: the same paint, with the small differences of its faces
 
@@ -142,7 +142,7 @@ fn measure(rig: &Rig, bare: &[Bare], clips: &[Clip], floor: bool) -> Vec<String>
 
 type Seen = (Vec<Vec<Tri>>, Vec<Shot>, [usize; 2], usize);
 #[allow(clippy::too_many_arguments)]
-fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
+fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, close: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
     let [lo, hi] = ends;
     let (mid, high) = (mul(add(lo, hi), 0.5), hi[2] - lo[2]);
     let span = high.max((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.15) * 1.08;
@@ -167,6 +167,17 @@ fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Sol
         let body = rig.find("Body").unwrap_or(0);
         let all: Vec<(usize, usize)> = mine.iter().enumerate().flat_map(|(i, c)| (0..8).map(move |k| (i, ((c.frames.len() - 1) * k) / if c.round { 8 } else { 7 }))).collect();
         let made = share(all.len(), |i| { let (c, f) = all[i]; let m = rig.pose(&mine[c].frames[f]); (m[body].at, posed(solids, rig, Some(&m), "", false)) });
+        if let Some(n) = close {
+            // one part, from near, in each moment: from its outer side, from the front and from behind
+            let b = rig.find(n).ok_or_else(|| format!("near: there is no bone {n}. There are: {}", rig.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+            if mine.len() > 1 {
+                return Err("near needs clip: the name of one".into());
+            }
+            let side = if n.ends_with(".R") { -1.0 } else { 1.0 };
+            let at: Vec<V3> = all.iter().map(|(c, f)| rig.pose(&mine[*c].frames[*f])[b].at).collect();
+            let shots = [90.0, 15.0, 160.0].into_iter().flat_map(|t| at.iter().enumerate().map(move |(set, mid)| Shot { set, turn: t * side, up: 8.0, mid: *mid, tall: high * 0.34 })).collect();
+            return Ok((made.into_iter().map(|m| m.1).collect(), shots, [230, 250], 8));
+        }
         let shots = made.iter().enumerate().map(|(set, (at, _))| Shot { set, turn: 50.0, up: 8.0, mid: [at[0], at[1], mid[2]], tall: span * 1.2 }).collect();
         return Ok((made.into_iter().map(|m| m.1).collect(), shots, [230, 290], 8));
     }
@@ -375,7 +386,7 @@ fn run() -> Result<String, String> {
     let (lo, hi) = bare.iter().flat_map(|b| &b.v).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|i| l[i].min(p[i])), std::array::from_fn(|i| h[i].max(p[i]))));
     if let Some(p) = g.text("--picture") {
         let clip = g.text("--clip");
-        let (sets, shots, side, across) = looks(if clip.is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, &near, clip, &solids, &rig, &clips, [lo, hi], head)?;
+        let (sets, shots, side, across) = looks(if clip.is_some() || g.text("--near").is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, &near, clip, g.text("--near"), &solids, &rig, &clips, [lo, hi], head)?;
         let s = photo::sheet(&Film::new(tone).photos(&sets, &pictures, &shots, side), side, across);
         save(p, &png::write(&s.rgb, s.side[0], s.side[1]))?;
     }

@@ -83,6 +83,7 @@ In every clip, every second frame, it also measures:
 
 | It says | What to do |
 |---|---|
+| A shoulder or a hand that looks odd in one clip | `clip: "repair", near: "UpperArm.L"`: that bone in eight moments and from three sides |
 | `goes through: hand 7 cm into beard at 0.27 s` | If it gives `"open"`, put it in the clip: it was tried, and the arms come out. If not, change the pose. If it is a leg and a boot, they are one skin: see below |
 | `leg 3 cm out of coat` | What covers it does not follow: share the hem with the thigh |
 | `has 1 loop there. It needs 3` | Rings at the joint and at each side, or `limb()` |
@@ -106,6 +107,7 @@ Measured on a leg bent 90 degrees. Width: what is left on the outer side. Volume
 
 - The idea of the rings that meet comes from the channel LOW POLY PROS. It saves the triangles of the sides, which do not stretch; what keeps the width is the bone.
 - A knee or elbow pad gives half of its share to each bone, and goes 3 to 5 cm into the limb: if it only touches, it comes off when the knee bends.
+- A shoulder pad is a hollow shell, not a closed block: its lower ring follows the arm, its top the shoulder (.85 to .4), and the sleeve under it has the same share at the same height. Closed, its lid is seen when the arm goes up; with other shares, the sleeve comes out through it. This is not measured: look with `near`.
 - Clothes over skin that is seen: the same rings at the same heights, and the same shares as the skin below. If not, the skin comes out where only one of the two bends.
 
 ## What is one skin, and what is apart

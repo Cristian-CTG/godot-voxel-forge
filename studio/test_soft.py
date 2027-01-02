@@ -161,6 +161,15 @@ def build():
         self.assertAlmostEqual(max(map(ang, turn("HalfLowerArm.L"))), 75, delta=1)      # it is written in the clip: any engine plays it
         self.assertIn("HALF names the bone 'Tail'", self.make(arm.replace("PINCHED", "True") + 'HALF = {"Tail"}\n')["text"])
 
+    def test_one_bone_from_near(self):
+        code = CONE + 'CLIPS = {"nod": {"seconds": .5, "keys": {0: {"Head": (0, 0, 0)}, .5: {"Head": (30, 0, 0)}}}}\n'
+        (self.dir / "piece.py").write_text(code, encoding="utf-8")
+        said, pic = soft.build(self.dir / "piece.py", clip="nod", near="Head")
+        self.assertTrue(said["ok"] and pic, said)
+        self.assertNotEqual(pic, soft.build(self.dir / "piece.py", clip="nod")[1])
+        with self.assertRaisesRegex(soft.Trouble, "there is no bone Hed"):
+            self.make(code, clip="nod", near="Hed")
+
     def test_lines_on_the_edges_and_plates_that_slide(self):
         box_ = CONE.replace("ends=(False, False)", "ends=(True, True)")
         plain = self.make(box_, still=True, save=self.dir / "a.glb")
