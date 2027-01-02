@@ -296,9 +296,15 @@ fn integer(b: &[u8]) -> u32 {
     b.iter().rev().fold(0, |v, b| v << 8 | u32::from(*b))
 }
 
-/// The pieces of a .glb: its text, and its numbers
+/// The pieces of a .glb: its text, and its numbers. A .gltf is all text: its numbers are in it or beside it
 fn open(b: &[u8]) -> Result<(&str, Option<&[u8]>), String> {
     let word = |at: usize| b.get(at..at + 4).map(|s| integer(s) as usize);
+    if b.trim_ascii_start().starts_with(b"{") {
+        if b.len() > TEXT {
+            return Err("its JSON has more than 64 MB: too much for here".into());
+        }
+        return Ok((std::str::from_utf8(b).map_err(|_| "the file is broken: its JSON is not text")?, None));
+    }
     if b.get(..4) != Some(b"glTF") {
         return Err("it is not a .glb: it does not begin as one".into());
     }

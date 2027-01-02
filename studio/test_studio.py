@@ -1611,5 +1611,224 @@ window.version = 1; window.fetch = async (u) => ({ json: async () => u === "vers
             self.assertGreaterEqual(got, 200, size)
 
 
+class WithoutGodot(unittest.TestCase):
+    """The tools that need no Godot, through the server of an agent, with GODOT pointing nowhere and no godot at hand."""
+    # two bodies, one on the other: 2 x 2 x 1 m red, and 1 x 2 x 1 m blue
+    TWO = {"cube": .25, "parts": [{"name": "low", "do": [["box", [-4, 0, -2], [4, 8, 2], "#cc1a1a"]]}, {"name": "high", "do": [["box", [-2, 8, -2], [2, 16, 2], "#1a1acc"]]}]}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name).resolve()
+        cls.bin = cls.dir / "bin"      # the programs that are left: no godot among them
+        cls.bin.mkdir()
+        for name in ("uv", "sh"):
+            if shutil.which(name):
+                (cls.bin / name).symlink_to(shutil.which(name))
+        cls.env = {**os.environ, "GODOT": "/no/existe", "PATH": str(cls.bin), "XDG_CACHE_HOME": str(cls.dir / "cache")}
+        cls.env.pop("VOXEL_FORGE_ENGINE", None)
+        cls.game = cls.dir / "free"      # no project.godot: nothing here is of Godot
+        cls.game.mkdir()
+        cls.p = subprocess.Popen([sys.executable, str(HERE / "studio.py"), "--project", str(cls.game)], env=cls.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        cls.n = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.stdin.close()
+        cls.p.wait(20)
+        cls.p.stdout.close()
+        cls.tmp.cleanup()
+
+    def tool(self, name, **a):
+        """(text, picture or None, ok)"""
+        type(self).n += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": "tools/call", "params": {"name": name, "arguments": a}}) + "\n")
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())["result"]
+        return r["content"][0]["text"], base64.b64decode(r["content"][1]["data"]) if len(r["content"]) > 1 else None, not r["isError"]
+
+    def built(self, *names):
+        for n in names:
+            if not studio.native(n): self.skipTest(f"native/{n} is not built: cargo build --release")
+
+    def glb(self, name, piece):
+        """A .glb made from cubes, without any engine"""
+        (self.game / f"{name}.json").write_text(json.dumps(piece))
+        subprocess.run([studio.native("forge")[0], "export", str(self.game / f"{name}.json"), str(self.game / f"{name}.glb")], check=True, capture_output=True)
+        return f"{name}.glb"
+
+    def photo(self, glb, out, yaw=0):
+        """A flat picture of 600 x 700 pixels, 250 for each metre, with y = 2 m in the middle"""
+        import glance
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        g = glance.Glance(self.game / glb)
+        try:
+            got = g.ask({"op": "shots", "size": [600, 700], "into": str(self.game / out), "cams": [{"right": [c, 0, -s], "up": [0, 1, 0], "back": [s, 0, c], "at": [9 * s, 2, 9 * c], "flat": True, "size": 2.8 * 2}]})
+        finally:
+            g.end()
+        self.assertTrue(got["ok"], got)
+        (self.game / f"{out}0.png").replace(self.game / f"{out}.png")
+        return f"{out}.png"
+
+    def match(self, text):
+        return int(re.search(r"outlines match (\d+) %|outline (\d+) %", text).expand(r"\1\2") or 0)
+
+    def test_compare_by_view(self):
+        """A .glb and a .json against their own picture match; with another shape they say where not."""
+        self.built("forge", "glance", "sight")
+        self.glb("two", self.TWO)
+        ref = self.photo("two.glb", "front")
+        for target in ("two.glb", "two.json"):
+            text, pic, ok = self.tool("compare", target=target, reference=ref, view="front")
+            self.assertTrue(ok, text)
+            self.assertGreaterEqual(self.match(text), 97, text)
+            self.assertIn("yours 2.000 x 4.000", text)      # taken from its own height
+            self.assertTrue(pic.startswith(b"\x89PNG"))
+        low = {"cube": .25, "parts": [{"name": "low", "do": [["box", [-4, 0, -2], [4, 16, 2], "#cc1a1a"]]}]}      # as tall, and wide all the way up
+        self.glb("wide", low)
+        text, _, ok = self.tool("compare", target="wide.glb", reference=ref, view="front", tall=4)
+        self.assertTrue(ok, text)
+        self.assertAlmostEqual(self.match(text), 75, delta=2)
+        self.assertRegex(text, r"right edge: (49|50)\.\d cm too far out")
+        text, _, ok = self.tool("compare", target="two.glb", reference=ref, view="fit")
+        self.assertTrue(ok, text)
+        self.assertGreaterEqual(self.match(text), 93, text)
+        self.assertIn("The camera of the reference looks like", text)
+
+    def test_compare_through_the_camera(self):
+        self.built("forge", "glance", "sight")
+        ref = self.photo(self.glb("two", self.TWO), "cam")
+        at = lambda x, y: [300 + x * 125, 350 - (y - 2) * 125]      # 700 pixels for 5.6 m
+        text, _, ok = self.tool("camera", fresh=True, pictures=[{"reference": ref, "view": "front", "points": {"foot": at(-1, 0), "top": at(-.5, 4), "step": at(1, 2)}}], known={"foot": [-1, 0, .5], "top": [-.5, 4, .5], "step": [1, 2, .5]})
+        self.assertTrue(ok, text)
+        text, pic, ok = self.tool("compare", target="two.glb", reference=ref)
+        self.assertTrue(ok, text)
+        self.assertGreaterEqual(self.match(text), 97, text)
+        self.assertIn("through its camera", text)
+        self.assertIn("critique", text)      # where the colours are
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        text, _, ok = self.tool("compare", target="two.glb", reference=ref, zone=[0, 0, 600, 300])
+        self.assertTrue(ok, text)
+        self.assertIn("Only that part", text)
+
+    def test_voxelize_a_glb(self):
+        """The same cubes that went in come out, with their colours, as a file of cubes.gd and as a .glb."""
+        self.built("forge", "glance", "voxelize")
+        self.glb("two", self.TWO)
+        text, pic, ok = self.tool("voxelize", target="two.glb", cubes=16)
+        self.assertTrue(ok, text)
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        d = json.loads((self.game / "two_cubes.json").read_text())
+        self.assertEqual(d["size"], [8, 16, 4])
+        count = {c: sum(f.count(k) for f in d["floors"]) for k, c in d["colours"].items()}
+        self.assertEqual(sorted(count), ["#1a1acc", "#cc1a1a"])
+        # full inside too. At the seam two faces lie on each other, and some cubes take the colour of the other body, as with Godot
+        self.assertEqual(sum(count.values()), 8 * 8 * 4 + 4 * 8 * 4)
+        self.assertAlmostEqual(count["#cc1a1a"], 8 * 8 * 4, delta=32)
+        self.assertTrue((self.game / "two_cubes.glb").read_bytes().startswith(b"glTF"))
+        self.assertIn("2.00 x 4.00 x 1.00 m", text)
+        raw = (self.game / "two.glb").read_bytes()      # the same model as a .gltf, with its numbers inside
+        long = struct.unpack_from("<I", raw, 12)[0]
+        j = json.loads(raw[20:20 + long])
+        j["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(raw[28 + long:]).decode()
+        (self.game / "same.gltf").write_text(json.dumps(j))
+        text, _, ok = self.tool("voxelize", target="same.gltf", cubes=16)
+        self.assertTrue(ok, text)
+        self.assertEqual(json.loads((self.game / "same_cubes.json").read_text()), d)
+        text, _, ok = self.tool("voxelize", target="two.glb", cubes=16)      # what it made it can write again
+        self.assertTrue(ok, text)
+        (self.game / "mine.glb").write_text("of the user")
+        text, _, ok = self.tool("voxelize", target="two.glb", save="mine.glb")
+        self.assertFalse(ok)
+        self.assertEqual((self.game / "mine.glb").read_text(), "of the user")
+        text, _, ok = self.tool("voxelize", target="two.glb", save="x.scn")
+        self.assertFalse(ok)
+        self.assertIn("save has to end in .glb", text)
+
+    def test_simplify_a_piece_in_json(self):
+        self.built("forge", "simplify")
+        (self.game / "robot.json").write_text((HERE.parent / "examples/robot.json").read_text())
+        text, pic, ok = self.tool("simplify", target="robot.json", boxes=12)
+        self.assertTrue(ok, text)
+        self.assertRegex(text, r"1[012] boxes: 242 triangles before")
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        self.assertIn("boxed", (self.game / "robot_simple.json").read_text())
+        self.assertTrue((self.game / "robot_simple.glb").read_bytes().startswith(b"glTF"))
+        (self.game / "own.json").write_text("{}")
+        text, _, ok = self.tool("simplify", target="robot.json", save="own.json")
+        self.assertFalse(ok)
+        self.assertEqual((self.game / "own.json").read_text(), "{}")
+        self.assertFalse(self.tool("simplify", target="robot.json", save="robot.json")[2])
+
+    def test_view_of_a_glb_without_a_project(self):
+        self.built("forge")
+        self.glb("two", self.TWO)
+        text, _, ok = self.tool("view", target="two.glb")
+        self.assertTrue(ok, text)
+        self.assertTrue((self.game / "two.html").is_file())
+
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_blueprint_without_a_project(self):
+        white, grey = b"\xff\xff\xff", b"\x40\x40\x40"
+        rows = b"".join(b"\0" + b"".join(grey if 20 <= x < 60 and 20 <= y < 100 else white for x in range(80)) for y in range(120))
+        chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+        (self.game / "flat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 80, 120, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        text, _, ok = self.tool("blueprint", reference="flat.png", views={"front": [10, 10, 70, 110], "left": [10, 10, 70, 110]}, cube=10)
+        self.assertNotIn("project.godot", text)
+        self.assertTrue(ok, text)
+
+    def test_what_needs_godot_says_the_way_out(self):
+        game = self.dir / "game"
+        game.mkdir(exist_ok=True)
+        (game / "project.godot").write_text("config_version=5\n")
+        (game / "a.gd").write_text("extends Node3D\n")
+        (game / "a.tscn").write_text('[gd_scene format=3]\n[node name="a" type="Node3D"]\n')
+        (game / "r.png").write_bytes(b"")
+        g = str(game)
+        for tool, a, word in (("show", {"target": "a.gd"}, "show takes a .glb"), ("show", {"target": "a.tscn"}, "show takes a .glb"),
+                              ("compare", {"target": "a.gd", "reference": "r.png", "view": "front"}, "compare takes a .glb"),
+                              ("voxelize", {"target": "a.tscn"}, "voxelize takes a .glb"), ("simplify", {"target": "a.gd"}, "written in .json"),
+                              ("export", {"target": "a.gd"}, "write the piece in JSON"), ("view", {"target": "a.gd"}, "write the piece in JSON"),
+                              ("weigh", {"scene": "a.tscn"}, "show of a .glb")):
+            text, _, ok = self.tool(tool, project=g, **a)
+            self.assertFalse(ok, f"{tool}: {text}")
+            self.assertIn("/no/existe", text, tool)
+            self.assertIn(word, text, tool)
+
+    def test_guide_and_the_step_of_a_part(self):
+        text, _, ok = self.tool("guide", topic="soft")
+        self.assertTrue(ok)
+        for word in ("Parts, step by step", "Moving points by hand", "From a drawing", "## The steps of each part", "12. the bridge"):
+            self.assertIn(word, text)
+        self.assertIn("without Godot", self.tool("guide", topic="studio")[0])
+        self.built("soft")
+        torso = str(HERE.parent / "examples/parts/torso.py")
+        seen = {}
+        for step in (1, 12):
+            text, pic, ok = self.tool("soft", target=torso, step=step, still=True)
+            self.assertTrue(ok, text)
+            self.assertIn(f"Step {step} of 12 of torso:", text)
+            seen[step] = int(re.search(r"(\d+) triangles", text)[1])
+        self.assertLess(seen[1] * 3, seen[12])
+        self.assertIn(f"{seen[12]} triangles", self.tool("soft", target=torso, still=True)[0])      # the step does not stay for the next one
+        text, _, ok = self.tool("soft", target=str(HERE.parent / "examples/gnome.py"), step=3)
+        self.assertFalse(ok)
+        self.assertIn("does not read a step", text)
+
+    def test_edit_writes_the_page_and_does_not_wait(self):
+        began = time.time()
+        text, _, ok = self.tool("edit", part="torso", port=8791)
+        self.assertTrue(ok, text)
+        self.assertLess(time.time() - began, 30)
+        page = (self.game / "edit_torso.html").read_text()
+        self.assertIn('const SERVER="http://127.0.0.1:8791"', page)
+        self.assertIn(f"python3 {HERE / 'edit.py'} --port 8791 --part torso", text)
+        self.assertIn("torso.json", text)
+        self.assertTrue(self.tool("edit", part="torso", port=8791)[2])      # its own page it writes again
+        (self.game / "my.html").write_text("of the user")
+        self.assertFalse(self.tool("edit", save="my.html")[2])
+        self.assertEqual((self.game / "my.html").read_text(), "of the user")
+        self.assertFalse(self.tool("edit", part="tail")[2])
+
 if __name__ == "__main__":
     unittest.main()

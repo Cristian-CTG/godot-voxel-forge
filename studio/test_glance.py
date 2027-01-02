@@ -535,8 +535,8 @@ class Glance(unittest.TestCase):
                 self.assertNotIn("Traceback", r.stderr)
         self.assertIn("GODOT is /no/existe", self.run_("show", "X.glb", VOXEL_FORGE_ENGINE="godot").stderr)
         self.assertIn("engine can be: glance, godot", self.run_("show", "X.glb", VOXEL_FORGE_ENGINE="unity").stderr)
-        r = self.run_("compare", "X.glb", "--reference", "sheet.png")      # the rest still works in a project
-        self.assertIn("No project.godot", r.stderr)
+        r = self.run_("compare", "X.glb", "--reference", "sheet.png")      # it needs no project either: only the picture is not there
+        self.assertIn("No such picture", r.stderr)
 
     def test_who_answers(self):
         none = mock.Mock(side_effect=studio.Trouble("Godot was not found"))
