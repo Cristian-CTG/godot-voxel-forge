@@ -11,10 +11,10 @@ The three came from model sheets with flat views. Choose by what the sheet shows
 | The sheet shows | Make it with | Mind |
 |---|---|---|
 | Cubes, stains, rust | `cubes.gd`, `rig.gd`, `worn.gdshader` | The size of the cube. Hidden balls in knees and elbows cost more than the legs: `split` leaves an axle |
-| Flat faces, one tone each | A skinned mesh, in Blender or `SurfaceTool` | A tone of 4 to 9 % between faces. More looks like camouflage |
+| Flat faces, one tone each | A skinned mesh, with `soft` | A tone of 4 to 9 % between faces. More looks like camouflage |
 | A line of ink, flat colour | A skinned mesh, smooth, with its line and its paint | The line doubles the triangles |
 
-The last two are made with [`soft`](soft.md): a Python file and Blender.
+The last two are made with [`soft`](soft.md), from a Python file.
 
 **Before showing any character with a face**
 

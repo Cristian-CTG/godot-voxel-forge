@@ -11,7 +11,7 @@ Write the poses it needs (walk, wave, crouch, hold something) and mark what it w
 | Very small or 2 heads tall | Neck, shoulders, hips | One block per limb. No elbows or knees |
 | Voxel or toy, 3 to 4 heads | Those, plus elbow, wrist, knee, ankle | Rigid parts: `rig.gd` |
 | Boxes and low poly, hard faces | The same | Rigid parts: `rig.gd` |
-| Smooth low poly or realistic | The same, plus clavicle and twist in the forearm | One skin with weights shared between bones: made in Blender, not here |
+| Smooth low poly or realistic | The same, plus clavicle and twist in the forearm | One skin with weights shared between bones: made with [`soft`](soft.md) |
 
 Do not mix: a cube that stretches at the elbow stops being a cube.
 

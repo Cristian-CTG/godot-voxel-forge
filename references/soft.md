@@ -1,6 +1,6 @@
 # Characters with skin: low poly or cartoon
 
-For what cubes and hard parts cannot do: cloth that bends, a round face, a line of ink. You write a Python file with the shapes, the skeleton and the paint; `soft` builds it in Blender and gives a `.glb` with skeleton, clips and expressions. The same file serves for both styles.
+For what cubes and hard parts cannot do: cloth that bends, a round face, a line of ink. You write a Python file with the shapes, the skeleton and the paint; `soft` builds it and gives a `.glb` with skeleton, clips and expressions, in less than a second and without any other program. The same file serves for both styles.
 
 ![The same file in both styles](../docs/soft.jpg)
 
@@ -11,7 +11,7 @@ soft(target: "gnome.py", look: "clips", clip: "walk")
 soft(target: "gnome.py", style: "lowpoly", save: "gnome.glb")
 ```
 
-Without the server: `python3 studio/soft.py gnome.py --look head`. It needs Blender 5 (`BLENDER` gives its path). If that Blender has no numpy, `uv` brings it apart. The file of the piece is a program: run only those you trust.
+Without the server: `python3 studio/soft.py gnome.py --look head`. Once: `cargo build --release` in `native/soft`. The file of the piece is a program: run only those you trust.
 
 Start from [examples/gnome.py](../examples/gnome.py): it has everything below.
 
@@ -64,14 +64,14 @@ CLIPS = {"wave": {"seconds": 1.6, "loop": True, "base": ("idle", 0), "keys": {0:
 HANG = {"Lantern": (1.5, .18, 40, 0)}      # swings in a second, damping, most degrees, and if it obeys the body (1) or the ground (0)
 ```
 
-- In keys, y looks backwards, as in Blender: a hand ahead has y negative. `Body.loc` lowers the hips and the feet stay where they are. The list of what can be moved is in `animate`, in `blender/soft/motion.py`.
+- In keys, y looks backwards: a hand ahead has y negative. `Body.loc` lowers the hips and the feet stay where they are. What can be moved: a bone (`"Chest"`, degrees), `"Body.loc"`, `"Foot.L.loc"`, `"Hand.L.to"` (a place) with `"Hand.L.of": "Chest"` if that place travels with a bone, and `"Knee.L"` (where it looks). `"ease"` in a key: smooth, linear, snap, out or hold.
 - `from` takes a clip from another `.glb`, given in `library`. It works with the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) of Quaternius (CC0), which is not included, and with any `.glb` made here.
 - Those libraries carry the head low and the back bent. `back` and `face` put the middle of both where you say, in degrees, and the movement stays. `open` takes the arms away from what hangs at the belt. The feet are planted for the length of these legs.
 - What hangs moves by itself in every clip.
 
 ## What it measures
 
-Height over the ground, triangles against `TRIS`, feet that sink, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good, if an arm goes through the body (`clear: true` corrects most of it, and takes minutes) or if it resembles the sheet: that is `critique`, and your eyes.
+Height over the ground, triangles against `TRIS`, feet that sink, a face that looks at the floor in a clip, a clip that does not repeat, colours and bones that do not exist, with their part. It does **not** measure if it looks good, if an arm goes through the body or if it resembles the sheet: that is `critique`, and your eyes.
 
 ## In the game
 

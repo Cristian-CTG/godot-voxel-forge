@@ -1,11 +1,70 @@
 """Shapes with skin: everything ends in one list of points (with their bones) and faces (with their colour).
-Places are (x, f, z), in metres: x towards its left, f forward, z up. Blender looks along -y, so y = -f."""
+Places are (x, f, z), in metres: x towards its left, f forward, z up. Plain Python: native/soft does the heavy work."""
 import math, random
-import bpy, bmesh
-from mathutils import Vector, Matrix
-from mathutils.bvhtree import BVHTree
+
+
+class Vector(tuple):
+    """Two or three numbers that can be added"""
+    __slots__ = ()
+    def __new__(cls, v=(0.0, 0.0, 0.0)): return tuple.__new__(cls, v)
+    x, y, z = (property(lambda s, i=i: s[i]) for i in range(3))
+    def __add__(s, o): return Vector([a + b for a, b in zip(s, o)])
+    def __sub__(s, o): return Vector([a - b for a, b in zip(s, o)])
+    def __mul__(s, k): return Vector([a * k for a in s])
+    def __truediv__(s, k): return Vector([a / k for a in s])
+    def __neg__(s): return Vector([-a for a in s])
+    __rmul__, __radd__ = __mul__, __add__
+    def dot(s, o): return sum(a * b for a, b in zip(s, o))
+    def cross(s, o): return Vector((s[1] * o[2] - s[2] * o[1], s[2] * o[0] - s[0] * o[2], s[0] * o[1] - s[1] * o[0]))
+    length = property(lambda s: math.sqrt(sum(a * a for a in s)))
+    def normalized(s): return s / (s.length or 1.0)
+    def lerp(s, o, k): return s + (Vector(o) - s) * k
+    def copy(s): return s
+
 
 V = Vector
+
+
+class Tree:
+    """To find where a line touches some faces"""
+    def __init__(self, v, f):
+        self.t = []
+        for q in f:
+            for i in range(1, len(q) - 1):
+                t = a, b, c = v[q[0]], v[q[i]], v[q[i + 1]]; self.t.append((*t, *(g(p[k] for p in t) for k in (0, 2) for g in (min, max))))
+
+    def ray_cast(self, o, d):
+        """(place, how far) of the first face, or (None, None)"""
+        o, d = V(o), V(d); best = None; ahead = not d.x and not d.z
+        for a, b, c, x0, x1, z0, z1 in self.t:
+            if ahead and not (x0 <= o[0] <= x1 and z0 <= o[2] <= z1): continue
+            g, h, s = b - a, c - a, o - a; q = d.cross(h); k = g.dot(q)
+            if abs(k) < 1e-14: continue
+            w = s.cross(g); u, v, far = s.dot(q) / k, d.dot(w) / k, h.dot(w) / k
+            if u >= -1e-7 and v >= -1e-7 and u + v <= 1 + 1e-7 and far > 0 and (best is None or far < best): best = far
+        return (None, None) if best is None else (o + d * best, best)
+
+
+def outwards(v, f):
+    """Turns the faces so that neighbours agree, and each closed piece looks out"""
+    f, edges, seen = [list(q) for q in f], {}, set()
+    for i, q in enumerate(f):
+        for a, b in zip(q, q[1:] + q[:1]): edges.setdefault((min(a, b), max(a, b)), []).append(i)
+    way = lambda q, a, b: any(x == a and y == b for x, y in zip(q, q[1:] + q[:1]))
+    for first in range(len(f)):
+        if first in seen: continue
+        seen.add(first); todo, mine = [first], [first]
+        while todo:
+            q = f[todo.pop()]
+            for a, b in zip(q, q[1:] + q[:1]):
+                for j in edges[min(a, b), max(a, b)]:
+                    if j not in seen:
+                        seen.add(j); mine.append(j); todo.append(j)
+                        if way(f[j], a, b): f[j].reverse()
+        mid = sum((v[k] for i in mine for k in f[i]), V()) / sum(len(f[i]) for i in mine)
+        if sum((v[f[i][0]] - mid).dot((v[f[i][k]] - mid).cross(v[f[i][k + 1]] - mid)) for i in mine for k in range(1, len(f[i]) - 1)) < 0:
+            for i in mine: f[i].reverse()
+    return f
 
 
 class Body:
@@ -15,25 +74,14 @@ class Body:
 
     def add(self, v, f, c, w, soft=False, name="", turn=True):
         """v: points; f: faces; c: a colour or one for each face; w: {bone: share}, or one for each point"""
-        bm = bmesh.new()
-        pts = [bm.verts.new(p) for p in v]
-        cols = [c] * len(f) if isinstance(c, str) else c
-        lay = bm.faces.layers.int.new("c")
-        for i, q in enumerate(f):
-            q = [k for n, k in enumerate(q) if k != q[n - 1]]
-            if len(q) < 3 or len(set(q)) < 3:
-                continue
-            g = bm.faces.new([pts[k] for k in q]); g[lay] = i
-        bm.verts.index_update()
-        if turn:
-            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        k = len(self.v)
-        self.v += [p.co.copy() for p in bm.verts]
-        self.w += [dict(w)] * len(v) if isinstance(w, dict) else [dict(x) for x in w]
-        for g in bm.faces:
-            self.f.append([k + p.index for p in g.verts]); self.c.append(cols[g[lay]]); self.soft.append(soft); self.pid.append(len(self.names))
-        self.names.append(name)
-        bm.free()
+        cols, v, k, keep = [c] * len(f) if isinstance(c, str) else c, [V(p) for p in v], len(self.v), []
+        for q, col in zip(f, cols):
+            q = [i for n, i in enumerate(q) if i != q[n - 1]]
+            if len(q) > 2 and len(set(q)) == len(q): keep.append((q, col))
+        faces = [q for q, _ in keep]
+        self.f += [[k + i for i in q] for q in (outwards(v, faces) if turn else faces)]; self.c += [c for _, c in keep]
+        self.soft += [soft] * len(keep); self.pid += [len(self.names)] * len(keep); self.names.append(name)
+        self.v += v; self.w += [dict(w)] * len(v) if isinstance(w, dict) else [dict(x) for x in w]
 
     def mirror(self, a=0, fa=0):
         """What was added since mark(), on the other side: b.mirror(*mark)"""
@@ -53,29 +101,7 @@ class Body:
         return len(self.v), len(self.f)
 
     def tree(self, a=0, b=None):
-        return BVHTree.FromPolygons(self.v, self.f[a:b])
-
-    def normals(self):
-        out = [V() for _ in self.v]
-        for q in self.f:
-            n = V()
-            for k in range(1, len(q) - 1):
-                n += (self.v[q[k]] - self.v[q[0]]).cross(self.v[q[k + 1]] - self.v[q[0]])
-            for i in q: out[i] += n
-        return [n.normalized() if n.length > 1e-12 else V((0, 0, 1)) for n in out]
-
-    def ink(self, wide, skip=()):
-        """The line of the drawing: the same shape, a little larger and inside out. Only its far side is seen, so it draws the edge. wide: gives the metres for the name of a part, 0 without line"""
-        ns, new = self.normals(), {}
-        for i in range(len(self.f)):
-            n = self.names[self.pid[i]]
-            d = 0 if n in skip else wide(n); q = []
-            if not d: continue
-            for p in self.f[i]:
-                if p not in new:
-                    new[p] = len(self.v); self.v.append(self.v[p] + ns[p] * d); self.w.append(self.w[p])
-                q.append(new[p])
-            self.f.append(q[::-1]); self.c.append("ink"); self.soft.append(False); self.pid.append(-1)
+        return Tree(self.v, self.f[a:b])
 
 
 def rounder(v, f):

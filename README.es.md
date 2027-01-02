@@ -62,7 +62,7 @@ Cada `FIX` con número aparece rodeado en la imagen. Los errores de código trae
 | `voxelize` | Tienes una malla (`.glb`, `.obj`, una escena) de Blender, Tripo u otro sitio. Se convierte en cubos con sus colores: un boceto de volumen |
 | `export` | Está terminada y va a Roblox, Unity, Unreal, Blender, la web o Godot, como `.glb` con esqueleto y animaciones. Una pieza escrita en JSON no necesita Godot |
 | `view` | La persona quiere verla: una página que abre en cualquier navegador. Se gira, se anima, se separan sus partes y se va a cada fallo |
-| `soft` | Tiene piel, ropa o una cara redonda: un archivo de Python se convierte en un personaje low poly o de dibujo animado, con esqueleto, animaciones y expresiones. Necesita Blender |
+| `soft` | Tiene piel, ropa o una cara redonda: un archivo de Python se convierte en un personaje low poly o de dibujo animado, con esqueleto, animaciones y expresiones, en menos de un segundo |
 | `simplify` | Una pieza de cubos ya terminada, convertida en pocas cajas con un dibujo pequeño, para multitudes y distancia. Conserva esqueleto y animaciones |
 | `measure` | Una imagen de tres cuartos. Señalas esquinas; encuentra la cámara y las da en metros |
 | `trace`, `camera` | Una vista recta, o varios ángulos y fotos hechas de cerca |
@@ -93,7 +93,7 @@ Otros estilos no necesitan el kit:
 | `native/simplify` | El trabajo de `simplify`, en Rust: unas diez veces más rápido. Sin él, Python hace lo mismo |
 | `native/voxelize` | El trabajo de `voxelize`, en Rust: una malla de 22.000 triángulos en una décima de segundo. Sin él, `voxelize` no funciona |
 | `native/forge`, `studio/forge.py` | Piezas sin ningún motor: las construye desde un JSON, encuentra sus fallos, las dibuja con el procesador y escribe `.glb`. Hace falta para `export` y `view` |
-| `blender/`, `studio/soft.py` | Personajes con piel: formas, línea de tinta, pintura y movimiento. Funciona dentro de Blender |
+| `soft/`, `native/soft` | Personajes con piel: formas, línea de tinta, pintura y movimiento. Python describe y Rust construye |
 | `toon.gd` | El aspecto de dibujo animado en Godot, con una llamada |
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
@@ -176,7 +176,7 @@ El primer arranque talla todo y tarda unos segundos; los siguientes lo leen del 
 - Godot 4.8 o posterior, con el renderizador Forward+. Probado en Linux con 4.8; no se ha probado en otros sistemas ni renderizadores.
 - Python 3.9 o posterior para el estudio, sin paquetes. En Linux dibuja en una pantalla virtual con KWin o Xvfb; si no, abre una ventana pequeña. Solo se ha probado KWin.
 - Solo para `blueprint`, `critique` y `simplify`: [uv](https://docs.astral.sh/uv), que trae sus librerías sin instalarlas en tu sistema. La primera `critique` descarga un modelo de visión de 88 MB. Con una tarjeta NVIDIA, `VOXEL_FORGE_GPU=1` la acelera y descarga 1,4 GB más.
-- Solo para `soft`: [Blender](https://www.blender.org/download) 5. Probado con 5.3 en Linux.
+- Solo para `soft`: Rust. Una vez, `cargo build --release` en `native/soft`. No necesita ni Godot ni Blender.
 - Solo para `--view lighter` y `lighten.gd`: Rust (`cargo build --release` en `native/lighten`, una vez). Lo mismo en `native/simplify` acelera `simplify` y le quita la necesidad de `uv`. `voxelize` la necesita en `native/voxelize`, y `export` y `view` en `native/forge`.
 
 ## ¿Qué modelo de IA necesitas?

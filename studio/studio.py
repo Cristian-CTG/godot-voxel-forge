@@ -253,11 +253,11 @@ TOOLS = [
     {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
         "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
-    {"name": "soft", "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. Needs Blender 5. guide(soft) says how to write the file: read it first. Returns photos and what to fix.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
+    {"name": "soft", "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second. guide(soft) says how to write the file: read it first. Returns photos and what to fix.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "The .py of the piece. Start from examples/gnome.py of the kit"}, "style": {"type": "string", "enum": ["toon", "lowpoly"], "description": "The same file serves for both. Without it, the STYLE of the piece"},
         "look": {"type": "string", "enum": ["sheet", "head", "looks", "clips"], "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each"}, "clip": {"type": "string", "description": "Only this clip"},
         "save": {"type": "string", "description": "Where, ending in .glb. Without it, it only looks, with a smaller drawing"}, "size": {"type": "integer", "description": "Pixels of the drawing: 512, 1024, 2048 or 4096"}, "library": {"type": "string", "description": "A .glb with clips of a humanoid, for the clips of the piece that say from"},
-        "still": {"type": "boolean", "description": "Without clips: faster, while the shape is being made"}, "clear": {"type": "boolean", "description": "Takes arms and legs out of the body in every clip. Minutes"}, "project": {"type": "string"}}}},
+        "still": {"type": "boolean", "description": "Without clips, while the shape is being made"}, "project": {"type": "string"}}}},
     {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
         "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "cost": {"type": "boolean", "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"}, "eye": {"type": "array", "items": {"type": "number"}, "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"}, "size": {"type": "array", "items": {"type": "integer"}, "description": "With cost: pixels of the screen, [1920, 1080] by default"}, "project": {"type": "string"}}}},
     {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "soft", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
@@ -657,7 +657,7 @@ class Server:
                           *([f"While it is being made: python3 {HERE / 'view.py'} {full} opens it and shows each change as soon as the file is saved"] if full.suffix == ".json" else [])]), None, True
 
     def soft(self, a):
-        """A character with skin: Blender builds it, and the .glb goes wherever the person wants"""
+        """A character with skin: native/soft builds it, and the .glb goes wherever the person wants"""
         import soft
         t = time.time()
         root = self.project(a)
@@ -676,7 +676,7 @@ class Server:
             lib = Path(lib.replace("res://", "", 1)).expanduser()
             lib = lib if lib.is_absolute() else root / lib
         try:
-            said, pic = soft.build(full, out, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("clear")), bool(a.get("still")))
+            said, pic = soft.build(full, out, a.get("style"), a.get("look"), a.get("clip"), a.get("size"), lib, bool(a.get("still")))
         except soft.Trouble as e:
             raise Trouble(str(e))
         if out and said["ok"]:
@@ -1118,8 +1118,7 @@ def main():
     p.add_argument("--style", help="soft: toon or lowpoly")
     p.add_argument("--look", help="soft: sheet, head, looks or clips")
     p.add_argument("--library", help="soft: a .glb with clips of a humanoid")
-    p.add_argument("--still", action="store_true", help="soft: without clips, faster")
-    p.add_argument("--clear", action="store_true", help="soft: take arms and legs out of the body in every clip")
+    p.add_argument("--still", action="store_true", help="soft: without clips")
     p.add_argument("--set", help='properties of the root node, as JSON: {"speed": 0.75}')
     p.add_argument("--top", action="store_true", help="add the top view")
     p.add_argument("--smooth", type=float, help="for --view lighter: degrees that neighbouring faces may lean apart")
@@ -1167,7 +1166,7 @@ def main():
         names.update({k: v for k, v in (("reference", a.reference[0] if a.reference else None), ("save", a.save)) if v})
     elif a.what[0] == "soft":
         names = {"target": a.what[1]} if len(a.what) > 1 else {}
-        names.update({k: v for k, v in ((k, getattr(a, k)) for k in ("style", "look", "clip", "save", "library", "still", "clear")) if v})
+        names.update({k: v for k, v in ((k, getattr(a, k)) for k in ("style", "look", "clip", "save", "library", "still")) if v})
         names.update({"size": a.size[0]} if a.size else {})
     elif a.what[0] == "export":
         names = dict(zip(("target", "piece", "state"), a.what[1:]))

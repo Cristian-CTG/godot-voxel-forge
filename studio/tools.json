@@ -738,7 +738,7 @@
  },
  {
   "name": "soft",
-  "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. Needs Blender 5. guide(soft) says how to write the file: read it first. Returns photos and what to fix.",
+  "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second. guide(soft) says how to write the file: read it first. Returns photos and what to fix.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -785,11 +785,7 @@
     },
     "still": {
      "type": "boolean",
-     "description": "Without clips: faster, while the shape is being made"
-    },
-    "clear": {
-     "type": "boolean",
-     "description": "Takes arms and legs out of the body in every clip. Minutes"
+     "description": "Without clips, while the shape is being made"
     },
     "project": {
      "type": "string"

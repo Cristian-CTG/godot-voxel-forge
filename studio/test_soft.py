@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the characters with skin. Needs Blender 5; with Godot, also how they are seen there:   python3 studio/test_soft.py"""
+"""Checks the characters with skin. Needs native/soft built; with Godot, also how they are seen there:   python3 studio/test_soft.py"""
 import json, os, shutil, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
@@ -36,7 +36,7 @@ def read(j, b, i):
     return [l[x:x + k] for x in range(0, len(l), k)]
 
 
-@unittest.skipUnless(os.environ.get("BLENDER") or shutil.which("blender"), "needs Blender")
+@unittest.skipUnless((KIT / "native/soft/target/release" / ("soft.exe" if os.name == "nt" else "soft")).is_file(), "needs native/soft built")
 class Soft(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="soft-test-"))
@@ -79,7 +79,7 @@ class Soft(unittest.TestCase):
         self.assertIn("its lowest point is at 0.050 m", fix)
         self.assertIn("clip stare: the face looks 25 degrees down", fix)
         self.assertNotIn("clip fixed", fix)
-        self.assertRegex(fix, "clip dive: something sinks (15|20) cm")
+        self.assertRegex(fix, "clip dive: something sinks 15 cm")
 
     def test_the_example_in_both_styles(self):
         server = Server(str(self.dir))
@@ -101,6 +101,16 @@ class Soft(unittest.TestCase):
             for style in soft.STYLES:
                 text = server.call("show", {"target": f"{style}.glb"})[0]
                 self.assertNotIn("FIX", text)
+
+    def test_it_is_plain_data_and_always_the_same(self):
+        a, b = (soft.build(KIT / "examples/gnome.py", save=self.dir / f"{n}.glb")[1] for n in "ab")
+        self.assertEqual(a, b)
+        self.assertEqual((self.dir / "a.glb").read_bytes(), (self.dir / "b.glb").read_bytes())
+        for wrong, said in ((CONE.replace(".9, .05", ".9, float('nan')"), "not JSON compliant"), (CONE.replace('"#ffffff"', '"white"'), "PAINT 'white': 'white' is not a colour"), (CONE + 'CLIPS = {"a": {"seconds": 1, "keys": {0: {"Tail": (1, 0, 0)}}}}\n', "there is no bone Tail"), ("import sys; sys.exit(3)", "ended before it was read")):
+            with self.subTest(said):
+                try: text = self.make(wrong)["text"]
+                except soft.Trouble as e: text = str(e)
+                self.assertIn(said, text)
 
     def test_what_is_not_ours_stays(self):
         server = Server(str(self.dir))
