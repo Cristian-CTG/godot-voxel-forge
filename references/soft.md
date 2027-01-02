@@ -77,6 +77,12 @@ New points come from cuts, not from the hand: `cut` and `column` for whole loops
 
 What those steps teach: the trunk is a bottle, with a tall upper row and a very low slope to the neck; the shoulder is **two faces of the side pulled out**, a short wing whose two faces below are deleted, and that is why the hole of the arm has 6 points and the arm is a cylinder of 6; the hips are a cone of two rows whose edge goes up to the sides; the leg is a cylinder of 8 whose inner line stays upright, so all the change of width is outside; its top goes down to the groin in front only, and behind it stays level under the seat; a loop at the middle of the thigh leans, lower inside; the knee is three cuts whose outer two are joined to the middle one at both sides, and then the two lines beside each tip are dissolved, so all its faces have four sides and in front and behind there is the same lens: in front it goes out, the kneecap, and behind it goes in; a loop runs along the whole back of the trunk close beside the middle (6 to 10 thousandths of the height), and the middle line goes in softly between both, the furrow of the spine, from the seat to a little under the neck; that loop goes from the edge of the hips to the base of the neck; and the bridge between the legs joins the middle edge of the front to that narrow strip with two cuts, which leaves 8 points for each leg.
 
+### Moving points by hand
+
+`python3 studio/edit.py` serves a page at `http://127.0.0.1:8765` (only on this computer) where a person moves the points of a part: drag a point and its mirror follows, select a whole row by its name, widen or narrow it, and put a picture behind to compare. `--html FILE` writes the page too, to open it as a file while the server runs.
+
+Saving writes `soft/tweaks/PART.json`, `{"moves": {"waist:3": [x, y, z]}}`: how far each point is from where the code puts it, in shares of the height, with the point called by its row and place, so a move lasts when the part gets more points elsewhere. `soft.parts` adds the moves at the last step of the part, and a part inside another has them too. Delete the file to go back. After a save, read the file, look at the part, and when the moves are right write them into the code of the part and delete the file: a tweak says where, and not why.
+
 ### From a drawing
 
 Ask for a sheet as the channel does: front, left side and back, strictly orthographic, the same scale and ground, white background, arms 20 degrees from the body, tight clothes, no text. Then, in this order:

@@ -1,6 +1,6 @@
 """The parts of a low poly person, each one made with the steps of LOW POLY PROS and stopped at the one that is asked for.
 torso(P, step), leg(P, step) and lower(P, step), which joins them and makes the seat. Numbers are shares of the height of the person."""
-import math
+import json, math, os, pathlib
 from .model import Model
 from .shape import V
 
@@ -108,3 +108,34 @@ def lower(P, step=len(LOWER)):
         place([R["edge"][0], H[1]], ((0, .053, .012), (.038, .047, .017)))      # the front of the pelvis goes down nearly to the legs, and then turns under: the crescent is short
         place(H[:1], ((.012, .022, 0),)); place(C[:4], ((.012, .026, -.008), (.040, .046, .007), (.074, .027, .026), (.083, -.004, .036))); place(Lt[:4], ((.011, .026, -.016), (.042, .044, -.003), (.074, .026, .010), (.083, -.005, .020)))
     return m, R
+
+
+# --- changes made by hand -----------------------------------------------------------------------------------------------------------------
+SKIP = set()      # parts that are built as they are written, without what was moved by hand (studio/edit.py needs both)
+
+
+def tweaks(name): return pathlib.Path(os.environ.get("SOFT_TWEAKS") or pathlib.Path(__file__).parent / "tweaks") / f"{name}.json"
+
+
+def keys(R):
+    """{point: "row:place"}, its name in the first row that has it. A name lasts when the part changes; a number does not"""
+    out = {}
+    for name, row in R.items():
+        for k, i in enumerate(row if isinstance(row, list) else ()):
+            if isinstance(i, int): out.setdefault(i, f"{name}:{k}")
+    return out
+
+
+def _by_hand(make):
+    def part(P, step=None):
+        last = len(globals()[make.__name__.upper()]); step = last if step is None else step; m, R = make(P, step); file = tweaks(make.__name__)
+        if step >= last and make.__name__ not in SKIP and file.exists():      # moved with studio/edit.py: {"moves": {"waist:3": [x, y, z]}}, in shares of the height
+            at = {k: i for i, k in keys(R).items()}
+            for key, d in json.loads(file.read_text()).get("moves", {}).items():
+                i = at.get(key) if ":" in key else int(key[1:])
+                if i is not None and i < len(m.v): q = m.v[i]; m.v[i] = V((0 if abs(q.x) < 1e-9 else q.x + d[0] * P.T, q.y + d[1] * P.T, q.z + d[2] * P.T))
+        return m, R
+    part.__name__, part.__doc__ = make.__name__, make.__doc__; return part
+
+
+torso, leg, lower = _by_hand(torso), _by_hand(leg), _by_hand(lower)

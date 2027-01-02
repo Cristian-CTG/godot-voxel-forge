@@ -4,6 +4,7 @@ import json, math, os, shutil, struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+os.environ["SOFT_TWEAKS"] = tempfile.mkdtemp(prefix="tweaks")      # the parts as the code has them, whatever was moved by hand in this copy
 KIT = HERE.parent
 sys.path.insert(0, str(HERE))
 import soft
@@ -381,6 +382,28 @@ def build():
     b = Body(); m.into(b, "clay", {"Root": 1}, "body"); return b
 '''
         s = self.make(code, still=True); self.assertTrue(s["ok"], s)
+
+    def test_points_moved_by_hand(self):
+        code = '''from soft.person import Person
+from soft import parts
+from soft.shape import *
+import json, os, sys
+P = Person(); STYLE, QUADS, FLOOR = "lowpoly", True, False; PAINT = {"clay": "#808080"}; BONES = {"Root": ("", (0, 0, 0), (0, .1, 0))}
+def build():
+    T = P.T; was, rows = parts.torso(P); file = parts.tweaks("torso"); file.write_text(json.dumps({"moves": {"waist:3": [.01, 0, .02], "waist:0": [.02, .01, 0], "nothing:9": [1, 1, 1]}}))
+    try:
+        m, rows = parts.torso(P); a, b = was.v[rows["waist"][3]], m.v[rows["waist"][3]]; c, d = was.v[rows["waist"][0]], m.v[rows["waist"][0]]
+        assert abs(b.x - a.x - .01 * T) < 1e-9 and abs(b.z - a.z - .02 * T) < 1e-9, "the point was not moved"
+        assert d.x == 0 and abs(d.y - c.y - .01 * T) < 1e-9, "a point of the middle stays in the middle"
+        early, _ = parts.torso(P, 3); plain, _ = parts.torso(P, 3); assert all((x - y).length < 1e-12 for x, y in zip(early.v, plain.v))
+        whole, rows = parts.lower(P); assert abs(whole.v[rows["waist"][3]].x - b.x) < 1e-9, "the trunk inside another part has the move too"
+        sys.path.insert(0, os.environ["KIT_STUDIO"]); import edit
+        assert edit.data("torso")["moved"] == 3 and edit.save({"part": "torso", "points": {str(rows["waist"][4]): [.05, 0, .6]}})["moves"] == 4
+        assert edit.save({"part": "torso", "clear": True})["moves"] == 0
+    finally: file.unlink()
+    b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
+'''
+        os.environ["KIT_STUDIO"] = str(HERE); s = self.make(code, still=True); self.assertTrue(s["ok"], s)
 
     def test_a_hard_plate_turns_a_share_and_never_bends(self):
         code = CONE.replace('STRIPES', 'BONES["Plate"] = ("Neck", (.1, 0, .6), (.1, 0, .9))\nSTRIPES', 1).replace("    return b", "    skin(b, [level(z, 0, .1, -.1, .1, 8, 3) for z in (.7, .9)], 'blue', W, 'plate')\n    return b")
