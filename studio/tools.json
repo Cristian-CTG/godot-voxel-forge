@@ -738,7 +738,7 @@
  },
  {
   "name": "weigh",
-  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.",
+  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -752,6 +752,24 @@
     "all": {
      "type": "boolean",
      "description": "Also list the heaviest and densest meshes"
+    },
+    "cost": {
+     "type": "boolean",
+     "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"
+    },
+    "eye": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"
+    },
+    "size": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "With cost: pixels of the screen, [1920, 1080] by default"
     },
     "project": {
      "type": "string"

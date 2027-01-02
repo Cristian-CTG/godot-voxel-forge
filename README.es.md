@@ -112,6 +112,7 @@ En la carpeta de un proyecto de Godot:
 omg voxel-forge show kit/pieces.gd lamp on    # cuatro vistas con reglas, y qué corregir
 omg voxel-forge show scenes/room.tscn --view parts
 omg voxel-forge weigh scenes/room.tscn        # qué hace lenta la escena
+omg voxel-forge weigh scenes/room.tscn --cost # y en qué se va el tiempo de la tarjeta: píxeles o formas
 omg voxel-forge kit                           # copia el kit voxel a res://voxel_forge/
 omg voxel-forge --help
 ```

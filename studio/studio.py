@@ -51,6 +51,24 @@ def apart():
     return env
 
 
+def screened(cmd, room, size=(320, 240)):
+    """Where to draw. Everything ends when Godot ends, and Godot ends when this program does."""
+    if not sys.platform.startswith("linux") or os.environ.get("STUDIO_SCREEN") == "window":
+        return cmd
+    if shutil.which("kwin_wayland") and shutil.which("dbus-run-session"):
+        run, bus = room / "run.sh", room / "bus.conf"
+        bus.write_text(BUS.replace("/tmp", str(room)))
+        words = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [cmd[0], "--display-driver", "wayland", *cmd[1:]])
+        run.write_text(f"#!/bin/sh\nexec {words}\n")
+        run.chmod(0o700)
+        return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", str(size[0]), "--height", str(size[1]), "--no-lockscreen", "--socket", f"studio-{secrets.token_hex(6)}", "--exit-with-session", str(run)]
+    if shutil.which("Xvfb") and shutil.which("xvfb-run"):
+        return ["xvfb-run", "-a", cmd[0], "--display-driver", "x11", *cmd[1:]]
+    if os.environ.get("STUDIO_SCREEN") == "hidden":
+        raise Trouble("There is no virtual screen (KWin or Xvfb), and STUDIO_SCREEN=hidden forbids opening a window.")
+    return cmd
+
+
 class Studio:
     def __init__(self, project):
         self.project = project
@@ -101,21 +119,7 @@ class Studio:
         raise Trouble("Godot did not start:\n" + self.tail())
 
     def screen(self, cmd, env):
-        """Where to draw. Everything ends when Godot ends, and Godot ends when this program does."""
-        if not sys.platform.startswith("linux") or os.environ.get("STUDIO_SCREEN") == "window":
-            return cmd
-        if shutil.which("kwin_wayland") and shutil.which("dbus-run-session"):
-            run, bus = self.dir / "run.sh", self.dir / "bus.conf"
-            bus.write_text(BUS.replace("/tmp", str(self.dir)))
-            words = " ".join("'" + a.replace("'", "'\\''") + "'" for a in [cmd[0], "--display-driver", "wayland", *cmd[1:]])
-            run.write_text(f"#!/bin/sh\nexec {words}\n")
-            run.chmod(0o700)
-            return ["dbus-run-session", f"--config-file={bus}", "--", "kwin_wayland", "--virtual", "--width", "320", "--height", "240", "--no-lockscreen", "--socket", f"studio-{secrets.token_hex(6)}", "--exit-with-session", str(run)]
-        if shutil.which("Xvfb") and shutil.which("xvfb-run"):
-            return ["xvfb-run", "-a", cmd[0], "--display-driver", "x11", *cmd[1:]]
-        if os.environ.get("STUDIO_SCREEN") == "hidden":
-            raise Trouble("There is no virtual screen (KWin or Xvfb), and STUDIO_SCREEN=hidden forbids opening a window.")
-        return cmd
+        return screened(cmd, self.dir)
 
     def read(self):
         while b"\n" not in self.rest:
@@ -249,8 +253,8 @@ TOOLS = [
     {"name": "view", "description": "Writes one page with the piece inside, for the person to see it in any browser: turn it, play its clips and expressions, spread its parts, see it as clay or mesh, next to its reference, and go to each fault. It needs no engine to open. For pieces made of cubes.", "inputSchema": {"type": "object", "required": ["target"], "properties": {
         "target": {"type": "string", "description": "A piece .json, a library .gd made with cubes.gd, or any .glb with one material (its faults are not measured)"}, "piece": {"type": "string"}, "state": {"type": "string", "description": "The one that has its parts loose"}, "reference": {"type": "string", "description": "Its picture, to have both side by side"},
         "save": {"type": "string", "description": "Where, ending in .html"}, "project": {"type": "string"}}}},
-    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
-        "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "project": {"type": "string"}}}},
+    {"name": "weigh", "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.", "inputSchema": {"type": "object", "required": ["scene"], "properties": {
+        "scene": {"type": "string", "description": "res:// path of a .tscn"}, "all": {"type": "boolean", "description": "Also list the heaviest and densest meshes"}, "cost": {"type": "boolean", "description": "Also measure the graphics card, taking each thing away: resolution, shading, lights, shadows, the widest lights and each effect. It says if pixels or shapes are the limit. About a minute, with the card to itself"}, "eye": {"type": "array", "items": {"type": "number"}, "description": "With cost: where to look from and at what, in metres: [x, y, z, x, y, z]. Without it, the camera of the scene. Measure the worst place of the game"}, "size": {"type": "array", "items": {"type": "integer"}, "description": "With cost: pixels of the screen, [1920, 1080] by default"}, "project": {"type": "string"}}}},
     {"name": "guide", "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string", "enum": ["start", "method", "picture", "blueprint", "compare", "pieces", "characters", "joints", "motion", "animals", "styles", "simplify", "voxelize", "export", "light", "optimize"]}}}}]
 
 
@@ -855,6 +859,25 @@ class Server:
         note.write_text(json.dumps({"camera": q, "middle": say["middle"], "score": now, "total": total, "tool": tool, "from": a.get("from") or past.get("from"), "light": end.get("light") or past.get("light"), "relight": bool(say["relight"]), "parts": parts}))
         return "\n".join(lines) + f"\n({time.time() - t:.0f} s)", out.read_bytes() if out.is_file() else None, True
 
+    def cost(self, a, project, env):
+        """What the graphics card spends its time on: it needs a real screen size, and the card to itself."""
+        size = a.get("size") or [1920, 1080]
+        eye = a.get("eye") or []
+        if eye and len(eye) != 6:
+            raise Trouble("eye is six numbers, in metres: where the eye is and what it looks at: x y z  x y z")
+        cmd = [godot(), "--path", str(project), "--resolution", "%dx%d" % tuple(size), "--disable-vsync", "--audio-driver", "Dummy", "-s", str(KIT / "project/voxel_forge/cost_check.gd"), "--", a["scene"]] + (["eye"] + [str(float(x)) for x in eye] if eye else [])
+        with tempfile.TemporaryDirectory(prefix="studio-cost-") as room:
+            for wait in (3, 10, 20, None):      # another program can hold the whole graphics card for a moment
+                r = subprocess.run(screened(cmd, Path(room), size), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+                if "Couldn't create Vulkan device" not in r.stdout + r.stderr or wait is None:
+                    break
+                time.sleep(wait)
+        said = r.stdout + r.stderr
+        if "COST:" not in said:
+            raise Trouble("The cost could not be measured:\n" + "\n".join(said.splitlines()[-12:]))
+        keep = [l for l in r.stdout.splitlines() if l.startswith(("  ", "COST:"))]
+        return "\n".join(keep), "COST: " in r.stdout and "not found" not in r.stdout and "needs" not in r.stdout and "no 3D camera" not in r.stdout
+
     def call(self, name, args):
         """(text, picture or None, ok)"""
         args = dict(args)
@@ -872,6 +895,9 @@ class Server:
             cmd = [godot(), "--headless", "--path", str(project), "--fixed-fps", "60", "-s", str(KIT / "project/voxel_forge/heavy_check.gd"), "--", args["scene"]] + (["all"] if args.get("all") else [])
             r = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
             keep = [l for l in (r.stdout + r.stderr).splitlines() if l.strip() and not l.startswith(("Godot Engine", "WARNING", "   at: ("))]
+            if args.get("cost") or args.get("eye"):
+                cost, ok = self.cost(args, project, env)
+                return "\n".join(keep[:80] + [cost]), None, ok and "WEIGHT: OK" in r.stdout
             return "\n".join(keep[:80]), None, "WEIGHT: OK" in r.stdout
         if name not in ("show", "trace", "compare", "look", "camera", "measure", "critique", "blueprint", "simplify", "voxelize"):
             raise Trouble(f"Unknown tool: {name}")
@@ -1067,6 +1093,10 @@ def main():
     p.add_argument("--crop", nargs=4, type=float, help="trace, and compare without camera: part of the reference: left top right bottom, 0 to 1. With camera and in critique use --zone, in pixels")
     p.add_argument("--limit", type=float, help="how much the background may change between neighbouring pixels (9)")
     p.add_argument("--times", nargs="+", type=float)
+    p.add_argument("--all", action="store_true", help="weigh: also list the heaviest and densest meshes")
+    p.add_argument("--cost", action="store_true", help="weigh: also measure where the time of the graphics card goes")
+    p.add_argument("--eye", nargs=6, type=float, metavar=("X", "Y", "Z", "TO_X", "TO_Y", "TO_Z"), help="weigh --cost: where to look from and at what, in metres")
+    p.add_argument("--size", nargs=2, type=int, metavar=("WIDE", "TALL"), help="weigh --cost: pixels of the screen (1920 1080)")
     p.add_argument("--out", default="sheet.png")
     a = p.parse_args()
     if a.what == ["tools"]:      # what the server offers, for those that wrap it (entries.mjs reads studio/tools.json)
@@ -1081,6 +1111,8 @@ def main():
     if a.what[0] == "show":
         focus = a.focus if a.focus is None or len(a.focus) == 1 else [float(x) for x in a.focus]
         names.update({k: v for k, v in (("view", a.view or "sheet"), ("mode", a.mode), ("reference", a.reference[0] if a.reference else None), ("focus", focus[0] if focus and len(focus) == 1 else focus), ("times", a.times), ("smooth", a.smooth), ("uv", a.uv), ("light", a.light), ("clip", a.clip), ("only", a.only), ("set", json.loads(a.set) if a.set else None), ("top", a.top)) if v})
+    elif a.what[0] == "weigh":
+        names.update({k: v for k, v in (("all", a.all), ("cost", a.cost), ("eye", a.eye), ("size", a.size)) if v})
     elif a.what[0] == "look":
         names = {"pictures": a.what[1:], "zone": a.zone}
     elif a.what[0] in ("camera", "measure"):

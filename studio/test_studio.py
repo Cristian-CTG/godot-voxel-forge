@@ -827,6 +827,32 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("show", target="cut.gd", piece="leg")
         self.assertFalse(bad, text)
 
+    def test_cost_says_where_the_time_goes(self):
+        """weigh with cost draws the scene and takes each thing away: lights and shadows are listed only if there are any, and without a camera it asks for an eye."""
+        (self.dir / "room.tscn").write_text("""[gd_scene format=3]
+[sub_resource type="BoxMesh" id="b"]
+size = Vector3(4, 0.2, 4)
+[node name="Room" type="Node3D"]
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("b")
+[node name="Lamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+shadow_enabled = true
+omni_range = 9.0
+""")
+        text, bad = self.call_tool("weigh", scene="res://room.tscn", cost=True)
+        self.assertIn("no 3D camera", text)
+        self.assertTrue(bad)
+        text, bad = self.call_tool("weigh", scene="res://room.tscn", eye=[3, 2, 3, 0, 0, 0], size=[640, 360])
+        self.assertFalse(bad, text)
+        self.assertIn("WEIGHT: OK", text)
+        self.assertRegex(text, r"from \(3.0, 2.0, 3.0\): [\d.]+ ms of graphics card at 640x360")
+        self.assertIn("1 lights on, 1 with shadow, 1 of those reach the eye", text)
+        for what in ("half the resolution", "no shadows", "the widest light with shadow, off (9 m)", "noise:"):
+            self.assertIn(what, text)
+        self.assertRegex(text, r"COST: [\d.]+ ms")
+        self.assertIn("six numbers", self.call_tool("weigh", scene="res://room.tscn", eye=[1, 2, 3])[0])
+
     def test_no_face_is_drawn_twice(self):
         """A row that joined towards one side and not towards the other drew part of a cut limb twice, and it flickered."""
         with tempfile.TemporaryDirectory() as tmp:

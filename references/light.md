@@ -105,4 +105,4 @@ What it cannot do: it has no side. Seen almost edge-on, or against the sky, it i
 1. `show` both versions with `view: "before"`, and with `view: "read"`: the outline must be the same.
 2. Compare triangles in the first line of the report.
 3. It is a change of look: show both to the user before replacing an approved piece.
-4. Triangles are not always what limits: `weigh` on the scene, and [optimize.md](optimize.md). Many lights with shadows multiply every triangle by the lights that see it, so a light piece pays more there.
+4. Triangles are not always what limits: `weigh` on the scene with `cost: true` says if it is pixels or shapes, and [optimize.md](optimize.md). Many lights with shadows multiply every triangle by the lights that see it, so a light piece pays more there.

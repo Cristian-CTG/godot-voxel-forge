@@ -48,7 +48,7 @@ For anything larger than one simple object, read `omg voxel-forge guide method` 
 | Show the piece to the person, so that they turn it and play it | `view`. `guide export` |
 | The light version of a cube piece: crowds, far away | `simplify`. `guide simplify` |
 | A piece with too many triangles, or any piece before it is used many times | `show` with `view: "weight"`, then `view: "lighter"` (`smooth: 50, uv: 0.08`: the same piece with its faces joined, side by side), and `guide light`: what to model and what to draw |
-| A slow scene | `weigh`, and `guide optimize` |
+| A slow scene, or before making pieces lighter | `weigh --cost` (where the time of the graphics card goes: pixels or shapes), and `guide optimize` |
 
 Each `guide <topic>` is `omg voxel-forge guide <topic>`. `measure` and `camera` take their marks as JSON: `omg voxel-forge measure --input marks.json`.
 

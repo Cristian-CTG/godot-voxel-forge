@@ -117,6 +117,7 @@ In the folder of a Godot project:
 omg voxel-forge show kit/pieces.gd lamp on    # four views with rulers, and what to fix
 omg voxel-forge show scenes/room.tscn --view parts
 omg voxel-forge weigh scenes/room.tscn        # what makes the scene slow
+omg voxel-forge weigh scenes/room.tscn --cost # and where the time of the graphics card goes: pixels or shapes
 omg voxel-forge kit                           # copies the voxel kit to res://voxel_forge/
 omg voxel-forge --help
 ```
