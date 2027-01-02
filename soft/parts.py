@@ -4,21 +4,22 @@ from .model import Model
 from .shape import V
 
 TORSO = ["a cylinder of 12 sides without lids, a band at the waist", "pulled up: a ring under the armpits, the widest, and one at the base of the neck. From the front, a bottle",
-         "from the side: each ring is moved and leant. The chest forward, the back curved", "the neck: a short pull, leant forward", "half is deleted: the mirror makes it",
+         "from the side: each ring is moved and leant. The spine is an S: the upper back round, the small of the back well in at the waist", "the neck: a short pull, leant forward", "half is deleted: the mirror makes it",
          "the shoulder: the two faces of the side of the upper row, pulled out as a block", "made round, and its two faces below deleted: a hole of 6 points that looks down, for the arm",
          "the waist goes down and leans, and a loop under the chest, arched",
-         "the hips: two rows pulled down and opened as a short skirt. Its edge is a V from the front: low in the middle, high at the sides", "from the side: the seat goes back, the belly in, and the rings are arched",
+         "the hips: two rows pulled down and opened as a short skirt. Its edge is a V from the front: low in the middle, high at the sides", "from the side: the seat goes back from the small of the back, which ends the S of the spine, and the rings are arched",
          "a loop along the whole back, close to the middle, from the edge to the base of the neck: a narrow strip between both sides of the seat", "the bridge: the edge of the middle of the front is joined to that strip, with two cuts. At each side, a hole of 8 points for the leg"]
 
 
 def torso(P, step=len(TORSO)):
     """Returns the Model and {name: row of points}"""
     T, z = P.T, P.at_trunk; m = Model(); ring = lambda h, w, b, f, p=2.2: P.ring(h, w * T, b * T, f * T, p)
+    # the profile is that of his sheet, height by height. Back, from the neck down: -.030, -.044 at the shoulder blades, -.024 at the waist, -.041, -.067 at the seat
     hw, wz, az, sz, nz = P.waist * .90, z(.426), z(.787), z(.944), z(1.0)      # measured on his: the upper row is tall, and the slope to the neck very low
     if step == 1: return m, dict(zip(("waist", "top"), m.tube([ring(wz, hw, -hw * .85, hw * .85, 2.0), ring(wz + .05 * T, hw, -hw * .85, hw * .85, 2.0)])))
     side = step >= 3; A = P.chest * 1.14      # half width under the armpits
-    rings = [ring(wz, hw, -.036 if side else -hw * .85, .043 if side else hw * .85), ring(az, A, -.045 if side else -hw * .85, .051 if side else hw * .85, 2.3),
-             ring(sz, A * .81, -.041 if side else -hw * .8, .028 if side else hw * .8, 2.3), ring(nz, P.neck * 1.3, -.028 if side else -P.neck * 1.3, .012 if side else P.neck * 1.3, 2.0)]
+    rings = [ring(wz, hw, -.024 if side else -hw * .85, .049 if side else hw * .85), ring(az, A, -.0445 if side else -hw * .85, .049 if side else hw * .85, 2.3),
+             ring(sz, A * .81, -.040 if side else -hw * .8, .024 if side else hw * .8, 2.3), ring(nz, P.neck * 1.3, -.028 if side else -P.neck * 1.3, .012 if side else P.neck * 1.3, 2.0)]
     if step >= 4: rings.append(ring(P.chin + .012 * T, P.neck, -.014, .019, 2.0))
     rows = m.tube(rings); R = dict(zip(("waist", "armpit", "shoulder", "neck", "throat"), rows))
     if step >= 6:
@@ -34,7 +35,7 @@ def torso(P, step=len(TORSO)):
         R["under"] = m.cut(R["waist"], R["armpit"], .58, lambda p, k: V((p.x, p.y + (.004 * T if k < 2 else 0), p.z + (.008 * T if k < 2 else 0))))
     if step >= 9:
         side = step >= 10; c = P.crotch / T      # a cone: straight from the waist to the edge, which is as wide as the shoulders
-        edge = ring(0, P.hips * 1.03, -.068 if side else -.052, .046 if side else .052, 2.35); hip = ring(0, P.hips * .80, -.056 if side else -.046, .044 if side else .046, 2.3)
+        edge = ring(0, P.hips * 1.03, -.067 if side else -.052, .053 if side else .052, 2.35); hip = ring(0, P.hips * .80, -.041 if side else -.046, .052 if side else .046, 2.3)
         lift = lambda row, up: [V((p.x, p.y, (c + u) * T)) for p, u in zip(row, up)]
         edge = lift(edge, (.026, .029, .040, .050, .043, .031, .027)); hip = lift(hip, (.080, .081, .084, .087, .090, .091, .091) if side else (.086,) * 7)
         if side: edge[6] = V((0, edge[6].y * .80, edge[6].z)); hip[6] = V((0, hip[6].y * .90, hip[6].z))      # the valley between both sides of the seat

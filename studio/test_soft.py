@@ -332,6 +332,8 @@ def build():
         assert loops == sorted(want) or step == 11 and loops == [6, 7, 8], f"step {step}: open loops of {loops}"
         assert all(len(q) in (4, 5) for q in f), f"step {step}: a face that is not of four sides"
     assert len(rows["arm"]) == 6 and len(rows["leg"]) == 8
+    back = lambda name: m.v[rows[name][-1]].y / P.T      # the S of the spine: out at the shoulder blades, in at the waist, out at the seat
+    assert back("armpit") < back("waist") - .015 and back("edge") < back("waist") - .025 and back("edge") < back("armpit"), "the back is straight"
     assert len(rows["neck"]) == 8 and 0 < m.v[rows["neck"][6]].x < .02 * P.T and len(rows["throat"]) == 7, "the loop of the back ends before the base of the neck, or goes past it"
     b = Body(); m.into(b, "clay", {"Root": 1}, "trunk"); return b
 '''
