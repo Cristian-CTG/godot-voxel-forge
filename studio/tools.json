@@ -1,7 +1,7 @@
 [
  {
   "name": "show",
-  "description": "See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.\nAny style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {\"states\": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces.",
+  "description": "See a 3D thing in Godot and check it. Returns one picture (front, left, back and 3/4 view, with rulers in real units) and what to fix, with coordinates that are also circled in the picture. Edit the file and call again: code is reloaded, and it answers in well under a second.\nAny style works: voxel, low poly, smooth or imported. target can be a library (.gd with `const LIST := {name: {\"states\": [...]}}` and `static func make(name, state) -> Node3D`), a script that extends Node3D, a scene (.tscn) or a model (.glb, .gltf). A library without `piece` shows all its pieces. Opening a scene runs its scripts.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -737,6 +737,69 @@
   }
  },
  {
+  "name": "soft",
+  "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second. guide(soft) says how to write the file: read it first. Returns photos and what to fix.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "The .py of the piece. Start from examples/gnome.py of the kit"
+    },
+    "style": {
+     "type": "string",
+     "enum": [
+      "toon",
+      "lowpoly"
+     ],
+     "description": "The same file serves for both. Without it, the STYLE of the piece"
+    },
+    "look": {
+     "type": "string",
+     "enum": [
+      "sheet",
+      "head",
+      "looks",
+      "clips",
+      "faults"
+     ],
+     "description": "sheet: four sides. head: every 30 degrees and from above, with and without hat: do it before showing anyone a face. looks: expressions. clips: eight moments of each. faults: a close photo of each place where a part goes through another in a clip, the worst first"
+    },
+    "clip": {
+     "type": "string",
+     "description": "Only this clip"
+    },
+    "save": {
+     "type": "string",
+     "description": "Where, ending in .glb. Without it, it only looks, with a smaller drawing"
+    },
+    "size": {
+     "type": "integer",
+     "description": "Pixels of the drawing: 512, 1024, 2048 or 4096"
+    },
+    "fine": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Millimetres that the shape may change to save triangles; joints and expressions are not touched. Without it, 2 for each metre of height, which is not seen. Raise it for what is seen small or from far, and look. 0: as it was written"
+    },
+    "library": {
+     "type": "string",
+     "description": "A .glb with clips of a humanoid, for the clips of the piece that say from"
+    },
+    "still": {
+     "type": "boolean",
+     "description": "Without clips, while the shape is being made"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "weigh",
   "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.",
   "inputSchema": {
@@ -779,7 +842,7 @@
  },
  {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -800,6 +863,7 @@
       "motion",
       "animals",
       "styles",
+      "soft",
       "simplify",
       "voxelize",
       "export",

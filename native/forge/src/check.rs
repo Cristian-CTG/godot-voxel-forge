@@ -6,6 +6,8 @@ use crate::mesh::Mesh;
 use crate::model::*;
 use std::collections::HashMap;
 
+const GRID: usize = 64_000_000; // places of the grids of all the parts: 4 bytes each
+
 pub struct Fault {
     pub kind: &'static str,
     pub text: String,
@@ -32,7 +34,8 @@ struct Solid<'a> {
     list: Vec<(Cell, [u32; 6])>,
 }
 impl<'a> Solid<'a> {
-    fn new(p: &'a Part) -> Self {
+    /// room: what is left of GRID
+    fn new(p: &'a Part, room: &mut usize) -> Result<Self, String> {
         let [a, b, c, _] = p.put;
         let k = 1.0 / dot(cross(a, b), c);
         let mut s = Self { p, back: [mul(cross(b, c), k), mul(cross(c, a), k), mul(cross(a, b), k)], lo: [f32::MAX; 3], hi: [f32::MIN; 3], from: [i32::MAX; 3], size: [0; 3], grid: vec![], list: p.cells.iter().map(|(c, k)| (*c, *k)).collect() };
@@ -42,7 +45,10 @@ impl<'a> Solid<'a> {
             (s.from, end) = (std::array::from_fn(|i| s.from[i].min(c[i])), std::array::from_fn(|i| end[i].max(c[i] + 1)));
         }
         s.size = std::array::from_fn(|i| end[i] - s.from[i]);
-        s.grid = vec![0; s.size.iter().map(|v| *v as usize).product()];
+        let many = s.size.iter().try_fold(1usize, |n, v| n.checked_mul(*v as usize)).filter(|n| *n <= *room);
+        let Some(many) = many else { return Err(format!("part '{}': its cubes are too far apart to be checked, {} x {} x {} places: bring them closer", p.name, s.size[0], s.size[1], s.size[2])) };
+        *room -= many;
+        s.grid = vec![0; many];
         for i in 0..s.list.len() {
             let k = s.spot(s.list[i].0).unwrap_or(0);
             s.grid[k] = i as u32 + 1;
@@ -53,7 +59,7 @@ impl<'a> Solid<'a> {
                 (s.lo, s.hi) = (std::array::from_fn(|k| s.lo[k].min(q[k])), std::array::from_fn(|k| s.hi[k].max(q[k])));
             }
         }
-        s
+        Ok(s)
     }
     fn place(&self, c: V3) -> V3 {
         (0..3).fold(self.p.put[3], |s, i| add(s, mul(self.p.put[i], c[i])))
@@ -261,15 +267,16 @@ fn joints(m: &Model, l: &[Solid], tall: f32, out: &mut Report) {
 }
 
 /// meshes: one for each part
-pub fn check(m: &Model, meshes: &[Mesh]) -> Report {
+pub fn check(m: &Model, meshes: &[Mesh]) -> Result<Report, String> {
     let mut out = Report::default();
-    let l: Vec<Solid> = m.parts.iter().filter(|p| !p.cells.is_empty()).map(Solid::new).collect();
+    let mut room = GRID;
+    let l: Vec<Solid> = m.parts.iter().filter(|p| !p.cells.is_empty()).map(|p| Solid::new(p, &mut room)).collect::<Result<_, _>>()?;
     if l.len() < m.parts.len() {
         out.notes.push("the parts made by simplify are not checked: check the original".into());
     }
     let (lo, hi) = l.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), s| (std::array::from_fn(|i| a[i].min(s.lo[i])), std::array::from_fn(|i| b[i].max(s.hi[i]))));
     if l.is_empty() {
-        return out;
+        return Ok(out);
     }
     flicker(&l, &mut out);
     loose(&l, (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f32::max), &mut out);
@@ -295,7 +302,7 @@ pub fn check(m: &Model, meshes: &[Mesh]) -> Report {
     if let Some(w) = names.windows(2).find(|w| w[0] == w[1]) {
         out.notes.push(format!("two parts are called '{}': their numbers will be mixed", w[0]));
     }
-    out
+    Ok(out)
 }
 
 impl Report {
@@ -303,5 +310,18 @@ impl Report {
         let list = |l: &[String]| l.iter().map(|s| quote(s)).collect::<Vec<_>>().join(", ");
         let fix: Vec<String> = self.fix.iter().map(|f| format!("{{\"kind\": \"{}\", \"text\": {}, \"at\": {:?}, \"n\": {:?}, \"who\": [{}]}}", f.kind, quote(&f.text), f.at, f.n, list(&f.who))).collect();
         format!("\"fix\": [{}], \"notes\": [{}], \"closed\": [{}]", fix.join(", "), list(&self.notes), list(&self.fine))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cubes_far_apart_are_said_and_not_kept_in_memory() {
+        let m = read(r#"{"parts":[{"name":"wide","put":[1,0,0,0,1,0,0,0,1,0,0,0],"cells":[0,0,0,1,1,1,1,1,1,1500,1500,1500,1,1,1,1,1,1]}]}"#).unwrap();
+        let (meshes, _) = crate::mesh::build(&m, 1, usize::MAX, true).unwrap();
+        let e = check(&m, &meshes).err().unwrap_or_default();
+        assert!(e.contains("part 'wide': its cubes are too far apart"), "{e}");
     }
 }

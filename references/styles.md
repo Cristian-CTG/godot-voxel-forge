@@ -11,22 +11,15 @@ The three came from model sheets with flat views. Choose by what the sheet shows
 | The sheet shows | Make it with | Mind |
 |---|---|---|
 | Cubes, stains, rust | `cubes.gd`, `rig.gd`, `worn.gdshader` | The size of the cube. Hidden balls in knees and elbows cost more than the legs: `split` leaves an axle |
-| Flat faces, one tone each | A skinned mesh, in Blender or `SurfaceTool` | A tone of 4 to 9 % between faces. More looks like camouflage |
+| Flat faces, one tone each | A skinned mesh, with `soft` | A tone of 4 to 9 % between faces. More looks like camouflage |
 | A line of ink, flat colour | A skinned mesh, smooth, with its line and its paint | The line doubles the triangles |
 
-The last two are outside the kit: export `.glb`, then `show`, `critique` and `view`.
-
-**A cartoon**
-
-- The line: a copy of the mesh, 2 to 5 mm larger and with its faces turned around, in a material that hides back faces (`cull_back`). Leave out the tiny parts. `show` says that its faces are turned around: here it is on purpose.
-- Two tones: in `light()`, a step instead of a ramp, and no ambient light. The face always lit, with its shade painted.
-- Folds, dirt and the lines where two parts touch go in the texture, not in the mesh.
-- Take the colours from the sheet by measuring: by eye they come out too bright.
+The last two are made with [`soft`](soft.md), from a Python file.
 
 **Before showing any character with a face**
 
 - Photograph the head every 30 degrees, and from above at 15, 30 and 45, with and without hat. A head can be right from four sides and broken between them. If it looks sunken from above, it lacks cheekbones and cheeks.
-- Measure where the face looks in each clip. Those of a library can come with the head low: ours looked down 13 degrees standing and up to 41 in the jump. Correct the middle of the neck and the back, and keep the movement.
+- Know where the face looks in each clip: `soft` measures it. Those of a library can come with the head low: ours looked down 13 degrees standing and up to 41 in the jump. Correct the middle of the neck and the back, and keep the movement.
 
 ## Low poly
 

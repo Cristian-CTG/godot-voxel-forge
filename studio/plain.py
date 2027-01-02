@@ -19,7 +19,7 @@ class Plain:
         self.seen = None
 
     def start(self):
-        self.stop(False)
+        self.stop()
         self.seen = self.piece.stat().st_mtime_ns
         self.noise = open(self.dir / "forge.log", "w+")
         self.proc = subprocess.Popen([forge.tool("forge"), "serve", str(self.piece)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.noise, text=True)
@@ -45,7 +45,8 @@ class Plain:
             return {"ok": False, "text": self.noise.read().strip()[-900:] or "forge stopped: it took more than two minutes"}
         return json.loads(line)
 
-    def stop(self, whole=True):
+    def stop(self, whole=False):
+        """Resting keeps the folder: only end() deletes it"""
         if self.proc:
             if self.proc.poll() is None:
                 self.proc.kill()
@@ -57,7 +58,8 @@ class Plain:
         if whole:
             shutil.rmtree(self.dir, ignore_errors=True)
 
-    end = stop
+    def end(self):
+        self.stop(True)
 
     def show(self, a):
         """(text, picture, ok) of show, for this piece"""

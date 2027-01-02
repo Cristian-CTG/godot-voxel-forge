@@ -33,7 +33,11 @@ The same miner, each time from a set of model sheets. An AI agent wrote her in c
 
 ![The three miners from behind, with their backpacks](docs/styles-back.jpg)
 
-Both pictures come from the viewer of this project (`view`). The kit only makes cubes and hard parts: for the other two, the studio measured, compared and showed what Blender built. The models are not in this repository. What we learned from each style is in [references/styles.md](references/styles.md).
+Both pictures come from the viewer of this project (`view`). The models are not in this repository. The last two were made with loose scripts, and from them came `soft`, which makes both styles from one file. This gnome is included, in [examples/gnome.py](examples/gnome.py):
+
+![A gnome with a lantern, as a cartoon and in low poly, from the same file](docs/soft.jpg)
+
+How to choose a style: [references/styles.md](references/styles.md). How to make one of these: [references/soft.md](references/soft.md).
 
 ## The studio
 
@@ -58,6 +62,7 @@ Each `FIX` with a number is circled in the picture. Code errors come with file a
 | `voxelize` | You have a mesh (`.glb`, `.obj`, a scene) from Blender, Tripo or any other place. It becomes cubes with its colours: a draft of volume |
 | `export` | It is finished, and it goes to Roblox, Unity, Unreal, Blender, the web or Godot, as `.glb` with skeleton and clips. A piece written in JSON does not need Godot |
 | `view` | The person wants to see it: one page that opens in any browser. Turn it, play it, spread its parts and go to each fault |
+| `soft` | It has skin, cloth or a round face: a Python file becomes a character in low poly or as a cartoon, with skeleton, clips and expressions, in less than a second |
 | `simplify` | A finished cube piece turned into a few boxes with a small drawing, for crowds and distance. Keeps skeleton and animations |
 | `measure` | A 3/4 picture. You point at corners; it finds the camera and gives them in metres |
 | `trace`, `camera` | One flat view, or several angles and photos taken close |
@@ -69,6 +74,33 @@ It was adjusted with the judgement of one person on three pieces: a help to look
 Other styles do not need the kit:
 
 ![Two pines, a rock and a cabin in low poly](docs/lowpoly.jpg)
+
+## From the command line
+
+Some tools need a program in Rust, built once with `cargo build --release` in `native/NAME`. From the folder of the kit (GAME: the folder of your Godot project):
+
+| Tool | Program in `native/` | Command line |
+|---|---|---|
+| `show` of a Godot piece | none | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
+| `show` of a piece in JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
+| `view` | `forge` (not for a `.glb`) | `python3 studio/studio.py view examples/robot.json` |
+| `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
+| `export --levels` | `forge` and `simplify` | `python3 studio/studio.py export examples/robot.json --levels 40 14` |
+| `simplify` | `simplify`, or `uv` without it | `python3 studio/studio.py simplify kit/pieces.gd lamp on --boxes 40 --project GAME` |
+| `voxelize` | `voxelize` | `python3 studio/studio.py voxelize models/bag.glb --cubes 24 --project GAME` |
+| `blueprint` | none (`uv`) | `python3 studio/studio.py blueprint --reference sheet.png --views front=10,10,110,110 left=130,10,230,110 --project GAME` |
+| `trace` | none | `python3 studio/studio.py trace sheet.png --project GAME` |
+| `look` | none | `python3 studio/studio.py look sheet.png --project GAME` |
+| `measure` | none | `python3 studio/studio.py measure marks.json --project GAME` |
+| `camera` | none | `python3 studio/studio.py camera marks.json --project GAME` |
+| `compare` | none | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
+| `critique` | none (`uv`); `forge` for JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
+| `weigh` | none | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
+| `guide` | none | `python3 studio/studio.py guide export` |
+
+`export`, `simplify`, `voxelize` and `blueprint` (with `--save`) leave `NAME.made` next to what they write: with it they can write that file again, and without it they do not touch one that exists. `view` writes no marker: it only writes over a page that it made.
 
 ## What is inside
 
@@ -88,6 +120,8 @@ Other styles do not need the kit:
 | `native/simplify` | The work of `simplify`, in Rust: about ten times faster. Without it, Python does the same |
 | `native/voxelize` | The work of `voxelize`, in Rust: a mesh of 22,000 triangles in a tenth of a second. Without it, `voxelize` does not work |
 | `native/forge`, `studio/forge.py` | Pieces without any engine: builds them from a JSON, finds their faults, draws them with the processor and writes `.glb`. Needed for `export` and `view` |
+| `soft/`, `native/soft` | Characters with skin: shapes, line of ink, paint and movement. Python describes, Rust builds |
+| `toon.gd` | The look of a cartoon in Godot, in one call |
 | `*.gdshader` | Worn metal, concrete, wood, floor plate, glass and grating, drawn without textures |
 | `check.gd` | Finds flickering faces, excess triangles and pieces that float |
 | `heavy_check.gd` | Finds what makes **any** Godot scene slow without being noticed |
@@ -169,6 +203,7 @@ The first start carves everything and takes a few seconds; the next ones read it
 - Godot 4.8 or later, with the Forward+ renderer. Tested on Linux with 4.8; other systems and renderers have not been tested.
 - Python 3.9 or later for the studio, without packages. It draws in a virtual screen on Linux with KWin or Xvfb; otherwise a small window opens. Only KWin has been tested.
 - Only for `blueprint`, `critique` and `simplify`: [uv](https://docs.astral.sh/uv), which brings their libraries without installing them in your system. The first `critique` downloads a vision model of 88 MB. With an NVIDIA card, `VOXEL_FORGE_GPU=1` makes it faster and downloads 1.4 GB more.
+- Only for `soft`: Rust. Once, `cargo build --release` in `native/soft`. It needs neither Godot nor Blender.
 - Only for `--view lighter` and `lighten.gd`: Rust (`cargo build --release` in `native/lighten`, once). The same in `native/simplify` makes `simplify` faster and frees it from `uv`. `voxelize` needs it in `native/voxelize`, and `export` and `view` in `native/forge`.
 
 ## Which AI model do you need?

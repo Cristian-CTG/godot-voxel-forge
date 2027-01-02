@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Checks the studio through the same door an agent uses. Needs Godot:   python3 studio/test_studio.py"""
-import json, math, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+import base64, json, math, os, re, select, shutil, signal, struct, subprocess, sys, tempfile, time, unittest, urllib.request, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cameras
+BOX = {"parts": [{"name": "a", "do": [["box", [0, 0, 0], [2, 2, 2], "#ffffff"]]}]}
 DEP = "extends RefCounted\nstatic func tall() -> float: return 1.0\n"
 LIB = """extends RefCounted
 const Dep := preload("res://dep.gd")
@@ -1257,6 +1258,305 @@ Image.fromarray(im).save(sys.argv[1])""")
             with self.subTest(a):
                 text, pic, bad = self.show(piece="post", **a)
                 self.assertTrue(pic and not bad, text)
+
+    def test_marker_only_after_success(self):
+        """A failed export leaves no marker: a file of the user put there later stays."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "broken.json").write_text("{")
+        (self.dir / "fine.json").write_text(json.dumps(BOX))
+        self.assertTrue(self.call_tool("export", target="broken.json", save="late.glb")[1])
+        self.assertFalse((self.dir / "late.glb.made").exists())
+        (self.dir / "late.glb").write_text("of the user")
+        self.assertTrue(self.call_tool("export", target="fine.json", save="late.glb")[1])
+        self.assertEqual((self.dir / "late.glb").read_text(), "of the user")
+        # what export made it writes again, and a level that it did not make is of the user
+        self.assertFalse(self.call_tool("export", target="fine.json", save="twice.glb")[1])
+        self.assertFalse(self.call_tool("export", target="fine.json", save="twice.glb")[1])
+        (self.dir / "twice_1.glb").write_text("of the user")
+        text, bad = self.call_tool("export", target="fine.json", save="twice.glb", levels=[3])
+        self.assertTrue(bad)
+        self.assertIn("twice_1.glb already exists", text)
+        self.assertEqual((self.dir / "twice_1.glb").read_text(), "of the user")
+
+    def test_voxelize_that_fails_leaves_no_marker(self):
+        import studio
+        class Godot:
+            def ask(self, what):
+                if what["op"] == "mesh":
+                    Path(what["into"]).write_bytes(b"")
+                    return {"ok": True}
+                return {"ok": False, "text": "no scene"}
+        real = studio.subprocess.run, studio.native
+        studio.native = lambda name: ["voxelize"]
+        studio.subprocess.run = lambda cmd, **_: (Path(cmd[-1]).write_text("{}"), subprocess.CompletedProcess(cmd, 0, "{}", ""))[1]
+        try:
+            server = studio.Server(str(self.dir))
+            server.studios[self.dir.resolve()] = Godot()
+            self.assertFalse(server.voxelize({"target": "lib.gd", "save": "lost.scn"}, self.dir.resolve())[2])
+        finally:
+            studio.subprocess.run, studio.native = real
+            server.studios.clear()
+        self.assertEqual([p.name for p in self.dir.glob("lost.*")], [])
+
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_blueprint_writes_only_its_own_files(self):
+        """save stays inside the project, ends in .json, and is never a file of the user."""
+        def px(x, y):
+            for left in (20, 140):
+                if left <= x < left + 80 and 20 <= y < 100: return (200, 40, 40) if y < 60 else (40, 40, 200)
+            return (255, 255, 255)
+        raw = b"".join(b"\0" + b"".join(bytes(px(x, y)) for x in range(240)) for y in range(120))
+        chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+        (self.dir / "flat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 240, 120, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+        ask = {"reference": "flat.png", "views": {"front": [10, 10, 110, 110], "left": [130, 10, 230, 110]}, "cube": 10}
+        (self.dir / "mine.json").write_text("of the user")
+        (self.dir / "notes.txt").write_text("of the user")
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            f.write("outside")
+        try:
+            for save, why in ((f.name, "inside the project"), ("../out.json", "inside the project"), ("notes.txt", ".json"), ("mine.json", "already exists")):
+                text, bad = self.call_tool("blueprint", **ask, save=save)
+                self.assertTrue(bad, (save, text))
+                self.assertIn(why, text)
+            self.assertEqual(Path(f.name).read_text(), "outside")
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(((self.dir / "mine.json").read_text(), (self.dir / "notes.txt").read_text()), ("of the user", "of the user"))
+        for _ in range(2):      # what it made it writes again
+            text, bad = self.call_tool("blueprint", **ask, save="flat/body.json")
+            self.assertFalse(bad, text)
+        self.assertIn("floors", json.loads((self.dir / "flat/body.json").read_text()))
+
+    def test_a_piece_in_json_works_after_resting(self):
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "rest.json").write_text(json.dumps(BOX))
+        server = studio.Server(str(self.dir))
+        try:
+            self.assertTrue(server.call("show", {"target": "rest.json"})[2])
+            for s in server.studios.values():
+                s.stop()      # what rest() does after 15 minutes
+            self.assertTrue(server.call("show", {"target": "rest.json"})[2])
+        finally:
+            server.end()
+
+    def test_view_says_every_error(self):
+        """Whatever breaks while the page is open, /version says it."""
+        (self.dir / "live.json").write_text(json.dumps(BOX))
+        code = f"import sys; sys.path.insert(0, {str(HERE)!r}); import view\ndef data(*a): raise ValueError('odd thing')\nview.data = data\nview.serve({str(self.dir / 'live.json')!r}, show=False)"
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            url = p.stdout.readline().split(" at ")[1].split()[0]
+            for _ in range(2):
+                self.assertIn("odd thing", json.load(urllib.request.urlopen(url + "version", timeout=10))["error"])
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+    def test_messages_asked_wrong(self):
+        """The server survives anything, and says what is missing."""
+        self.p.stdin.write("5\n[1]\n")
+        self.p.stdin.flush()
+        for _ in range(2):
+            self.assertEqual(json.loads(self.p.stdout.readline())["error"]["code"], -32600)
+        self.assertEqual(self.ask("ping", 5), {})
+        self.assertEqual(self.call_tool("show"), ("show needs target", True))
+        self.assertEqual(self.call_tool("critique"), ("critique needs target, reference", True))
+        self.assertIn("each of pictures of camera needs reference", self.call_tool("camera", pictures=[{}])[0])
+
+    def test_another_light_or_piece_is_not_worse(self):
+        """Numbers are only compared between the same piece and state in the same light."""
+        import studio
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        for name in ("one.json", "two.json"):
+            (self.dir / name).write_text(json.dumps(BOX))
+        (self.dir / "light.png").write_bytes(os.urandom(64))
+        fake = self.dir / "fake_eye.py"
+        fake.write_text("import json, os, sys\nsay = json.loads(input())\nn = float(os.environ['FAKE_SCORE'])\nprint(json.dumps({'done': {'score': {'shape': n}, 'total': n, 'camera': [0, 0], 'like': 1, 'outline': None, 'light': None, 'zones': [], 'lamps': [], 'spots': []}}))")
+        real = studio.eye_command, studio.HOME
+        studio.eye_command, studio.HOME = lambda *_: [sys.executable, str(fake)], self.dir / "home"
+        server = studio.Server(str(self.dir))
+        def look(n, **a):
+            os.environ["FAKE_SCORE"] = str(n)
+            return server.call("critique", {"target": "one.json", "reference": "light.png", **a})[0]
+        try:
+            look(80, **{"from": [0, 0]})
+            self.assertIn("Since last time: +0.0", look(80))
+            text = look(61.3, light="studio")
+            self.assertNotIn("FURTHER", text)
+            self.assertIn("does not compare", text)
+            self.assertIn("Since last time: -11.3", look(50, light="studio"))
+            with self.assertRaisesRegex(studio.Trouble, "say from where"):      # another piece starts its own history
+                look(20, target="two.json")
+            self.assertNotIn("Since last time", look(20, state="open"))      # the framing is kept, the number is not compared
+        finally:
+            studio.eye_command, studio.HOME = real
+            os.environ.pop("FAKE_SCORE", None)
+            server.end()
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("kwin_wayland") and shutil.which("dbus-run-session"), "needs KWin")
+    def test_a_long_temporary_folder(self):
+        """A socket has a short name: the one of D-Bus does not go in a deep folder."""
+        import studio
+        room = self.dir / ("deep" * 30)
+        room.mkdir()
+        studio.screened(["godot"], room)
+        where = re.search(r"unix:tmpdir=([^<]+)<", (room / "bus.conf").read_text())[1]
+        self.assertLess(len(where), 80)
+        p = subprocess.run([sys.executable, str(HERE / "studio.py"), "show", "lib.gd", "post", "--project", str(self.dir), "--out", str(room / "sheet.png")], env={**os.environ, "TMPDIR": str(room), "STUDIO_SCREEN": "hidden"}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_godot_that_is_not_there(self):
+        import studio
+        was = os.environ.get("GODOT")
+        os.environ["GODOT"] = str(self.dir / "no-godot")
+        try:
+            with self.assertRaisesRegex(studio.Trouble, "GODOT is .*no-godot"):
+                studio.godot()
+        finally:
+            os.environ.pop("GODOT")
+            if was:
+                os.environ["GODOT"] = was
+
+    def test_lighter_without_its_program(self):
+        """It fails and says where the program should be, and does not answer OK."""
+        kit = self.dir / "kit"
+        shutil.copytree(HERE, kit / "studio", ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+        shutil.copytree(HERE.parent / "project/voxel_forge", kit / "project/voxel_forge", ignore=shutil.ignore_patterns("cache"), dirs_exist_ok=True)
+        p = subprocess.run([sys.executable, str(kit / "studio/studio.py"), "show", "lib.gd", "post", "--view", "lighter", "--project", str(self.dir), "--out", str(kit / "sheet.png")], env={k: v for k, v in os.environ.items() if k != "VOXEL_FORGE_LIGHTEN"}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn(str(kit.resolve() / "native/lighten/target/release/lighten"), p.stdout)
+        shutil.rmtree(kit)
+
+    def test_export_says_what_it_needs(self):
+        """A piece that is not of cubes.gd: the words are those of export and view, not of simplify."""
+        (self.dir / "voxel_forge").mkdir(exist_ok=True)
+        for f in ("cubes.gd", "rig.gd"): (self.dir / "voxel_forge" / f).write_text((HERE.parent / "project/voxel_forge" / f).read_text())
+        for tool in ("export", "view"):
+            text, bad = self.call_tool(tool, target="lib.gd", piece="post")
+            self.assertTrue(bad)
+            self.assertIn("export and view need", text)
+            self.assertIn("cubes.gd", text)
+            self.assertNotIn("simplify", text)
+
+    def test_weigh_a_scene_that_is_not_there(self):
+        text, bad = self.call_tool("weigh", scene="res://nowhere.tscn")
+        self.assertTrue(bad)
+        self.assertIn(str(self.dir.resolve() / "nowhere.tscn"), text)
+        self.assertNotIn("heavy_check", text)
+
+    def test_put_with_zeros(self):
+        import studio
+        if not studio.native("forge") or not studio.native("simplify"): self.skipTest("native/forge or native/simplify is not built: cargo build --release")
+        (self.dir / "zero.json").write_text(json.dumps({"parts": [{"name": "nothing", "put": [0] * 12, "cells": [0, 0, 0] + [255] * 6}]}))
+        text, bad = self.call_tool("export", target="zero.json", levels=[3], save="zero.glb")
+        self.assertTrue(bad)
+        self.assertIn("part 'nothing': put has a column of zeros", text)
+
+    def browser(self, page, script, before="", size=(900, 900)):
+        """The page in a headless browser, driven by DevTools through two pipes: what script leaves in the variable told"""
+        exe = next((shutil.which(w) for w in ("/opt/brave-bin/brave", "brave", "chromium", "google-chrome") if shutil.which(w)), None)
+        if not exe or os.name != "posix":
+            self.skipTest("needs Brave or Chromium")
+        import fcntl
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "page.html").write_text(page, encoding="utf-8")
+            (hears, say), (hear, says) = os.pipe(), os.pipe()
+            ends = [fcntl.fcntl(f, fcntl.F_DUPFD, 10) for f in (hears, says)]
+            flags = ["--headless=new", "--no-first-run", "--password-store=basic", "--disable-extensions", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--remote-debugging-pipe", f"--user-data-dir={d}/user"]
+            pid = os.posix_spawn(exe, [exe, *flags], os.environ, file_actions=[(os.POSIX_SPAWN_DUP2, ends[0], 3), (os.POSIX_SPAWN_DUP2, ends[1], 4), (os.POSIX_SPAWN_OPEN, 1, os.devnull, os.O_WRONLY, 0), (os.POSIX_SPAWN_OPEN, 2, os.devnull, os.O_WRONLY, 0)])
+            for f in (hears, says, *ends):
+                os.close(f)
+            got, count = b"", 0
+            def heard():
+                nonlocal got
+                while b"\0" not in got:
+                    self.assertTrue(select.select([hear], [], [], 60)[0], "the browser does not answer")
+                    more = os.read(hear, 1 << 16)
+                    self.assertTrue(more, "the browser closed")
+                    got += more
+                one, got = got.split(b"\0", 1)
+                return json.loads(one)
+            def tell(method, to=None, **params):
+                nonlocal count
+                count += 1
+                os.write(say, json.dumps({"id": count, "method": method, "params": params, **({"sessionId": to} if to else {})}).encode() + b"\0")
+                while (m := heard()).get("id") != count:
+                    pass
+                self.assertNotIn("error", m)
+                return m["result"]
+            try:
+                target = tell("Target.createTarget", url="about:blank")["targetId"]
+                s = tell("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+                tell("Emulation.setDeviceMetricsOverride", s, width=size[0], height=size[1], deviceScaleFactor=1, mobile=False)
+                tell("Page.enable", s)
+                tell("Page.addScriptToEvaluateOnNewDocument", s, source=before)
+                tell("Page.navigate", s, url=(Path(d) / "page.html").as_uri())
+                while heard().get("method") != "Page.loadEventFired":
+                    pass
+                done = tell("Runtime.evaluate", s, awaitPromise=True, returnByValue=True, expression=f"(async () => {{ const wait = (ms = 300) => new Promise((r) => setTimeout(r, ms)); let told; await wait(1500); {script} return told; }})()")
+                self.assertNotIn("exceptionDetails", done)
+                return done["result"].get("value")
+            finally:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                os.close(say)
+                os.close(hear)
+                time.sleep(.3)      # its children leave the folder
+
+    def test_viewer_frees_what_it_replaces(self):
+        """Each live reload deletes its programs and shaders and closes its pictures."""
+        import studio, view
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "leak.json").write_text(json.dumps(BOX))
+        what = view.data(self.dir / "leak.json")
+        count = """window.alive = {}; const P = WebGL2RenderingContext.prototype;
+for (const k of ["Program", "Shader", "Buffer", "Texture", "VertexArray"]) { alive[k] = 0; const make = P["create" + k], end = P["delete" + k]; P["create" + k] = function (...a) { alive[k]++; return make.apply(this, a); }; P["delete" + k] = function (o) { if (o) alive[k]--; return end.call(this, o); }; }
+alive.picture = 0; const bitmap = window.createImageBitmap; window.createImageBitmap = async (...a) => { alive.picture++; return bitmap(...a); }; const close = ImageBitmap.prototype.close; ImageBitmap.prototype.close = function () { alive.picture--; return close.call(this); };
+window.version = 1; window.fetch = async (u) => ({ json: async () => u === "version" ? { version: String(window.version), error: null } : """ + json.dumps(what) + " });"
+        got = self.browser(view.page(None, True), "await wait(); const one = { ...alive }; for (let i = 0; i < 4; i++) { version++; await wait(900); } told = [one, alive];", count)
+        self.assertEqual(got[0], got[1])
+        self.assertEqual((got[1]["picture"], got[1]["Shader"]), (0, 0), got)
+
+    def test_viewer_reads_glb_of_others(self):
+        """Stride, no indices, nodes that move and turn their children, several primitives in a mesh, and a message for what cannot be read."""
+        import view
+        tri = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        blob = b"".join(struct.pack("<6f", *p, 0, 0, 1) for p in tri)      # place and normal in turns
+        j = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+             "nodes": [{"name": "up", "translation": [0, 5, 0], "scale": [2, 2, 2], "children": [1]}, {"name": "sheet", "mesh": 0, "translation": [1, 0, 0], "rotation": [0, 0, math.sin(math.pi / 4), math.cos(math.pi / 4)]}],
+             "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}}, {"attributes": {"POSITION": 0}}]}],
+             "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}, {"bufferView": 0, "byteOffset": 12, "componentType": 5126, "count": 3, "type": "VEC3"}],
+             "bufferViews": [{"buffer": 0, "byteLength": len(blob), "byteStride": 24}], "buffers": [{"byteLength": len(blob)}]}
+        def glb(j, blob):
+            text = json.dumps(j).encode()
+            text += b" " * (-len(text) % 4)
+            return b"glTF" + struct.pack("<III4s", 2, 28 + len(text) + len(blob), len(text), b"JSON") + text + struct.pack("<I4s", len(blob), b"BIN\0") + blob
+        ask = "const p = viewer.piece; told = p ? { tris: p.tris, lo: p.lo, hi: p.hi, parts: p.meshes.map((m) => m.name), said: document.getElementById('said').textContent, error: document.querySelector('canvas').getContext('webgl2').getError() } : { said: document.getElementById('said').textContent };"
+        (self.dir / "other.glb").write_bytes(glb(j, blob))
+        got = self.browser(view.page(view.data(self.dir / "other.glb")), ask)
+        self.assertEqual((got["tris"], got["error"]), (2, 0), got)
+        for a, b in zip(got["lo"] + got["hi"], [0, 5, 0, 2, 7, 0]):      # turned a quarter, moved, and twice as large
+            self.assertAlmostEqual(a, b, 4, got)
+        for name, data in (("cut.glb", glb(j, blob)[:60]), ("text.glb", b"not a model at all, but long enough to have a header")):
+            (self.dir / name).write_bytes(data)
+            got = self.browser(view.page(view.data(self.dir / name)), ask)
+            self.assertRegex(got["said"], "cannot be read|No se puede leer")
+
+    def test_viewer_on_a_phone(self):
+        """With the picture open there is still room for the piece."""
+        import studio, view
+        if not studio.native("forge"): self.skipTest("native/forge is not built: cargo build --release")
+        (self.dir / "phone.json").write_text(json.dumps(BOX))
+        raw = zlib.compress(b"".join(b"\0" + b"\xff\0\0" * 90 for _ in range(160)))
+        chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+        (self.dir / "tall.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 90, 160, 8, 2, 0, 0, 0)) + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+        page = view.page(view.data(self.dir / "phone.json", self.dir / "tall.png"))
+        for size in ((360, 640), (640, 360)):
+            got = self.browser(page, "document.getElementById('ref').click(); await wait(); told = document.querySelector('main').clientHeight;", size=size)
+            self.assertGreaterEqual(got, 200, size)
 
 
 if __name__ == "__main__":
