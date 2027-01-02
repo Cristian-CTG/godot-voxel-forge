@@ -28,7 +28,7 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips|joints|faults] [--clip NAME] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
+const USE: &str = "usage: soft piece.json [--style toon|lowpoly] [--out piece.glb] [--picture sheet.png] [--look sheet|head|looks|clips|joints|faults] [--clip NAME [--near BONE]] [--size PIXELS] [--library clips.glb] [--still] [--fine MILLIMETRES]";
 const WARM: V3 = [0.50, 0.50, 0.60]; // drawing: what is left of the colour in the shade
 const TONES: [f32; 4] = [1.0, 0.955, 1.04, 0.91]; // low poly: the same paint, with the small differences of its faces
 
@@ -68,7 +68,7 @@ fn creases(bodies: &[Body]) -> Vec<Vec<Vec<f32>>> {
 }
 
 /// Low poly: a small picture with a square for each colour and tone
-fn squares(bodies: &[Body], c: &paint::Paints) -> (Vec<Picture>, Vec<Vec<Vec<[f32; 2]>>>) {
+fn squares(bodies: &[Body], c: &paint::Paints, even: bool) -> (Vec<Picture>, Vec<Vec<Vec<[f32; 2]>>>) {
     let mut used: Vec<usize> = bodies.iter().flat_map(|b| b.f.iter().map(|f| f.c)).collect();
     used.sort_unstable();
     used.dedup();
@@ -78,7 +78,7 @@ fn squares(bodies: &[Body], c: &paint::Paints) -> (Vec<Picture>, Vec<Vec<Vec<[f3
         used.get(k / 4).map_or([0; 3], |u| c.inks[*u].map(|v| (v * if glow { c.glow[*u] } else { TONES[k % 4] }).clamp(0.0, 1.0)).map(|v| (v * 255.0).round() as u8))
     }).collect() };
     let uv = bodies.iter().map(|b| b.f.iter().map(|f| {
-        let t = if f.soft || c.plain.contains(&f.c) { 0 } else { [0, 0, 1, 2, 0, 1, 2, 3][((chance(middle(&b.v, &f.q), 11) * 0.5 + 0.5) * 7.99) as usize] };
+        let t = if even || f.soft || c.plain.contains(&f.c) { 0 } else { [0, 0, 1, 2, 0, 1, 2, 3][((chance(middle(&b.v, &f.q), 11) * 0.5 + 0.5) * 7.99) as usize] };
         let k = used.binary_search(&f.c).unwrap_or(0) * 4 + t;
         vec![[(k % 16 * 4 + 2) as f32 / wide as f32, (k / 16 * 4 + 2) as f32 / high as f32]; f.q.len()]
     }).collect()).collect();
@@ -142,7 +142,7 @@ fn measure(rig: &Rig, bare: &[Bare], clips: &[Clip], floor: bool) -> Vec<String>
 
 type Seen = (Vec<Vec<Tri>>, Vec<Shot>, [usize; 2], usize);
 #[allow(clippy::too_many_arguments)]
-fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
+fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, close: Option<&str>, solids: &[Solid], rig: &Rig, clips: &[Clip], ends: [V3; 2], head: Option<[f32; 4]>) -> Result<Seen, String> {
     let [lo, hi] = ends;
     let (mid, high) = (mul(add(lo, hi), 0.5), hi[2] - lo[2]);
     let span = high.max((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.15) * 1.08;
@@ -167,6 +167,17 @@ fn looks(what: &str, near: &[joints::Through], clip: Option<&str>, solids: &[Sol
         let body = rig.find("Body").unwrap_or(0);
         let all: Vec<(usize, usize)> = mine.iter().enumerate().flat_map(|(i, c)| (0..8).map(move |k| (i, ((c.frames.len() - 1) * k) / if c.round { 8 } else { 7 }))).collect();
         let made = share(all.len(), |i| { let (c, f) = all[i]; let m = rig.pose(&mine[c].frames[f]); (m[body].at, posed(solids, rig, Some(&m), "", false)) });
+        if let Some(n) = close {
+            // one part, from near, in each moment: from its outer side, from the front and from behind
+            let b = rig.find(n).ok_or_else(|| format!("near: there is no bone {n}. There are: {}", rig.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+            if mine.len() > 1 {
+                return Err("near needs clip: the name of one".into());
+            }
+            let side = if n.ends_with(".R") { -1.0 } else { 1.0 };
+            let at: Vec<V3> = all.iter().map(|(c, f)| rig.pose(&mine[*c].frames[*f])[b].at).collect();
+            let shots = [90.0, 15.0, 160.0].into_iter().flat_map(|t| at.iter().enumerate().map(move |(set, mid)| Shot { set, turn: t * side, up: 8.0, mid: *mid, tall: high * 0.34 })).collect();
+            return Ok((made.into_iter().map(|m| m.1).collect(), shots, [230, 250], 8));
+        }
         let shots = made.iter().enumerate().map(|(set, (at, _))| Shot { set, turn: 50.0, up: 8.0, mid: [at[0], at[1], mid[2]], tall: span * 1.2 }).collect();
         return Ok((made.into_iter().map(|m| m.1).collect(), shots, [230, 290], 8));
     }
@@ -212,6 +223,7 @@ fn run() -> Result<String, String> {
     let j = json::parse(&String::from_utf8(file(g.0.first().ok_or(USE)?)?).map_err(|e| e.to_string())?)?;
     let name = j.need("name")?.text()?;
     let style = g.text("--style").map_or_else(|| j.need("style")?.text(), Ok)?;
+    let quads = yes(j.need("quads")?);
     let toon = match style { "toon" => true, "lowpoly" => false, _ => return Err("style can be toon or lowpoly".into()) };
     let size = g.text("--size").map_or(Ok(1024), str::parse).ok().filter(|s| [512, 1024, 2048, 4096].contains(s)).ok_or("size can be 512, 1024, 2048 or 4096")?;
     let rig = Rig::read(j.need("bones")?)?;
@@ -254,8 +266,14 @@ fn run() -> Result<String, String> {
             touch[*b].push(*p);
         }
     }
+    let (mut lent, mut made): (Vec<String>, HashSet<String>) = (vec![], HashSet::new());
     for c in if g.has("--still") { &[] } else { j.need("clips")?.list()? } {
         let n = c.need("name")?.text()?;
+        let own = c.get("own").filter(|_| lib.is_none());
+        let c = own.unwrap_or(c);
+        if own.is_some() {
+            lent.push(n.into());
+        }
         let wanted = |k: &str| c.get(k).map(num).transpose();
         let mut frames = match c.get("from") {
             Some(from) => {
@@ -274,6 +292,9 @@ fn run() -> Result<String, String> {
             rig.plant(&mut frames, &soles);
             rig.lift(&mut frames, &touch, round);
             rig.plant(&mut frames, &soles);
+        }
+        if c.get("ease_arms").is_some_and(yes) && wanted("open")?.is_none() {
+            made.insert(n.into());
         }
         opened.push(wanted("open")?.unwrap_or(0.0));
         clips.push(Clip { name: n.into(), round: yes(c.need("loop")?), faced: yes(c.need("faced")?), frames });
@@ -297,8 +318,14 @@ fn run() -> Result<String, String> {
         if !hang.is_empty() {
             clips.iter_mut().for_each(|c| p.clear(c));
         }
+        for (c, o) in clips.iter_mut().zip(&mut opened) {
+            if made.contains(&c.name) {
+                *o += p.ease(c, 20.0);
+            }
+        }
         let l = p.through(&clips, false);
         let mut t = p.tell(&clips, &l, &opened);
+        t.extend(p.loose(&clips));
         t.extend(p.bends(&clips));
         (t, l)
     };
@@ -310,6 +337,11 @@ fn run() -> Result<String, String> {
     let unseen = if fine > 0.0 && (rig.bones.is_empty() || !clips.is_empty()) { spare::hidden(&mut bodies, &rig, &clips, &moving) } else { 0 };
     let mut joined = 0;
     for b in &mut bodies {
+        if !toon && quads {
+            // each face of four sides is one plane for the eye, as it was modelled: cut and joined, it looks like crumpled paper
+            b.clean();
+            continue;
+        }
         if !toon {
             b.facets();
             striped(b, &stripes);
@@ -342,7 +374,7 @@ fn run() -> Result<String, String> {
         let p = paint::bake(&j, &paints, &bodies, &uv, size)?;
         (p, uv.into_iter().map(|b| b.into_iter().map(|f| f.into_iter().map(|c| c.map(|v| v / size as f32)).collect()).collect()).collect(), vec![vec![]; bodies.len()])
     } else {
-        let (p, uv) = squares(&bodies, &paints);
+        let (p, uv) = squares(&bodies, &paints, quads);
         (p, uv, creases(&bodies))
     };
     let head = j.given("head").map(many::<4>).transpose()?;
@@ -375,7 +407,7 @@ fn run() -> Result<String, String> {
     let (lo, hi) = bare.iter().flat_map(|b| &b.v).fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), p| (std::array::from_fn(|i| l[i].min(p[i])), std::array::from_fn(|i| h[i].max(p[i]))));
     if let Some(p) = g.text("--picture") {
         let clip = g.text("--clip");
-        let (sets, shots, side, across) = looks(if clip.is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, &near, clip, &solids, &rig, &clips, [lo, hi], head)?;
+        let (sets, shots, side, across) = looks(if clip.is_some() || g.text("--near").is_some() { "clips" } else { g.text("--look").unwrap_or("sheet") }, &near, clip, g.text("--near"), &solids, &rig, &clips, [lo, hi], head)?;
         let s = photo::sheet(&Film::new(tone).photos(&sets, &pictures, &shots, side), side, across);
         save(p, &png::write(&s.rgb, s.side[0], s.side[1]))?;
     }
@@ -391,9 +423,9 @@ fn run() -> Result<String, String> {
     let notes = if cut > 0 { quote(&format!("{cut} points followed more than 4 bones: only the 4 strongest stay")) } else { String::new() };
     let list = |l: Vec<String>| l.join(", ");
     let d = sub(hi, lo);
-    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"was\": {was}, \"unseen\": {unseen}, \"joined\": {joined}, \"ms\": {{\"clips\": {}, \"joints\": {}, \"shape, paint and file\": {}, \"photos\": {}}}}}",
+    Ok(format!("{{\"ok\": true, \"style\": {}, \"size\": [{:.3}, {:.3}, {:.3}], \"triangles\": {{{}}}, \"line\": {line}, \"parts\": [{}], \"bones\": {}, \"clips\": {{{}}}, \"lack\": [{}], \"lent\": [{}], \"looks\": [{}], \"drawing\": {:?}, \"fix\": [{}], \"notes\": [{notes}], \"was\": {was}, \"unseen\": {unseen}, \"joined\": {joined}, \"ms\": {{\"clips\": {}, \"joints\": {}, \"shape, paint and file\": {}, \"photos\": {}}}}}",
         quote(style), d[0], d[1], d[2], list(solids.iter().map(|o| format!("{}: {}", quote(&o.name), o.tris.len())).collect()), list(parts.iter().map(|p| format!("[{}, {}]", quote(p.0), p.1)).collect()), rig.bones.len(),
-        list(clips.iter().map(|c| format!("{}: {:.3}", quote(&c.name), c.long())).collect()), list(lack.iter().map(|l| quote(l)).collect()), list(shapes.iter().map(|s| quote(&s.0)).collect()), pictures[0].side, list(fix.iter().map(|f| quote(f)).collect()),
+        list(clips.iter().map(|c| format!("{}: {:.3}", quote(&c.name), c.long())).collect()), list(lack.iter().map(|l| quote(l)).collect()), list(lent.iter().map(|l| quote(l)).collect()), list(shapes.iter().map(|s| quote(&s.0)).collect()), pictures[0].side, list(fix.iter().map(|f| quote(f)).collect()),
         t1.as_millis(), (t2 - t1).as_millis(), (t3 - t2).as_millis(), (t0.elapsed() - t3).as_millis()))
 }
 

@@ -55,7 +55,12 @@ impl<'a> Parts<'a> {
         let mut all = vec![];
         for (i, b) in bodies.iter().enumerate() {
             for (p, name) in b.names.iter().enumerate() {
-                let mine: Vec<&Face> = b.f.iter().filter(|f| f.part == Some(p)).collect();
+                // trousers and boots cut from one skin bend as one: measured apart, each has a loop less than there is
+                let skin = b.one.get(p).copied().unwrap_or(-1.0);
+                if skin >= 0.0 && b.one[..p].contains(&skin) {
+                    continue;
+                }
+                let mine: Vec<&Face> = b.f.iter().filter(|f| f.part == Some(p) || skin >= 0.0 && f.part.is_some_and(|o| b.one[o] == skin)).collect();
                 let mut points: Vec<usize> = mine.iter().flat_map(|f| f.q.iter().copied()).collect();
                 points.sort_unstable();
                 points.dedup();
@@ -311,6 +316,16 @@ impl<'a> Parts<'a> {
             }
         }
     }
+    /// Opens the arms of a clip a little, if with that they stop going through the body
+    pub fn ease(&self, c: &mut Clip, most: f32) -> f32 {
+        let mut bad: Vec<usize> = self.through(std::slice::from_ref(c), true).iter().map(|t| t.frame).collect();
+        bad.sort_unstable();
+        bad.dedup();
+        let Some(o) = (!bad.is_empty()).then(|| self.opening(c, &bad)).flatten().filter(|o| *o <= most) else { return 0.0 };
+        self.rig.turn(&mut c.frames, "UpperArm.L", [0.0, -o, 0.0]);
+        self.rig.turn(&mut c.frames, "UpperArm.R", [0.0, o, 0.0]);
+        o
+    }
     /// How far the arms have to open so that nothing goes through, if that is enough
     fn opening(&self, c: &Clip, bad: &[usize]) -> Option<f32> {
         // first its worst moments: if they never come out, the rest does not matter
@@ -337,6 +352,86 @@ impl<'a> Parts<'a> {
         out
     }
 
+    /// An arm or a leg that begins in the air, beside the body and not inside of it
+    pub fn loose(&self, clips: &[Clip]) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for (b, bone) in self.rig.bones.iter().enumerate().filter(|(_, b)| ["UpperArm.", "UpperLeg.", "FrontUpperLeg.", "BackUpperLeg."].iter().any(|n| b.name.starts_with(n))) {
+            let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+            let limb = |k: usize| self.over(real(k)).any(|o| o == b);
+            let side = |k: usize| limb(k) || self.rig.bones[real(k)].name.starts_with("Shoulder.");
+            // the body that holds it: what follows neither this limb nor its shoulder
+            let trunk: Vec<usize> = (0..self.all.len()).filter(|i| !self.all[*i].soft && !self.hung[*i] && self.over(b).skip(1).any(|o| self.all[*i].bones.contains(&o) && !side(o))).collect();
+            for (i, p) in self.all.iter().enumerate().filter(|(i, p)| !p.soft && !self.hung[*i] && p.bones.contains(&b)) {
+                // the skin of the limb goes from this bone to the next one. A plate on it does not
+                if !p.bones.iter().any(|k| limb(*k) && real(*k) != b) || trunk.contains(&i) && p.points.iter().filter(|q| self.bodies[p.body].w[**q].first().is_some_and(|w| !side(w.0))).count() * 3 > p.points.len() {
+                    continue;
+                }
+                let v = &self.rest.v[p.body];
+                let along = |q: usize| dot(sub(v[q], bone.at), unit(bone.way));
+                let first = p.points.iter().map(|q| along(*q)).fold(f32::MAX, f32::min);
+                let inner = p.points.iter().copied().filter(|q| !limb(self.bodies[p.body].w[*q].first().map_or(b, |w| w.0)));
+                let mut end: Vec<usize> = inner.collect();
+                if end.is_empty() {
+                    end = p.points.iter().copied().filter(|q| along(*q) < first + len(bone.way) * 0.06).collect();
+                }
+                let held = |m: &Moment| end.iter().filter(|q| trunk.iter().any(|t| *t != i && self.tree(m, *t).holds(m.v[p.body][**q]))).count() as f32 / end.len() as f32;
+                let still = held(&self.rest);
+                if still < 0.4 {
+                    out.push(format!("joint {}: '{}' begins in the air: {:.0} % of its end is inside of the body. Take it further in: limb(..., into=(a place inside))", bone.name, p.name, still * 100.0));
+                    continue;
+                }
+                let times: Vec<(usize, usize)> = clips.iter().enumerate().flat_map(|(c, k)| (0..k.frames.len()).step_by(4).map(move |f| (c, f))).collect();
+                if let Some((h, (c, f))) = share(times.len(), |t| (held(&self.when(&clips[times[t].0], times[t].1)), times[t])).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).filter(|w| w.0 < 0.2) {
+                    out.push(format!("joint {}: '{}' comes out of the body in {} at {:.2} s: {:.0} % of its end is left inside. Take it further in with into", bone.name, p.name, clips[c].name, f as f32 / FPS, h * 100.0));
+                }
+            }
+        }
+        // the same on both sides is said once
+        let left: HashSet<String> = out.iter().filter(|s| s.contains(".L:")).map(|s| s.split(':').next().unwrap_or("").replace(".L", ".R")).collect();
+        out.retain(|s| !left.contains(s.split(':').next().unwrap_or("")));
+        out
+    }
+    /// The least thickness of a limb just after its joint, as a share of what it has there when still, or farther down if that is less
+    fn neck(&self, p: usize, b: usize, up: usize, m: &Moment, pose: &[Place]) -> Option<f32> {
+        let (part, bone) = (&self.all[p], &self.rig.bones[b]);
+        let (way, far) = (unit(bone.way), len(bone.way));
+        let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+        let w = &self.bodies[part.body].w;
+        let mine: Vec<&[usize; 3]> = part.tris.iter().filter(|t| t.iter().all(|q| w[*q].iter().filter(|k| real(k.0) == b).map(|k| k.1).sum::<f32>() > 0.5)).collect(); // the trunk beside a shoulder is not the arm
+        let turn = pose[b].turn;
+        let bent = unit(q_turn(turn, way));
+        let was = unit(q_turn(pose[up].turn, way));
+        let side = sub(was, mul(bent, dot(was, bent)));
+        if len(side) < 0.05 || far < 1e-4 {
+            return None;
+        }
+        let side = unit(side);
+        let still = unit(q_turn([-turn[0], -turn[1], -turn[2], turn[3]], side));
+        // a cut across the limb: from where to where it goes, only near its own line
+        let wide = |v: &[V3], at: V3, way: V3, side: V3, s: f32, reach: f32| {
+            let mut ends = [f32::MAX, f32::MIN];
+            for t in &mine {
+                let e = t.map(|q| dot(sub(v[q], at), way) - far * s);
+                for (x, y) in [(0, 1), (1, 2), (2, 0)] {
+                    if (e[x] < 0.0) != (e[y] < 0.0) {
+                        let k = e[x] / (e[x] - e[y]);
+                        let c = dot(sub(add(v[t[x]], mul(sub(v[t[y]], v[t[x]]), k)), at), side);
+                        if c.abs() < reach {
+                            ends = [ends[0].min(c), ends[1].max(c)];
+                        }
+                    }
+                }
+            }
+            (ends[1] > ends[0]).then_some(ends[1] - ends[0])
+        };
+        let rest = &self.rest.v[part.body];
+        let limb = wide(rest, bone.at, way, still, 0.4, far)?;
+        (2..=6).filter_map(|k| {
+            let s = k as f32 * 0.05;
+            let less = wide(rest, bone.at, way, still, s, limb * 2.0)?.min(limb); // a neck or an ankle are thin by themselves
+            Some(wide(&m.v[part.body], pose[b].at, bent, side, s, limb * 2.0)? / less)
+        }).min_by(f32::total_cmp)
+    }
     /// Loops where the skin bends, and parts that come apart
     pub fn bends(&self, clips: &[Clip]) -> Vec<String> {
         let (mut out, mut thin) = (vec![], vec![]);
@@ -360,14 +455,17 @@ impl<'a> Parts<'a> {
                     continue;
                 }
                 let along = |q: usize| dot(sub(v[q], joint), axis);
-                let mut wide: Vec<f32> = p.points.iter().map(|q| (along(*q).abs(), len(sub(sub(v[*q], joint), mul(axis, along(*q)))))).fold((f32::MAX, vec![]), |(d, mut l), (a, r)| if a < d - 0.005 { (a, vec![r]) } else { if a < d + 0.005 { l.push(r) }; (d.min(a), l) }).1;
+                // one skin has other limbs too: only what follows this joint says how wide it is
+                let real = |k: usize| self.rig.bones[k].half.unwrap_or(k);
+                let own = |q: usize| w[q].iter().any(|k| real(k.0) == b || real(k.0) == up);
+                let mut wide: Vec<f32> = p.points.iter().filter(|q| own(**q)).map(|q| (along(*q).abs(), len(sub(sub(v[*q], joint), mul(axis, along(*q)))))).fold((f32::MAX, vec![]), |(d, mut l), (a, r)| if a < d - 0.005 { (a, vec![r]) } else { if a < d + 0.005 { l.push(r) }; (d.min(a), l) }).1;
                 wide.sort_by(f32::total_cmp);
                 let r = wide[wide.len() / 2].max(0.005);
                 // loops are counted along each side of the limb, because a ring is seldom square to the bone
                 let u = side(axis);
                 let n = cross(axis, u);
                 let mut sides: Vec<Vec<f32>> = vec![vec![]; 8];
-                for q in p.points.iter().filter(|q| len(sub(v[**q], joint)) < r * 2.2 && along(**q).abs() < r * 1.5) {
+                for q in p.points.iter().filter(|q| own(**q) && len(sub(v[**q], joint)) < r * 2.2 && along(**q).abs() < r * 1.5) {
                     let d = sub(v[*q], joint);
                     sides[((dot(d, n).atan2(dot(d, u)) / std::f32::consts::TAU + 0.5) * 8.0) as usize % 8].push(along(*q));
                 }
@@ -375,22 +473,38 @@ impl<'a> Parts<'a> {
                 many.sort_unstable();
                 let loops = many.get(many.len() / 2).copied().unwrap_or(0);
                 let shared = p.points.iter().any(|q| (w[*q].len() > 1 || w[*q].iter().any(|k| self.rig.bones[k.0].half == Some(b))) && along(*q).abs() < r * 1.5);
-                let need = if most > 50.0 && r > self.tall * 0.01 { 3 } else { 2 }; // a finger folds well with two
+                let finger = r <= self.tall * 0.012;
+                let need = if most > 50.0 && !finger { 3 } else if finger && most < 50.0 && shared { 1 } else { 2 }; // a finger folds well with two, and a little with one
                 if loops >= need && !shared {
                     out.push(format!("joint {name} bends {most:.0} degrees in {}, and no point of '{}' is shared by both bones: it breaks in a fold. Give the loop on the joint half to {} and half to {name}", clips[clip].name, p.name, self.rig.bones[up].name));
                     continue;
                 }
-                if loops < need {
-                    out.push(format!("joint {name} bends {most:.0} degrees in {}, and '{}' has {loops} loop{} there. It needs {need}: one on the joint shared by both bones, and {} {:.1} cm from it. limb() makes them", clips[clip].name, p.name, if loops == 1 { "" } else { "s" }, if need == 3 { "one at each side," } else { "another" }, r * 80.0));
+                let few = || format!("joint {name} bends {most:.0} degrees in {}, and '{}' has {loops} loop{} there. It needs {need}: one on the joint shared by both bones, and {} {:.1} cm from it. limb() makes them", clips[clip].name, p.name, if loops == 1 { "" } else { "s" }, if need == 3 { "one at each side," } else { "another" }, r * 80.0);
+                let m = self.when(&clips[clip], frame);
+                // in one skin the rings lie at a slant, and the joint can be a hair away from the surface: neither loops nor a ray from the joint say anything.
+                // What is seen does: how thick the limb is just after the joint, bent and still
+                if loops < need && self.bodies[p.body].one.iter().any(|o| *o >= 0.0) {
+                    if let Some(keeps) = self.neck(i, b, up, &m, &self.rig.pose(&clips[clip].frames[frame])).filter(|k| *k < 0.75) {
+                        out.push(format!("joint {name}: '{}' gets a neck when it bends {most:.0} degrees in {}: just after the joint it keeps {:.0} % of its thickness. Another loop there, the joint nearer to the outer side, or more of the turn for the points around it", p.name, clips[clip].name, keeps * 100.0));
+                    }
                     continue;
                 }
-                let m = self.when(&clips[clip], frame);
                 // the crease always gets near the joint; the outer side is the one that has to keep its width
                 let pose = self.rig.pose(&clips[clip].frames[frame]);
-                let out = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
-                let Some(is) = self.tree(&m, i).ray(pose[b].at, out, 1.0).filter(|_| self.tree(&self.rest, i).holds(joint)) else { continue };
-                if is < r * 0.45 {
-                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. {}", p.name, clips[clip].name, is / r * 100.0, if self.rig.bones.iter().any(|o| o.half == Some(b)) { "Bend it less in that clip, or see that its middle loop is on the joint, half and half".into() } else { format!("Put '{name}' in HALF, and a bone that turns half will fill the joint") }));
+                let away = unit(sub(unit(q_turn(pose[up].turn, self.rig.bones[up].way)), unit(q_turn(pose[b].turn, self.rig.bones[b].way))));
+                let Some(is) = self.tree(&m, i).ray(pose[b].at, away, 1.0).filter(|_| self.tree(&self.rest, i).holds(joint)) else {
+                    if loops < need { out.push(few()); }
+                    continue;
+                };
+                // against what there was that way when still: a shoulder is never as wide above as it is in front
+                let t = q_mix(pose[up].turn, pose[b].turn, 0.5);
+                let was = self.tree(&self.rest, i).ray(joint, q_turn([-t[0], -t[1], -t[2], t[3]], away), 1.0).unwrap_or(r).min(r * 1.5);
+                if loops < need {
+                    out.push(few());
+                    continue;
+                }
+                if is < was * 0.45 {
+                    thin.push(format!("joint {name}: '{}' gets thin when it bends {most:.0} degrees in {}: its outer side keeps {:.0} % of its width. {}", p.name, clips[clip].name, is / was * 100.0, if self.rig.bones.iter().any(|o| o.half == Some(b)) { "Bend it less in that clip, or see that its middle loop is on the joint, half and half".into() } else { format!("Put '{name}' in HALF, and a bone that turns half will fill the joint") }));
                 }
             }
             // two parts that touch at the joint, one for each bone

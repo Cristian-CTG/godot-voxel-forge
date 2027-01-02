@@ -27,7 +27,7 @@ La misma minera, cada vez a partir de un juego de láminas. Un agente de IA la e
 | | Cubos | Low poly | Dibujo animado |
 |---|---|---|---|
 | Aspecto | Cubos gastados, con manchas y óxido | Caras planas, de un tono cada una | Línea de tinta, color plano y un tono de sombra |
-| Hecha con | Este kit, en Godot | Python en Blender | Python en Blender |
+| Hecha con | Este kit, en Godot | Python en Blender al principio, `soft` ahora | Python en Blender |
 | Triángulos | 10.364 | 10.954 | 29.938, cerca de la mitad de la línea de tinta |
 | Animaciones | 12 | 15 | 15 |
 
@@ -83,6 +83,7 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 |---|---|---|
 | `show` de una pieza de Godot | ninguno | `python3 studio/studio.py show kit/pieces.gd lamp on --project GAME` |
 | `show` de una pieza en JSON | `forge` | `python3 studio/studio.py show examples/robot.json` |
+| `show` de un `.glb`, desde cualquier carpeta | `glance`. Sin él, o con `--engine godot` (o `VOXEL_FORGE_ENGINE=godot`), Godot | `python3 studio/studio.py show model.glb --clip walk` |
 | `show --view lighter` | `lighten` | `python3 studio/studio.py show kit/pieces.gd lamp on --view lighter --project GAME` |
 | `view` | `forge` (no para un `.glb`) | `python3 studio/studio.py view examples/robot.json` |
 | `export` | `forge` | `python3 studio/studio.py export examples/robot.json --to roblox` |
@@ -90,12 +91,12 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `simplify` | `simplify`, o `uv` sin él | `python3 studio/studio.py simplify kit/pieces.gd lamp on --boxes 40 --project GAME` |
 | `voxelize` | `voxelize` | `python3 studio/studio.py voxelize models/bag.glb --cubes 24 --project GAME` |
 | `blueprint` | ninguno (`uv`) | `python3 studio/studio.py blueprint --reference sheet.png --views front=10,10,110,110 left=130,10,230,110 --project GAME` |
-| `trace` | ninguno | `python3 studio/studio.py trace sheet.png --project GAME` |
-| `look` | ninguno | `python3 studio/studio.py look sheet.png --project GAME` |
-| `measure` | ninguno | `python3 studio/studio.py measure marks.json --project GAME` |
-| `camera` | ninguno | `python3 studio/studio.py camera marks.json --project GAME` |
+| `trace` | `sight`, o Godot sin él | `python3 studio/studio.py trace sheet.png` |
+| `look` | `sight`, o Godot sin él | `python3 studio/studio.py look sheet.png` |
+| `measure` | `sight`, o Godot sin él | `python3 studio/studio.py measure marks.json` |
+| `camera` | `sight`, o Godot sin él | `python3 studio/studio.py camera marks.json` |
 | `compare` | ninguno | `python3 studio/studio.py compare kit/pieces.gd lamp on --reference sheet.png --view front --project GAME` |
-| `critique` | ninguno (`uv`); `forge` para JSON | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
+| `critique` | ninguno (`uv`); `forge` para JSON, `glance` para un `.glb` (o `--engine godot`) | `python3 studio/studio.py critique kit/pieces.gd lamp on --reference sheet.png --from -40 20 --project GAME` |
 | `soft` | `soft` | `python3 studio/studio.py soft examples/gnome.py --save gnome.glb` |
 | `weigh` | ninguno | `python3 studio/studio.py weigh res://room.tscn --project GAME` |
 | `guide` | ninguno | `python3 studio/studio.py guide export` |
@@ -125,6 +126,18 @@ Algunas herramientas necesitan un programa en Rust, que se compila una vez con `
 | `*.gdshader` | Metal gastado, hormigón, madera, chapa de suelo, vidrio y rejilla, dibujados sin texturas |
 | `check.gd` | Encuentra caras que parpadean, triángulos de más y piezas que flotan |
 | `heavy_check.gd` | Encuentra lo que vuelve lenta **cualquier** escena de Godot sin que se note |
+
+## Instalar
+
+Necesita Python 3.9 o posterior y [Rust](https://rustup.rs) 1.89 o posterior. Godot 4.8, uv y node son opcionales. Desde la carpeta del kit:
+
+```sh
+python3 install.py            # en Windows: python install.py
+```
+
+Dice qué falta y cómo conseguirlo, compila los programas de `native/`, los prueba y muestra cómo conectar tu agente. No cambia la configuración de ningún agente. `--check` solo informa. Más: [references/install.md](references/install.md). Probado solo en Linux.
+
+Sin Godot funcionan: `trace`, `look`, `camera`, `measure`, `blueprint`, `soft`, `sheet`, `ready`, `edit`, `view`, y `show`, `critique`, `compare`, `voxelize`, `simplify` y `export` para un `.glb` o una pieza escrita en JSON. La tabla de lo que aún lo necesita está en [references/studio.md](references/studio.md).
 
 ## Instalar como skill
 

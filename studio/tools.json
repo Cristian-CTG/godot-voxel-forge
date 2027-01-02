@@ -113,9 +113,17 @@
      "type": "number",
      "description": "Only for view lighter: how far, in cubes, the drawing of two neighbours may be from continuing exactly. Rods need .08"
     },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"
+    },
     "project": {
      "type": "string",
-     "description": "Folder of the Godot project, if it was not given when starting"
+     "description": "Folder of the Godot project, if it was not given when starting. A .glb or a .json need none"
     }
    }
   }
@@ -342,7 +350,7 @@
  },
  {
   "name": "compare",
-  "description": "Put a piece against its reference and say where they differ. If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.",
+  "description": "Put a piece against its reference and say where they differ. A .glb or a piece .json needs no Godot: only its outline is compared (use critique for the rest). If camera was used on the picture, the piece is seen through that same camera: it gives how much of the outline and of the inside match, the zones that differ in pixels, the colour that each part should have without the light of the picture, and the edges of the piece drawn over the reference. references: several angles at once. zone: one area, larger. Without a camera: only the outline, from the same view as the picture: front, left (its left side), right, back, top; or fit, which guesses the camera.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -415,6 +423,14 @@
      "type": "number",
      "description": "How much the background may change between neighbouring pixels (9). Lower it if part of the figure is lost; raise it if shadow is taken for figure"
     },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"
+    },
     "project": {
      "type": "string"
     }
@@ -466,7 +482,7 @@
  },
  {
   "name": "simplify",
-  "description": "Turns a piece made of many cubes (cubes.gd) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. Takes 5 to 40 seconds. Needs uv.",
+  "description": "Turns a piece made of many cubes (cubes.gd, or written in .json) into a few boxes with a small drawing, as in Minecraft models: for seeing it from afar, for crowds or for weak machines. It looks for the boxes that explain most of its shape, keeps both halves equal, bakes colours and lights, and saves a scene with the same skeleton and animations. The original does not change. From a .json it needs no Godot (native/simplify and native/forge) and saves a .json and a .glb. Takes 5 to 40 seconds.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -496,7 +512,7 @@
     },
     "save": {
      "type": "string",
-     "description": "Scene to write, .scn"
+     "description": "Scene to write, .scn. From a .json piece: the .json to write, its .glb goes next to it"
     },
     "project": {
      "type": "string"
@@ -571,6 +587,14 @@
       "array"
      ]
     },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb: who takes the photos. Without it, glance (native/glance, without Godot) if it is built and has what is asked, and Godot if not"
+    },
     "project": {
      "type": "string"
     }
@@ -579,7 +603,7 @@
  },
  {
   "name": "voxelize",
-  "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).",
+  "description": "Turns any mesh (.glb, .gltf, .obj, a scene or a piece) into cubes: a model made by Blender, Tripo or TRELLIS becomes a draft of volume for a voxel piece, with its colours. Gives a scene and a file that cubes.gd reads (read). A .glb or .gltf needs no Godot: without it, or with save ending in .glb, it writes a .glb of the cubes instead of the scene. Use it when the shape is round or hard to describe in boxes: hair, a backpack, an animal. Then group its steps and split it in parts. Needs native/voxelize built (Rust).",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -625,7 +649,15 @@
     },
     "save": {
      "type": "string",
-     "description": "res:// path of the scene, .scn"
+     "description": "res:// path of the scene, .scn. Without Godot (a .glb or .gltf), a .glb"
+    },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "glance",
+      "godot"
+     ],
+     "description": "Only for a .glb or .gltf: who reads the mesh. Without it, Godot if it is there and the folder is a project, and glance if not"
     },
     "project": {
      "type": "string"
@@ -738,7 +770,7 @@
  },
  {
   "name": "soft",
-  "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second. guide(soft) says how to write the file: read it first. Returns photos and what to fix.",
+  "description": "Builds a character or a thing with skin from a Python file, in low poly or as a cartoon with a line of ink, with skeleton, clips and expressions, and writes a .glb. For what cubes and hard parts cannot do. It takes less than a second, and needs no Godot. guide(soft) says how to write the file, and also: parts learnt step by step (step), points moved by hand (the edit tool) and a body from a drawing (soft.fit, Person(sheet=...)): read it first. Returns photos and what to fix.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -773,6 +805,10 @@
      "type": "string",
      "description": "Only this clip"
     },
+    "near": {
+     "type": "string",
+     "description": "With clip: a bone, such as UpperArm.L, seen from near in each moment and from three sides"
+    },
     "save": {
      "type": "string",
      "description": "Where, ending in .glb. Without it, it only looks, with a smaller drawing"
@@ -794,6 +830,11 @@
      "type": "boolean",
      "description": "Without clips, while the shape is being made"
     },
+    "step": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Stop a part at this step, to learn or check it: for a piece that reads STEP, as examples/parts/torso.py (12 steps), leg.py (8) and lower.py (7). The answer says what the step does"
+    },
     "project": {
      "type": "string"
     }
@@ -801,8 +842,38 @@
   }
  },
  {
+  "name": "edit",
+  "description": "For a PERSON to move by hand the points of a part of soft.parts (lower, torso, leg), in a page of the browser. It writes the page and gives the command that serves it: run that command in a terminal of its own (it does not end until it is stopped) or give it to the person. What is saved goes to soft/tweaks/PART.json, and soft uses it from then on. It needs no engine.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "part": {
+     "type": "string",
+     "enum": [
+      "lower",
+      "torso",
+      "leg"
+     ],
+     "description": "lower if it is not said: trunk and legs"
+    },
+    "port": {
+     "type": "integer",
+     "description": "8765 if it is not said"
+    },
+    "save": {
+     "type": "string",
+     "description": "The page to write, ending in .html"
+    },
+    "project": {
+     "type": "string",
+     "description": "Folder where the page goes"
+    }
+   }
+  }
+ },
+ {
   "name": "weigh",
-  "description": "Find what makes a Godot scene slow without being noticed: things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.",
+  "description": "Find what makes a Godot scene slow without being noticed (needs Godot): things that never stop moving and wake shadows, and faces that could be joined. Takes a few seconds. With cost it also measures where the time of the graphics card goes: fewer triangles do not always mean a faster game.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -842,8 +913,116 @@
   }
  },
  {
+  "name": "sheet",
+  "description": "Reads a character sheet (one picture with the front, side and back of a person on white) and writes sheet.json for Person(sheet=...) and outline.json for soft.fit.Fit, so the body follows the drawing. Says which view each figure is and what could not be read. guide(sheet) first. Needs native/sight built (Rust).",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "save"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "The picture: PNG, JPG or WebP"
+    },
+    "save": {
+     "type": "string",
+     "description": "Folder inside the project for sheet.json and outline.json"
+    },
+    "views": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "front",
+       "side",
+       "back"
+      ]
+     },
+     "description": "What each figure is, from left to right. Default: front, side, back"
+    },
+    "straight": {
+     "type": "boolean",
+     "description": "Legs that stand apart brought to a vertical line, in both files"
+    },
+    "rows": {
+     "type": "integer",
+     "description": "Heights at which the figures are read, 40 to 1000. Default 200"
+    },
+    "project": {
+     "type": "string",
+     "description": "Folder that save and relative paths start from"
+    }
+   }
+  }
+ },
+ {
+  "name": "ready",
+  "description": "Is a finished .glb ready for a game on a class of device: triangles against the budget, draw calls, bones and weights, textures, size, ground and clips, each OK or FIX. With lods, lighter levels that keep the skeleton and play the same clips. Without Godot. guide(ready) first.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "target",
+    "role",
+    "tier"
+   ],
+   "properties": {
+    "target": {
+     "type": "string",
+     "description": "A .glb"
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "hero",
+      "secondary",
+      "npc",
+      "prop"
+     ]
+    },
+    "tier": {
+     "type": "string",
+     "enum": [
+      "budget",
+      "mid",
+      "flagship"
+     ],
+     "description": "Class of the device"
+    },
+    "engine": {
+     "type": "string",
+     "enum": [
+      "godot",
+      "unity",
+      "unreal",
+      "roblox"
+     ],
+     "description": "Also what this engine asks"
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Triangles at most, in place of the table"
+    },
+    "lods": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Lighter levels, each half of the one before: how many, or 0 down to the far range"
+    },
+    "save": {
+     "type": "string",
+     "description": "Folder for the levels"
+    },
+    "project": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
   "name": "guide",
-  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon), simplify (cubes to a few boxes, for crowds and distance), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
+  "description": "How to make things: start (the steps), method (how to design and how to look), picture (how to work from a reference), blueprint (flat views to cubes), compare (how to see what still differs from it), pieces (voxel functions, materials, mistakes), characters, joints (skeletons that bend without opening, by style), motion (walks with character, actions, effects of a blow), animals (legs, gaits and anatomy of each kind), styles (low poly, smooth and imported models), soft (characters with skin: low poly or cartoon; parts step by step, moving points by hand, a body from a drawing), studio (what each tool does and what works without Godot), simplify (cubes to a few boxes, for crowds and distance), sheet (a character sheet into the measures of a body), ready (is a .glb ready for a device, and its LODs), voxelize (any mesh to cubes), export (to other engines, and pieces without Godot), light (what to model and what to draw: fewer triangles with the same look), optimize.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -865,6 +1044,9 @@
       "animals",
       "styles",
       "soft",
+      "sheet",
+      "ready",
+      "studio",
       "simplify",
       "voxelize",
       "export",

@@ -18,6 +18,7 @@ pub struct Body {
     pub edge: Vec<f32>,  // metres of the line on its edges
     pub facet: Vec<f32>, // how much lighter or darker each face is by where it looks
     pub off: bool,
+    pub one: Vec<f32>, // parts that are pieces of the same skin, cut edge to edge, have the same number. -1: it is a skin by itself
 }
 #[derive(Clone)]
 pub struct Face {
@@ -78,7 +79,7 @@ pub fn body(j: &Json, bones: usize, colours: usize) -> Result<Body, String> {
     if !good {
         return Err("the piece names points, bones or colours that are not there".into());
     }
-    Ok(Body { name: j.need("name")?.text()?.into(), swing: j.need("swing")?.list()?.iter().map(whole).collect::<Result<_, _>>()?, line: nums(j.need("line")?)?, room: nums(j.need("room")?)?, edge: nums(j.need("edge")?)?, facet: nums(j.need("facet")?)?, off: yes(j.need("off")?), v, w, f, names })
+    Ok(Body { name: j.need("name")?.text()?.into(), swing: j.need("swing")?.list()?.iter().map(whole).collect::<Result<_, _>>()?, line: nums(j.need("line")?)?, room: nums(j.need("room")?)?, edge: nums(j.need("edge")?)?, facet: nums(j.need("facet")?)?, off: yes(j.need("off")?), one: nums(j.need("one")?)?, v, w, f, names })
 }
 
 pub fn stripe(j: &Json) -> Result<Stripe, String> {

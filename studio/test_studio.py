@@ -6,6 +6,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cameras
+import studio
+try:
+    studio.godot()
+    NO_GODOT = None
+except studio.Trouble as e:
+    NO_GODOT = f"needs Godot: {e}"
+needs_godot = unittest.skipIf(NO_GODOT, NO_GODOT or "")
 BOX = {"parts": [{"name": "a", "do": [["box", [0, 0, 0], [2, 2, 2], "#ffffff"]]}]}
 DEP = "extends RefCounted\nstatic func tall() -> float: return 1.0\n"
 LIB = """extends RefCounted
@@ -202,12 +209,14 @@ class Studio(unittest.TestCase):
         r = self.ask("tools/call", {"name": "show", "arguments": {"target": "lib.gd", **a}})
         return r["content"][0]["text"], len(r["content"]) > 1, r["isError"]
 
+    @needs_godot
     def test_good_piece(self):
         text, pic, bad = self.show(piece="post")
         self.assertIn("post a: OK", text)
         self.assertIn("30.0 x 100.0 x 30.0 cm" if "cm" in text else "0.30 x 1.00 x 0.30 m", text)
         self.assertTrue(pic and not bad)
 
+    @needs_godot
     def test_library_with_rows(self):
         """A game that already had its list as rows is read too: its states are the first list of words."""
         rows = LIB.replace('const LIST := {"post": {"states": ["a"], "tris": 100, "floor": true}, "ball": {"states": ["a"], "tris": 10}}', 'const LIST := {"post": ["Post", "Posts", ["new", "old"], "To the floor"], "ball": ["Ball", .2]}')
@@ -220,6 +229,7 @@ class Studio(unittest.TestCase):
         self.assertIn("post (new, old)", text)
         self.assertTrue(bad)
 
+    @needs_godot
     def test_listens_at_a_socket(self):
         """studio.py --listen and ask.py: what a program that cannot keep the studio open uses. `stop` closes it."""
         where = str(self.dir / "s.sock")
@@ -252,6 +262,7 @@ class Studio(unittest.TestCase):
             p.kill()
             p.wait()
 
+    @needs_godot
     def test_weight_says_what_could_be_drawn(self):
         """Small shapes lying on a large one are most of the triangles: it says so, and the weight view lists them."""
         knobs = "for i in 40:\n\t\tvar b := MeshInstance3D.new()\n\t\tb.mesh = SphereMesh.new()\n\t\tb.mesh.radial_segments = 8\n\t\tb.mesh.rings = 4\n\t\tb.scale = Vector3.ONE * .03\n\t\tb.position = Vector3(.15, .05 + i * .022, 0)\n\t\tn.add_child(b)"
@@ -265,47 +276,56 @@ class Studio(unittest.TestCase):
         self.write(lib=LIB.replace('"tris": 100, ', ""))
         self.assertNotIn("DECIDE", self.show(piece="post")[0])
 
+    @needs_godot
     def test_all_pieces(self):
         text, pic, _ = self.show()
         self.assertIn("BAD ball", text)      # over its limit of triangles
         self.assertIn("ok  post", text)
         self.assertTrue(pic)
 
+    @needs_godot
     def test_reloads_what_it_depends_on(self):
         self.show(piece="post")
         self.write(dep=DEP.replace("1.0", "1.5"))
         text, _, _ = self.show(piece="post", view="before")
         self.assertIn("0.30 x 1.50 x 0.30 m", text)
 
+    @needs_godot
     def test_syntax_error_says_where(self):
         self.write(lib=LIB.replace("Node3D.new()", "Node3D.new("))
         text, _, bad = self.show(piece="post")
         self.assertTrue(bad)
         self.assertIn("res://lib.gd:5", text)
 
+    @needs_godot
     def test_running_error_is_not_ok(self):
         self.write("var z = null\n\tz.go()")
         text, _, bad = self.show(piece="post")
         self.assertTrue(bad)
         self.assertIn("res://lib.gd:13", text)
 
+    @needs_godot
     def test_finds_flicker(self):
         self.write(TWIN)
         self.assertIn("two faces flicker", self.show(piece="post")[0])
 
+    @needs_godot
     def test_finds_inside_out(self):
         self.write(INSIDE_OUT)
         self.assertIn("look inwards", self.show(piece="post")[0])
 
+    @needs_godot
     def test_finds_floating(self):
         self.write("o.position.y += .2")
         self.assertIn("stand on the ground", self.show(piece="post")[0])
 
+    @needs_godot
     def test_unknown_piece_lists_the_real_ones(self):
         text, _, bad = self.show(piece="nothing")
         self.assertTrue(bad)
         self.assertIn("post (a)", text)
 
+    @needs_godot
     def test_measures_what_the_eye_misses(self):
         two = """o.name = "leg 1"
 	var q := o.duplicate()
@@ -321,6 +341,7 @@ class Studio(unittest.TestCase):
         self.write(two.format(x=.3, y=1.0))
         self.assertNotIn("DECIDE", self.show(piece="post")[0])
 
+    @needs_godot
     def test_budget_of_the_game(self):
         free = LIB.replace('"tris": 100, ', "")
         self.write(lib=free)
@@ -338,6 +359,7 @@ class Studio(unittest.TestCase):
         (self.dir / "voxel_forge.json").unlink()
         self.assertIn("1 kind of part, 4224 triangles between them, over the budget of a part of that size on 'budget' (150): 4224 triangles (takes 150)", text)
 
+    @needs_godot
     def test_lighter(self):
         """Four flat squares that look the same become one: the Rust program is built only if cargo is there."""
         exe = HERE.parent / "native" / "lighten" / "target" / "release" / "lighten"
@@ -355,6 +377,7 @@ class Studio(unittest.TestCase):
             self.assertNotIn("ERROR", r.stdout + r.stderr)
             self.assertIn("LIGHT 2 true [1.0, 0.0, 0.0] same true", r.stdout)
 
+    @needs_godot
     def test_brief(self):
         lib = LIB.replace('"tris": 100,', '"tris": 100, "size": [0.3, 1.2, 0.3], "parts": ["lid"], "must": ["Is it a post?"],')
         self.write(lib=lib)
@@ -377,6 +400,7 @@ class Studio(unittest.TestCase):
         r = self.ask("tools/call", {"name": name, "arguments": args})
         return r["content"][0]["text"], r["isError"]
 
+    @needs_godot
     def test_many_equal_names_do_not_hide_the_rest(self):
         """Thirty boards with one name gave hundreds of warnings, and an agent stopped reading them."""
         (self.dir / "rack.gd").write_text("""extends RefCounted
@@ -403,12 +427,14 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertRegex(text, r"And \d+ more like this between the parts called 'frame'")
         self.assertIn("'group' exists, but it only groups others", text)
 
+    @needs_godot
     def test_reads_a_picture(self):
         text, bad = self.call_tool("trace", reference=self.picture(), tall=2.0)
         self.assertFalse(bad, text)
         self.assertRegex(text, r"Figure: 0\.(59|60|61)\d wide x 2\.000 tall m")
         self.assertIn("Color(0.16, 0.24, 0.35)", text)
 
+    @needs_godot
     def test_compares_with_a_picture(self):
         ref = self.picture()
         text, bad = self.call_tool("compare", target="lib.gd", piece="post", reference=ref, tall=1.0)
@@ -417,6 +443,7 @@ static func make(_k: String, _s: String) -> Node3D:
         self.assertIn("Reference 0.6", text)
         self.assertIn("Far", text)
 
+    @needs_godot
     def test_camera_from_marks(self):
         """A box marked in two pictures taken from known places: cameras, hidden corners and margins."""
         box = {f"{a}{b}{c}": [(-.15, .15)[a], b * 1.0, (-.15, .15)[c]] for a in (0, 1) for b in (0, 1) for c in (0, 1)}
@@ -449,6 +476,7 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("look", pictures=["view0.png", "view1.png"], zone=[100, 50, 220, 200])
         self.assertFalse(bad, text)
 
+    @needs_godot
     def test_flat_camera_of_a_scene(self):
         """view: camera ignored that a camera had no perspective: it changed its size, and the photo stayed the same."""
         show = """extends RefCounted
@@ -473,6 +501,7 @@ static func make(_k: String, _s: String) -> Node3D:
             seen.append(next(c["data"] for c in r["content"] if c["type"] == "image"))
         self.assertNotEqual(*seen)
 
+    @needs_godot
     def test_uneven_detail(self):
         """A part with cubes of another size looks brought from another game. Half of them for details, stretched bars and joined meshes are fine."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -529,6 +558,7 @@ static func _part(n: Node3D, m: Mesh, name: String, k: Material, at := Vector3.Z
         self.assertIn("'small'", said["blurred"])
         self.assertIn("5.0 times finer", said["blurred"])
 
+    @needs_godot
     def test_uneven_library(self):
         """One piece of the set with cubes of another size."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -549,6 +579,7 @@ static func make(k: String, _s: String) -> Node3D:
         text, _ = self.call_tool("show", target="family.gd")
         self.assertIn("cubes of 3.0 cm (2 of 4), and these not: lamp 1.1 cm.", text)
 
+    @needs_godot
     def test_motion(self):
         """Every movement keeps the feet on the ground, goes at the speed it says and has its weight in place; an old floating walk is caught."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -599,6 +630,7 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
         self.assertIn("a fast walk, not a run", self.call_tool("show", target="mover.gd", piece="floats", clip="run")[0])
         self.assertRegex(self.call_tool("show", target="mover.gd", piece="firm", clip="walk")[0], r"feet go at 0.8[4-8]")      # its own normal walk
 
+    @needs_godot
     def test_face(self):
         """Blinks by itself, goes to an expression and back, follows the clip, and a shut eye does not shut twice."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -617,6 +649,7 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
             self.assertEqual((got["laugh"], got["after"], got["clip"]), (1, 0, 1), got)
             self.assertLessEqual(got["shut"], 1.001)
 
+    @needs_godot
     def test_zone_does_not_move_the_piece(self):
         """Comparing only the head of a piece that was in its place moved it 22 cm, because what was left outside of the zone also counted."""
         import studio
@@ -642,6 +675,7 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
             self.assertNotIn("was moved", text)
             self.assertGreaterEqual(int(re.search(r"outline (\d+) %", text)[1]), 90, text)
 
+    @needs_godot
     def test_bad_camera_is_refused(self):
         """An agent invented the place of every corner and marked the slope of a roof as level: it compared for 8 rounds through a camera that was wrong."""
         m = cameras.looking(35, 24)
@@ -665,6 +699,7 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
         self.assertTrue(bad, text)
         self.assertIn("every number would lie", text)
 
+    @needs_godot
     def test_measure(self):
         """A box with a roof over wheels, seen from a known place: corners in metres, a wrong axis is named, and a piece built with them matches."""
         m = cameras.looking(-42, 32)
@@ -712,6 +747,7 @@ static func _part(r: Rig, b: String, s: Vector3, at: Vector3) -> void:
         self.assertLess(abs(up - 35), 5)
         self.assertLess(cameras.save(s.cams[0], (780, 1020))["fov"], 10)
 
+    @needs_godot
     @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_simplify(self):
         """A beast of boxes comes back in as many boxes as it was made with, equal on both sides, with its light, its skeleton and its animations."""
@@ -758,6 +794,7 @@ static func make(_k: String, state: String) -> Node3D:
         self.assertTrue(bad)
         self.assertEqual((self.dir / "mine.scn").read_text(), "of the user")
 
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
     def test_simplify_in_rust(self):
         """The program in Rust gives the same as the one in Python: the same boxes, faces and drawing."""
         import random, studio
@@ -804,6 +841,7 @@ static func make(_k: String, state: String) -> Node3D:
             up = row
         return size, bytes(out)
 
+    @needs_godot
     def test_a_cut_is_not_an_edge(self):
         """A leg split at its joints shone with a line at each cut that the thing does not have."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -828,6 +866,7 @@ static func make(_k: String, _s: String) -> Node3D:
         text, bad = self.call_tool("show", target="cut.gd", piece="leg")
         self.assertFalse(bad, text)
 
+    @needs_godot
     def test_cost_says_where_the_time_goes(self):
         """weigh with cost draws the scene and takes each thing away: lights and shadows are listed only if there are any, and without a camera it asks for an eye."""
         (self.dir / "room.tscn").write_text("""[gd_scene format=3]
@@ -854,6 +893,7 @@ omni_range = 9.0
         self.assertRegex(text, r"COST: [\d.]+ ms")
         self.assertIn("six numbers", self.call_tool("weigh", scene="res://room.tscn", eye=[1, 2, 3])[0])
 
+    @needs_godot
     def test_no_face_is_drawn_twice(self):
         """A row that joined towards one side and not towards the other drew part of a cut limb twice, and it flickered."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -864,6 +904,7 @@ omni_range = 9.0
             self.assertNotIn("ERROR", r.stdout + r.stderr)
             self.assertIn("TWICE 0 of 80", r.stdout)
 
+    @needs_godot
     def test_wear_stand_and_follow(self):
         """Wear costs nothing to who does not use it; a character stands as told, and its movements start there."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -880,6 +921,7 @@ omni_range = 9.0
         self.assertTrue(bad)
         self.assertIn("view of show can be", text)
 
+    @needs_godot
     def test_joints(self):
         """The robot of the demo closes at every joint; without its discs, or with a joint out of place, it is told."""
         kit = HERE.parent / "project"
@@ -903,6 +945,7 @@ omni_range = 9.0
         text, _, _ = self.show(target="robot.gd", piece="robot", state="parts", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    @needs_godot
     def test_animals(self):
         """Six anatomies walk without sinking and close at every joint, and a limb of cubes cut at its joint stays closed."""
         kit = HERE.parent / "project"
@@ -940,6 +983,7 @@ static func make(_k: String, state: String) -> Node3D:
         text, _, bad = self.show(target="limb.gd", piece="limb", state="loose", view="joints")
         self.assertRegex(text, r"FIX: the elbow")
 
+    @needs_godot
     def test_hinge(self):
         """An axle instead of a ball inside a knee: it closes as well, with much less than half of the triangles."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -1048,7 +1092,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         out = self.dir / "apart"
         out.mkdir()
         cmd = [sys.executable, str(HERE / "forge.py"), str(HERE.parent / "examples/robot.json"), str(out / "robot.glb"), "--levels", "14", "--to", "roblox"]
-        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": ""})      # with nothing else at hand, Godot included
+        r = subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "", **{k: os.environ[k] for k in ("SystemRoot",) if k in os.environ}})      # with nothing else at hand, Godot included (Windows needs SystemRoot to start)
         self.assertEqual(r.returncode, 0, r.stderr)
         for name in ("robot.glb", "robot_1.glb"):
             j, d = self.glb(out / name)
@@ -1141,7 +1185,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         p.write_text(json.dumps({"parts": [{"name": "</script><b>", "do": [["box", [0, 0, 0], [1, 1, 1], "#ffffff"]]}]}))
         text, bad = self.call_tool("view", target="sly.json")
         self.assertFalse(bad, text)
-        page = (self.dir / "sly.html").read_text()
+        page = (self.dir / "sly.html").read_text(encoding="utf-8")
         self.assertEqual(page.count("</script>"), 1)
         self.assertNotRegex(page, r'(src|href)="?http|fetch\("http|@import')
         p.write_text(json.dumps({"parts": [{"name": "a", "do": [["box", [0, 0, 0], [1, 1, 1], "#ffffff"]]}]}))
@@ -1153,6 +1197,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertTrue(self.call_tool("view", target="sly.json", save="own.html")[1])
         self.assertEqual((self.dir / "own.html").read_text(), "of the user")
 
+    @needs_godot
     def test_export_of_a_library(self):
         """The same shape as in Godot, with fewer triangles, and nothing of the user is written over."""
         import studio
@@ -1172,6 +1217,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertTrue(self.call_tool("export", target="pup.gd", save="hers.glb")[1])
         self.assertEqual((self.dir / "hers.glb").read_text(), "of the user")
 
+    @needs_godot
     def test_voxelize(self):
         """A closed body is filled, its colours are kept, and what was made by the user is not written over."""
         import studio
@@ -1189,6 +1235,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertTrue(self.call_tool("voxelize", target="two.gd", save="own.scn")[1])
         self.assertEqual((self.dir / "own.scn").read_text(), "of the user")
 
+    @needs_godot
     @unittest.skipUnless(os.environ.get("EYE"), "slow, and downloads 88 MB: EYE=1 to run it")
     def test_critique(self):
         """A picture taken from a known place: it finds the framing, and knows that a robot without eyes is further from it."""
@@ -1229,6 +1276,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertIn("Small light", text)
         self.assertRegex(text, r"WORSE: .*head")
 
+    @needs_godot
     def test_holes_and_hovering(self):
         self.write("""var f := BoxMesh.new().get_faces()
 	var t := SurfaceTool.new()
@@ -1253,6 +1301,7 @@ Image.fromarray(im).save(sys.argv[1])""")
 	n.add_child(p)""")
         self.assertIn("'lid' hovers 5.0 cm above", self.show(piece="post")[0])
 
+    @needs_godot
     def test_views(self):
         for a in ({"mode": "wire"}, {"mode": "clay"}, {"focus": [0, .5, .15, .1]}, {"times": [0, .1]}, {"view": "top"}, {"view": "parts"}, {"view": "read"}, {"light": "night"}, {"focus": "post"}):
             with self.subTest(a):
@@ -1396,6 +1445,7 @@ Image.fromarray(im).save(sys.argv[1])""")
             os.environ.pop("FAKE_SCORE", None)
             server.end()
 
+    @needs_godot
     @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("kwin_wayland") and shutil.which("dbus-run-session"), "needs KWin")
     def test_a_long_temporary_folder(self):
         """A socket has a short name: the one of D-Bus does not go in a deep folder."""
@@ -1420,6 +1470,7 @@ Image.fromarray(im).save(sys.argv[1])""")
             if was:
                 os.environ["GODOT"] = was
 
+    @needs_godot
     def test_lighter_without_its_program(self):
         """It fails and says where the program should be, and does not answer OK."""
         kit = self.dir / "kit"
@@ -1430,6 +1481,7 @@ Image.fromarray(im).save(sys.argv[1])""")
         self.assertIn(str(kit.resolve() / "native/lighten/target/release/lighten"), p.stdout)
         shutil.rmtree(kit)
 
+    @needs_godot
     def test_export_says_what_it_needs(self):
         """A piece that is not of cubes.gd: the words are those of export and view, not of simplify."""
         (self.dir / "voxel_forge").mkdir(exist_ok=True)
@@ -1558,6 +1610,229 @@ window.version = 1; window.fetch = async (u) => ({ json: async () => u === "vers
             got = self.browser(page, "document.getElementById('ref').click(); await wait(); told = document.querySelector('main').clientHeight;", size=size)
             self.assertGreaterEqual(got, 200, size)
 
+
+class WithoutGodot(unittest.TestCase):
+    """The tools that need no Godot, through the server of an agent, with GODOT pointing nowhere and no godot at hand."""
+    # two bodies, one on the other: 2 x 2 x 1 m red, and 1 x 2 x 1 m blue
+    TWO = {"cube": .25, "parts": [{"name": "low", "do": [["box", [-4, 0, -2], [4, 8, 2], "#cc1a1a"]]}, {"name": "high", "do": [["box", [-2, 8, -2], [2, 16, 2], "#1a1acc"]]}]}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name).resolve()
+        cls.bin = cls.dir / "bin"      # the programs that are left: no godot among them
+        cls.bin.mkdir()
+        for name in ("uv", "sh"):
+            there = shutil.which(name)
+            if there:      # with its own name: on Windows it is uv.exe, and a link may not be allowed there
+                try:
+                    (cls.bin / Path(there).name).symlink_to(there)
+                except OSError:
+                    shutil.copy2(there, cls.bin / Path(there).name)
+        cls.env = {**os.environ, "GODOT": "/no/existe", "PATH": str(cls.bin), "XDG_CACHE_HOME": str(cls.dir / "cache")}
+        cls.env.pop("VOXEL_FORGE_ENGINE", None)
+        cls.game = cls.dir / "free"      # no project.godot: nothing here is of Godot
+        cls.game.mkdir()
+        cls.p = subprocess.Popen([sys.executable, str(HERE / "studio.py"), "--project", str(cls.game)], env=cls.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        cls.n = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.stdin.close()
+        cls.p.wait(20)
+        cls.p.stdout.close()
+        cls.tmp.cleanup()
+
+    def tool(self, name, **a):
+        """(text, picture or None, ok)"""
+        type(self).n += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": "tools/call", "params": {"name": name, "arguments": a}}) + "\n")
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())["result"]
+        return r["content"][0]["text"], base64.b64decode(r["content"][1]["data"]) if len(r["content"]) > 1 else None, not r["isError"]
+
+    def built(self, *names):
+        for n in names:
+            if not studio.native(n): self.skipTest(f"native/{n} is not built: cargo build --release")
+
+    def glb(self, name, piece):
+        """A .glb made from cubes, without any engine"""
+        (self.game / f"{name}.json").write_text(json.dumps(piece))
+        subprocess.run([studio.native("forge")[0], "export", str(self.game / f"{name}.json"), str(self.game / f"{name}.glb")], check=True, capture_output=True)
+        return f"{name}.glb"
+
+    def photo(self, glb, out, yaw=0):
+        """A flat picture of 600 x 700 pixels, 250 for each metre, with y = 2 m in the middle"""
+        import glance
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        g = glance.Glance(self.game / glb)
+        try:
+            got = g.ask({"op": "shots", "size": [600, 700], "into": str(self.game / out), "cams": [{"right": [c, 0, -s], "up": [0, 1, 0], "back": [s, 0, c], "at": [9 * s, 2, 9 * c], "flat": True, "size": 2.8 * 2}]})
+        finally:
+            g.end()
+        self.assertTrue(got["ok"], got)
+        (self.game / f"{out}0.png").replace(self.game / f"{out}.png")
+        return f"{out}.png"
+
+    def match(self, text):
+        return int(re.search(r"outlines match (\d+) %|outline (\d+) %", text).expand(r"\1\2") or 0)
+
+    def test_compare_by_view(self):
+        """A .glb and a .json against their own picture match; with another shape they say where not."""
+        self.built("forge", "glance", "sight")
+        self.glb("two", self.TWO)
+        ref = self.photo("two.glb", "front")
+        for target in ("two.glb", "two.json"):
+            text, pic, ok = self.tool("compare", target=target, reference=ref, view="front")
+            self.assertTrue(ok, text)
+            self.assertGreaterEqual(self.match(text), 97, text)
+            self.assertIn("yours 2.000 x 4.000", text)      # taken from its own height
+            self.assertTrue(pic.startswith(b"\x89PNG"))
+        low = {"cube": .25, "parts": [{"name": "low", "do": [["box", [-4, 0, -2], [4, 16, 2], "#cc1a1a"]]}]}      # as tall, and wide all the way up
+        self.glb("wide", low)
+        text, _, ok = self.tool("compare", target="wide.glb", reference=ref, view="front", tall=4)
+        self.assertTrue(ok, text)
+        self.assertAlmostEqual(self.match(text), 75, delta=2)
+        self.assertRegex(text, r"right edge: (49|50)\.\d cm too far out")
+        text, _, ok = self.tool("compare", target="two.glb", reference=ref, view="fit")
+        self.assertTrue(ok, text)
+        self.assertGreaterEqual(self.match(text), 93, text)
+        self.assertIn("The camera of the reference looks like", text)
+
+    def test_compare_through_the_camera(self):
+        self.built("forge", "glance", "sight")
+        ref = self.photo(self.glb("two", self.TWO), "cam")
+        at = lambda x, y: [300 + x * 125, 350 - (y - 2) * 125]      # 700 pixels for 5.6 m
+        text, _, ok = self.tool("camera", fresh=True, pictures=[{"reference": ref, "view": "front", "points": {"foot": at(-1, 0), "top": at(-.5, 4), "step": at(1, 2)}}], known={"foot": [-1, 0, .5], "top": [-.5, 4, .5], "step": [1, 2, .5]})
+        self.assertTrue(ok, text)
+        text, pic, ok = self.tool("compare", target="two.glb", reference=ref)
+        self.assertTrue(ok, text)
+        self.assertGreaterEqual(self.match(text), 97, text)
+        self.assertIn("through its camera", text)
+        self.assertIn("critique", text)      # where the colours are
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        text, _, ok = self.tool("compare", target="two.glb", reference=ref, zone=[0, 0, 600, 300])
+        self.assertTrue(ok, text)
+        self.assertIn("Only that part", text)
+
+    def test_voxelize_a_glb(self):
+        """The same cubes that went in come out, with their colours, as a file of cubes.gd and as a .glb."""
+        self.built("forge", "glance", "voxelize")
+        self.glb("two", self.TWO)
+        text, pic, ok = self.tool("voxelize", target="two.glb", cubes=16)
+        self.assertTrue(ok, text)
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        d = json.loads((self.game / "two_cubes.json").read_text())
+        self.assertEqual(d["size"], [8, 16, 4])
+        count = {c: sum(f.count(k) for f in d["floors"]) for k, c in d["colours"].items()}
+        self.assertEqual(sorted(count), ["#1a1acc", "#cc1a1a"])
+        # full inside too. At the seam two faces lie on each other, and some cubes take the colour of the other body, as with Godot
+        self.assertEqual(sum(count.values()), 8 * 8 * 4 + 4 * 8 * 4)
+        self.assertAlmostEqual(count["#cc1a1a"], 8 * 8 * 4, delta=32)
+        self.assertTrue((self.game / "two_cubes.glb").read_bytes().startswith(b"glTF"))
+        self.assertIn("2.00 x 4.00 x 1.00 m", text)
+        raw = (self.game / "two.glb").read_bytes()      # the same model as a .gltf, with its numbers inside
+        long = struct.unpack_from("<I", raw, 12)[0]
+        j = json.loads(raw[20:20 + long])
+        j["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(raw[28 + long:]).decode()
+        (self.game / "same.gltf").write_text(json.dumps(j))
+        text, _, ok = self.tool("voxelize", target="same.gltf", cubes=16)
+        self.assertTrue(ok, text)
+        self.assertEqual(json.loads((self.game / "same_cubes.json").read_text()), d)
+        text, _, ok = self.tool("voxelize", target="two.glb", cubes=16)      # what it made it can write again
+        self.assertTrue(ok, text)
+        (self.game / "mine.glb").write_text("of the user")
+        text, _, ok = self.tool("voxelize", target="two.glb", save="mine.glb")
+        self.assertFalse(ok)
+        self.assertEqual((self.game / "mine.glb").read_text(), "of the user")
+        text, _, ok = self.tool("voxelize", target="two.glb", save="x.scn")
+        self.assertFalse(ok)
+        self.assertIn("save has to end in .glb", text)
+
+    def test_simplify_a_piece_in_json(self):
+        self.built("forge", "simplify")
+        (self.game / "robot.json").write_text((HERE.parent / "examples/robot.json").read_text())
+        text, pic, ok = self.tool("simplify", target="robot.json", boxes=12)
+        self.assertTrue(ok, text)
+        self.assertRegex(text, r"1[012] boxes: 242 triangles before")
+        self.assertTrue(pic.startswith(b"\x89PNG"))
+        self.assertIn("boxed", (self.game / "robot_simple.json").read_text())
+        self.assertTrue((self.game / "robot_simple.glb").read_bytes().startswith(b"glTF"))
+        (self.game / "own.json").write_text("{}")
+        text, _, ok = self.tool("simplify", target="robot.json", save="own.json")
+        self.assertFalse(ok)
+        self.assertEqual((self.game / "own.json").read_text(), "{}")
+        self.assertFalse(self.tool("simplify", target="robot.json", save="robot.json")[2])
+
+    def test_view_of_a_glb_without_a_project(self):
+        self.built("forge")
+        self.glb("two", self.TWO)
+        text, _, ok = self.tool("view", target="two.glb")
+        self.assertTrue(ok, text)
+        self.assertTrue((self.game / "two.html").is_file())
+
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_blueprint_without_a_project(self):
+        white, grey = b"\xff\xff\xff", b"\x40\x40\x40"
+        rows = b"".join(b"\0" + b"".join(grey if 20 <= x < 60 and 20 <= y < 100 else white for x in range(80)) for y in range(120))
+        chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+        (self.game / "flat.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 80, 120, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        text, _, ok = self.tool("blueprint", reference="flat.png", views={"front": [10, 10, 70, 110], "left": [10, 10, 70, 110]}, cube=10)
+        self.assertNotIn("project.godot", text)
+        self.assertTrue(ok, text)
+
+    def test_what_needs_godot_says_the_way_out(self):
+        game = self.dir / "game"
+        game.mkdir(exist_ok=True)
+        (game / "project.godot").write_text("config_version=5\n")
+        (game / "a.gd").write_text("extends Node3D\n")
+        (game / "a.tscn").write_text('[gd_scene format=3]\n[node name="a" type="Node3D"]\n')
+        (game / "r.png").write_bytes(b"")
+        g = str(game)
+        for tool, a, word in (("show", {"target": "a.gd"}, "show takes a .glb"), ("show", {"target": "a.tscn"}, "show takes a .glb"),
+                              ("compare", {"target": "a.gd", "reference": "r.png", "view": "front"}, "compare takes a .glb"),
+                              ("voxelize", {"target": "a.tscn"}, "voxelize takes a .glb"), ("simplify", {"target": "a.gd"}, "written in .json"),
+                              ("export", {"target": "a.gd"}, "write the piece in JSON"), ("view", {"target": "a.gd"}, "write the piece in JSON"),
+                              ("weigh", {"scene": "a.tscn"}, "show of a .glb")):
+            text, _, ok = self.tool(tool, project=g, **a)
+            self.assertFalse(ok, f"{tool}: {text}")
+            self.assertIn("/no/existe", text, tool)
+            self.assertIn(word, text, tool)
+
+    def test_guide_and_the_step_of_a_part(self):
+        text, _, ok = self.tool("guide", topic="soft")
+        self.assertTrue(ok)
+        for word in ("Parts, step by step", "Moving points by hand", "From a drawing", "## The steps of each part", "12. the bridge"):
+            self.assertIn(word, text)
+        self.assertIn("without Godot", self.tool("guide", topic="studio")[0])
+        self.built("soft")
+        torso = str(HERE.parent / "examples/parts/torso.py")
+        seen = {}
+        for step in (1, 12):
+            text, pic, ok = self.tool("soft", target=torso, step=step, still=True)
+            self.assertTrue(ok, text)
+            self.assertIn(f"Step {step} of 12 of torso:", text)
+            seen[step] = int(re.search(r"(\d+) triangles", text)[1])
+        self.assertLess(seen[1] * 3, seen[12])
+        self.assertIn(f"{seen[12]} triangles", self.tool("soft", target=torso, still=True)[0])      # the step does not stay for the next one
+        text, _, ok = self.tool("soft", target=str(HERE.parent / "examples/gnome.py"), step=3)
+        self.assertFalse(ok)
+        self.assertIn("does not read a step", text)
+
+    def test_edit_writes_the_page_and_does_not_wait(self):
+        began = time.time()
+        text, _, ok = self.tool("edit", part="torso", port=8791)
+        self.assertTrue(ok, text)
+        self.assertLess(time.time() - began, 30)
+        page = (self.game / "edit_torso.html").read_text()
+        self.assertIn('const SERVER="http://127.0.0.1:8791"', page)
+        self.assertIn(f"python3 {HERE / 'edit.py'} --port 8791 --part torso", text)
+        self.assertIn("torso.json", text)
+        self.assertTrue(self.tool("edit", part="torso", port=8791)[2])      # its own page it writes again
+        (self.game / "my.html").write_text("of the user")
+        self.assertFalse(self.tool("edit", save="my.html")[2])
+        self.assertEqual((self.game / "my.html").read_text(), "of the user")
+        self.assertFalse(self.tool("edit", part="tail")[2])
 
 if __name__ == "__main__":
     unittest.main()

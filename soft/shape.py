@@ -71,6 +71,7 @@ class Body:
     def __init__(self):
         self.v, self.w, self.f, self.c, self.soft = [], [], [], [], []
         self.pid, self.names = [], []      # which part each face belongs to, and how each part is called
+        self.one = {}      # parts that are pieces of the same skin, cut edge to edge: {part: number of the skin}. They are measured as one
 
     def add(self, v, f, c, w, soft=False, name="", turn=True):
         """v: points; f: faces; c: a colour or one for each face; w: {bone: share}, or one for each point"""
@@ -223,10 +224,11 @@ def across(path, radii, n=6, p=2.0, up=(0, 1, 0), phase=.5):
     return out
 
 
-def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1, 0), soft=False, pinched=True):
+def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1, 0), soft=False, pinched=True, into=None):
     """An arm, a leg, a tail: one skin over several bones, with its loops where it bends. Three at each joint, shared, and nothing between them that is not needed.
     They meet at both sides of the joint (see pinch; up is where it bends to, or its opposite). pinched=False leaves them straight, for what turns to every side.
     bones: BONES. chain: their names, in order. radii: [(share of the whole length, radius or (sideways, along up))]. root: the bone that holds it, which gets half of the first loop.
+    into: a place inside of the body where it begins, so that it has a shoulder or a hip and does not look cut and stuck beside it.
     cols: one colour, or [(up to which share, colour)]"""
     at = [V(bones[c][1]) for c in chain] + [V(bones[chain[-1]][2])]; long = [(y - x).length for x, y in zip(at, at[1:])]; full = sum(long)
     ends = [sum(long[:i]) / full for i in range(len(at))]; two = lambda r: r if isinstance(r, (tuple, list)) else (r, r)
@@ -248,10 +250,15 @@ def limb(b, bones, chain, radii, cols, name="", n=10, p=2.1, root=None, up=(0, 1
             i = max(i for i in range(len(long)) if ends[i] <= s + 1e-9 or i == 0); rows.setdefault(s, {chain[i]: 1.0})
     if root: rows[ends[0]] = {root: .5, chain[0]: .5}
     ts = sorted(rows); col = cols if isinstance(cols, str) else [next(c for k, c in cols if (x + y) / 2 <= k or (k, c) == cols[-1]) for x, y in zip(ts, ts[1:])]
-    pinched = pinched and n % 2 == 0; rings, ws = across([place(t) for t in ts], [wide(t) for t in ts], n, p, up, 0.0 if pinched else .5), [rows[t] for t in ts]
+    pinched = pinched and n % 2 == 0; path, size, ws = [place(t) for t in ts], [wide(t) for t in ts], [rows[t] for t in ts]; more = 0
+    if into is not None:
+        held = root or bones[chain[0]][0]; held = bones[held][0] if held.startswith("Shoulder") else held; more = 2
+        path = [V(into), V(into).lerp(path[0], .6)] + path; size = [size[0]] * 2 + size; ws = [{held: 1.0}, {held: .6, (root or held) if (root or held) != held else chain[0]: .4}] + ws
+        col = col if isinstance(col, str) else [col[0]] * 2 + col
+    rings = across(path, size, n, p, up, 0.0 if pinched else .5)
     for i, t in enumerate(ends[1:-1]) if pinched else ():      # as it is at rest, bent a little, says to which side it bends
         a, j, c = at[i:i + 3]; out = (j - a - (c - a) * ((j - a).dot(c - a) / (c - a).dot(c - a))).dot(V(up)); cap = 0 if abs(out) < (c - a).length * .005 else 1 if out > 0 else -1
-        rings, ws = pinch(rings, ws, ts.index(t), cap=cap)
+        rings, ws = pinch(rings, ws, ts.index(t) + more, cap=cap)
     skin(b, rings, col, ws, name, soft=soft)
 
 

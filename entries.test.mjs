@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import entries, { pieces, slug, verdict } from "./entries.mjs";
 
 test("a library gives its pieces and states, and other scripts give none", () => {
@@ -29,7 +30,7 @@ test("every studio tool is a command, and tools.json is what studio.py offers no
   const names = entries.map((entry) => entry.name);
   for (const tool of tools) assert.ok(names.includes(tool.name), tool.name);
   for (const entry of entries) assert.ok(entry.summary, `${entry.name} has no summary`);
-  const now = JSON.parse(execFileSync("python3", [new URL("./studio/studio.py", import.meta.url).pathname, "tools"], { encoding: "utf8" }));
+  const now = JSON.parse(execFileSync("python3", [fileURLToPath(new URL("./studio/studio.py", import.meta.url)), "tools"], { encoding: "utf8" }));
   assert.deepEqual(tools, now, "run: python3 studio/studio.py tools > studio/tools.json");
 });
 

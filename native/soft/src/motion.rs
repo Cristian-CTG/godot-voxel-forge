@@ -13,7 +13,8 @@ pub struct Bone {
     pub parent: Option<usize>,
     pub at: V3,
     pub way: V3, // from its head to its tail
-    pub half: Option<usize>, // it turns half of what this one does, and fills the joint
+    pub half: Option<usize>, // it turns a share of what this one does: half, to fill the joint, or what a hard plate over it needs
+    pub share: f32,
 }
 pub type Frame = Vec<(V3, Quat)>;
 #[derive(Clone)]
@@ -57,12 +58,12 @@ impl Rig {
     pub fn read(j: &Json) -> Result<Self, String> {
         let mut bones: Vec<Bone> = vec![];
         for b in j.list()? {
-            let [name, p, h, t, of] = b.list()? else { return Err("a bone has five things".into()) };
+            let [name, p, h, t, of, share] = b.list()? else { return Err("a bone has six things".into()) };
             let (p, h) = (num(p)?, many(h)?);
             if p >= bones.len() as f32 {
                 return Err("a bone comes before its parent".into());
             }
-            bones.push(Bone { name: name.text()?.into(), parent: (p >= 0.0).then_some(p as usize), at: h, way: sub(many(t)?, h), half: Some(num(of)?).filter(|o| *o >= 0.0).map(|o| o as usize) });
+            bones.push(Bone { name: name.text()?.into(), parent: (p >= 0.0).then_some(p as usize), at: h, way: sub(many(t)?, h), half: Some(num(of)?).filter(|o| *o >= 0.0).map(|o| o as usize), share: num(share)? });
         }
         if bones.iter().any(|b| b.half.is_some_and(|o| o >= bones.len())) {
             return Err("half of a bone that is not there".into());
@@ -94,7 +95,7 @@ impl Rig {
     }
     /// A bone that fills a joint has no movement of its own
     fn halved(&self, f: &Frame, b: usize) -> (V3, Quat) {
-        self.bones[b].half.map_or(f[b], |o| (f[o].0, q_mix(Place::NONE.turn, f[o].1, 0.5)))
+        self.bones[b].half.map_or(f[b], |o| (f[o].0, q_mix(Place::NONE.turn, f[o].1, self.bones[b].share)))
     }
     /// Writes it in the clip, for who reads it without knowing this
     pub fn settle(&self, clip: &mut [Frame]) {
